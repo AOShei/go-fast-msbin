@@ -134,9 +134,11 @@ func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 				blocks = append(blocks, b)
 			}
 		}
-		for k := range blocks {
-			if sh.hidden {
-				blocks[k].Display |= gofastcore.DisplayHidden
+		if sh.hidden {
+			// The shape is hidden, and so all of each block in it: the
+			// reason is the block's, and no longer that of a part of it.
+			for k := range blocks {
+				blocks[k].SetDisplayWhole(gofastcore.DisplayHidden)
 			}
 		}
 		out = append(out, blocks...)
@@ -241,7 +243,7 @@ func (r *reader) inline(at uint32) (gofastcore.Block, bool) {
 	alt, _ = clean.String([]byte(props.String(officeart.PropDescription)), clean.Prose)
 	b, ok := r.image("image-d"+strconv.FormatUint(uint64(at), 10), blip, alt, mode)
 	if ok && props.Hidden() {
-		b.Display = gofastcore.DisplayHidden
+		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}
 	return b, ok
 }

@@ -983,11 +983,7 @@ func (r *reader) emit(out *[]gofastcore.Block, b gofastcore.Block) {
 		r.code.WriteByte('\n')
 		r.code.WriteString(b.Text)
 		last.Text = r.code.String()
-		for _, span := range b.Spans {
-			span.Start += at
-			span.End += at
-			last.Spans = append(last.Spans, span)
-		}
+		last.Spans = gofastcore.AppendSpansShifted(last.Spans, b.Spans, at)
 		return
 	}
 	*out = append(*out, b)

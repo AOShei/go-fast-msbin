@@ -59,12 +59,19 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: go test -short -tags xlsscratchpoison ./...
 
+      # The Word reader hands go-fast-core's builder text it has already
+      # cleaned (blocktext.AppendClean). With this tag the builder checks
+      # that the text is clean, and panics where it is not.
+      - name: Test, clean text checked
+        if: matrix.os == 'ubuntu-latest'
+        run: go test -short -tags blocktextcheck ./...
+
       - name: Fuzz smoke
         if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
         run: |
           go test -run '^$' -fuzz '^FuzzExtract$' -fuzztime 30s -fuzzminimizetime 0s .
           go test -run '^$' -fuzz '^FuzzWorkbook$' -fuzztime 30s -fuzzminimizetime 0s .
-          go test -run '^$' -fuzz '^FuzzWord$' -fuzztime 30s -fuzzminimizetime 0s .
+          go test -tags blocktextcheck -run '^$' -fuzz '^FuzzWord$' -fuzztime 30s -fuzzminimizetime 0s .
           go test -run '^$' -fuzz '^FuzzPresentation$' -fuzztime 30s -fuzzminimizetime 0s .
           go test -run '^$' -fuzz '^FuzzEncrypted$' -fuzztime 30s -fuzzminimizetime 0s .
           go test -run '^$' -fuzz '^FuzzRead$' -fuzztime 20s -fuzzminimizetime 0s ./internal/oleps

@@ -59,9 +59,17 @@ const (
 
 // deletion is text a tracked change removed.
 type deletion struct {
-	text []byte
-	by   uint16
-	when uint32
+	text   []byte
+	by     uint16
+	when   uint32
+	hidden bool // the text removed was hidden text
+}
+
+// inlinePic is a picture in the line of a paragraph: where it is in the
+// Data stream, and whether the text it stands in is hidden.
+type inlinePic struct {
+	at     uint32
+	hidden bool
 }
 
 // reader reads the stories of a document into blocks.
@@ -73,6 +81,7 @@ type reader struct {
 	chpx bins
 	num  *numState
 	root *reader // the reader of the body, for one that reads a note
+	flat bool    // the paragraphs of a table's cells are read as paragraphs, not as a table
 
 	// The paragraphs being joined into one block: the lines of a note or
 	// a comment, a run of paragraphs of code.
@@ -111,7 +120,8 @@ type reader struct {
 
 	ftnSeen, ednSeen int // notes numbered so far
 
-	pics     []uint32     // pictures in the line of the paragraph being read: where each is in the Data stream
+	pics     []inlinePic  // pictures in the line of the paragraph being read
+	hid      [][2]int64   // the runs of hidden text of the paragraph being read: from, and up to
 	boxDone  map[int]bool // the text boxes given
 	sawImage bool         // the document has pictures that were not asked for
 	budget   bool         // the limit on decoded bytes was reached
@@ -133,8 +143,16 @@ func (r *reader) body() []gofastcore.Block {
 				continue
 			}
 			c := r.child()
-			out = append(out, c.story(lo, hi)...)
+			blocks := c.story(lo, hi)
 			r.merge(c)
+			if dr.boxHidden[i] {
+				// The text box of a hidden shape: all of each block of it
+				// is hidden.
+				for k := range blocks {
+					blocks[k].SetDisplayWhole(gofastcore.DisplayHidden)
+				}
+			}
+			out = append(out, blocks...)
 		}
 	}
 	return append(out, footers...)
@@ -224,20 +242,11 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 				footers = append(footers, b)
 			}
 		}
+		// A table in a header: the paragraphs of its cells, each a line
+		// of the header, with its spans and what the file declares of it.
+		c.flat = true
 		for _, b := range c.story(from, to) {
-			if b.Kind != gofastcore.KindTable {
-				add(b)
-				continue
-			}
-			// A table in a header: the paragraphs of its cells, each a
-			// line of the header.
-			for _, row := range b.Table.Rows {
-				for _, cell := range row {
-					for _, line := range strings.Split(cell, "\n") {
-						add(gofastcore.Block{Kind: kind, Text: strings.TrimSpace(line)})
-					}
-				}
-			}
+			add(b)
 		}
 		r.merge(c)
 	}
@@ -473,6 +482,11 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 	}
 	if c.vanish {
 		a.display = gofastcore.DisplayHidden
+		if c.spec {
+			// What stands at a special character of hidden text (a
+			// drawn object) is hidden with it.
+			r.hid = append(r.hid, [2]int64{cp, end})
+		}
 	}
 	font := symbol.None
 	if int(c.font) < len(r.d.symbols) {
@@ -608,15 +622,15 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chPicture && len(r.fields) > 0 && r.fields[len(r.fields)-1].equation:
 				// The picture of an equation that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
-				r.pics = append(r.pics, c.pic)
+				r.pics = append(r.pics, inlinePic{c.pic, c.vanish})
 			}
 			continue
 		}
 		if c.del {
 			// Text a tracked change removed: given beside the paragraph,
 			// not in it.
-			if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen {
-				r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen})
+			if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen || r.dels[n-1].hidden != c.vanish {
+				r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen, hidden: c.vanish})
 			}
 			d := &r.dels[len(r.dels)-1]
 			switch {
@@ -827,6 +841,9 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		text, removed := clean.String(d.text, clean.Prose)
 		r.removed += removed
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}}
+		if d.hidden {
+			b.Display = gofastcore.DisplayHidden
+		}
 		if int(d.by) < len(r.d.revisers) {
 			if who := name(r.d.revisers[d.by]); who != "" {
 				b.Attrs[gofastcore.AttrAuthor] = who
@@ -846,8 +863,11 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 	}
 	r.codes = r.codes[:0]
 	// Pictures in the line of the text.
-	for _, at := range r.pics {
-		if b, ok := r.inline(at); ok {
+	for _, pic := range r.pics {
+		if b, ok := r.inline(pic.at); ok {
+			if pic.hidden {
+				b.SetDisplayWhole(gofastcore.DisplayHidden)
+			}
 			out = append(out, b)
 		}
 	}
@@ -937,7 +957,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		}
 		end, mark := r.paraEnd(cp, limit)
 		p, st := r.paraProps(min(end, limit-1))
-		inTable := p.inTable || p.itap > 0
+		inTable := (p.inTable || p.itap > 0) && !r.flat
 		r.inCell = inTable
 		r.chars(cp, end, st)
 		b, ok := r.finish(&p, st, cp, end)
@@ -952,7 +972,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 				// A table inside a cell: its text is the cell's, its cells
 				// parted by tabs and its rows by line breaks.
 				if !p.innerTtp {
-					tbl.text(b.Text, ok)
+					tbl.text(b.Text, ok, b.Display)
 					if p.innerCell {
 						tbl.join = "\t"
 					}
@@ -960,7 +980,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 			case p.ttp:
 				tbl.row(p.table, p.header)
 			default:
-				tbl.text(b.Text, ok)
+				tbl.text(b.Text, ok, b.Display)
 				if mark == chCell {
 					tbl.cell()
 				}
@@ -1016,6 +1036,7 @@ func (r *reader) chars(cp, end int64, st *style) {
 	r.bt.Flags = clean.Ligatures
 	r.spanOpen = false
 	r.eqBytes = 0
+	r.hid = r.hid[:0]
 	r.cur, r.high = attrs{}, 0
 	for cp < end {
 		i := t.find(cp)

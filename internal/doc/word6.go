@@ -428,7 +428,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				lastCell = false
 			} else {
 				if text != "" && r.room.Take(len(text)) {
-					tbl.text(text, true)
+					tbl.text(text, true, 0)
 				}
 				tbl.cell()
 				lastCell = true
@@ -441,7 +441,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		if tbl != nil && len(tbl.cur) > 0 {
 			// A paragraph inside a cell.
 			if text != "" && r.room.Take(len(text)) {
-				tbl.text(text, true)
+				tbl.text(text, true, 0)
 			}
 			pending = append(pending, r.notes(start, end)...)
 			start = cp

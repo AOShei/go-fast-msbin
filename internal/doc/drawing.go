@@ -24,11 +24,14 @@ type shape struct {
 
 // drawing is what the drawing layer of a document says.
 type drawing struct {
-	shapes  map[uint32]*shape
-	store   []officeart.StoreEntry
-	anchors []int64  // where shapes are anchored in the main text, in order
-	spids   []uint32 // and which shape each is
-	boxes   []int64  // where each text box's text begins, in the story of text boxes
+	shapes map[uint32]*shape
+	store  []officeart.StoreEntry
+	// boxHidden says which text boxes are those of hidden shapes, by
+	// their number from 0.
+	boxHidden map[int]bool
+	anchors   []int64  // where shapes are anchored in the main text, in order
+	spids     []uint32 // and which shape each is
+	boxes     []int64  // where each text box's text begins, in the story of text boxes
 }
 
 // Bounds on the drawing.
@@ -56,13 +59,33 @@ func (d *Doc) readDrawing() *drawing {
 			}
 			rest = after
 			var cur *shape
+			// The groups the shape being read is in: how deep each is,
+			// and whether it, or one it is in, is hidden. A hidden group
+			// hides the shapes in it.
+			type group struct {
+				depth  int
+				hidden bool
+			}
+			var groups []group
+			own := false // the shape being read is its group's own
 			officeart.Walk(dg.Body, func(r officeart.Rec, depth int) bool {
+				for len(groups) > 0 && depth <= groups[len(groups)-1].depth {
+					groups = groups[:len(groups)-1]
+				}
 				switch r.Type {
+				case officeart.SpgrContainer:
+					groups = append(groups, group{depth, len(groups) > 0 && groups[len(groups)-1].hidden})
 				case officeart.Sp:
-					cur = nil
+					cur, own = nil, false
 					if len(r.Body) >= 4 && len(dr.shapes) < maxShapes {
 						cur = &shape{textbox: -1}
 						dr.shapes[le.Uint32(r.Body)] = cur
+						if len(groups) > 0 {
+							// The first shape of a group is the group's
+							// own, and says so (fGroup).
+							own = len(r.Body) >= 8 && le.Uint32(r.Body[4:])&1 != 0
+							cur.hidden = groups[len(groups)-1].hidden
+						}
 					}
 				case officeart.OPT, officeart.SecondaryOPT, officeart.TertiaryOPT:
 					if cur == nil {
@@ -74,6 +97,9 @@ func (d *Doc) readDrawing() *drawing {
 					// high half counts the text boxes from 1.
 					if v, ok := p.Value(officeart.PropTextID); ok && v>>16 > 0 {
 						cur.textbox = int(v>>16) - 1
+					}
+					if p.Hidden() && own {
+						groups[len(groups)-1].hidden = true
 					}
 					if v, ok := p.Value(officeart.PropBlip); ok {
 						cur.blip = int(v)
@@ -87,6 +113,14 @@ func (d *Doc) readDrawing() *drawing {
 				}
 				return true
 			})
+		}
+	}
+	for _, sh := range dr.shapes {
+		if sh.hidden && sh.textbox >= 0 {
+			if dr.boxHidden == nil {
+				dr.boxHidden = map[int]bool{}
+			}
+			dr.boxHidden[sh.textbox] = true
 		}
 	}
 	// Where the shapes are anchored: positions in the main text, and for
@@ -134,7 +168,12 @@ func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 				blocks = append(blocks, b)
 			}
 		}
-		if sh.hidden {
+		hidden := sh.hidden
+		for _, run := range r.hid {
+			// A shape anchored in hidden text is hidden with it.
+			hidden = hidden || run[0] <= dr.anchors[i] && dr.anchors[i] < run[1]
+		}
+		if hidden {
 			// The shape is hidden, and so all of each block in it: the
 			// reason is the block's, and no longer that of a part of it.
 			for k := range blocks {

@@ -16,8 +16,9 @@ import (
 // tableRow is one row as it was read.
 type tableRow struct {
 	cells  []string
-	edges  []int16  // the positions of the cells' edges, one more than cells
-	flags  []uint16 // of each cell: merged with the one before, or with the one above
+	hidden []gofastcore.Display // of its first cells, what the file declares of any of their text
+	edges  []int16              // the positions of the cells' edges, one more than cells
+	flags  []uint16             // of each cell: merged with the one before, or with the one above
 	header bool
 }
 
@@ -33,17 +34,22 @@ const (
 type tableBuilder struct {
 	rows  []tableRow
 	cur   []string // the cells of the row being read
-	cell_ []byte   // the text of the cell being read
-	any   bool     // the cell being read has text
-	join  string   // what parts the next text from what the cell holds
-	n     int      // cells in all
+	curD  []gofastcore.Display
+	cell_ []byte             // the text of the cell being read
+	cellD gofastcore.Display // what the file declares of any of that text
+	any   bool               // the cell being read has text
+	join  string             // what parts the next text from what the cell holds
+	n     int                // cells in all
 }
 
-// text adds a paragraph's text to the cell being read.
-func (t *tableBuilder) text(s string, ok bool) {
+// text adds a paragraph's text to the cell being read, with what the
+// file declares of any of it. A cell is text without parts, so it
+// carries a reason as a whole when any of its text does.
+func (t *tableBuilder) text(s string, ok bool, display gofastcore.Display) {
 	if !ok || s == "" {
 		return
 	}
+	t.cellD |= display
 	if t.any {
 		if t.join == "" {
 			t.join = "\n"
@@ -57,7 +63,14 @@ func (t *tableBuilder) text(s string, ok bool) {
 // cell ends the cell being read.
 func (t *tableBuilder) cell() {
 	t.cur = append(t.cur, string(t.cell_))
-	t.cell_, t.any, t.join = t.cell_[:0], false, ""
+	if t.cellD != 0 {
+		// Kept for the rows that declare something only: most do not.
+		for len(t.curD) < len(t.cur)-1 {
+			t.curD = append(t.curD, 0)
+		}
+		t.curD = append(t.curD, t.cellD)
+	}
+	t.cell_, t.any, t.join, t.cellD = t.cell_[:0], false, "", 0
 	t.n++
 }
 
@@ -66,8 +79,8 @@ func (t *tableBuilder) row(def []byte, header bool) {
 	if t.any {
 		t.cell() // text after the last cell mark: a cell of its own
 	}
-	r := tableRow{cells: t.cur, header: header}
-	t.cur = nil
+	r := tableRow{cells: t.cur, hidden: t.curD, header: header}
+	t.cur, t.curD = nil, nil
 	// The definition: a length, the number of cells, the positions of
 	// their edges, and twenty bytes for each cell, which begin with its
 	// flags.
@@ -144,8 +157,30 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 	any := false
 	// The cell that a cell merged down the column continues, by column.
 	above := make([]int, cols) // the index into merges plus one, or 0
-	type span struct{ row, col, rows, cols int }
+	type span struct {
+		row, col, rows, cols int
+		under                []string // the text of the cells merged into it from below
+	}
 	var merges []span
+	// What is declared of a cell's text: where the cell's entry is in
+	// tbl.Display plus one, by its place in the table.
+	var marked map[int]int
+	var declared gofastcore.Display
+	mark := func(row, col int, d gofastcore.Display) {
+		if d == 0 {
+			return
+		}
+		at := row*cols + col
+		if marked == nil {
+			marked = map[int]int{}
+		}
+		if marked[at] == 0 {
+			tbl.Display = append(tbl.Display, gofastcore.DisplayCells{Row: row, Col: col, RowSpan: 1, ColSpan: 1})
+			marked[at] = len(tbl.Display)
+		}
+		tbl.Display[marked[at]-1].Display |= d
+		declared |= d
+	}
 	header := true
 	var joined strings.Builder
 	for i := 0; i < rows; i++ {
@@ -180,6 +215,10 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 			if k < len(row.flags) {
 				flags = row.flags[k]
 			}
+			var hid gofastcore.Display
+			if k < len(row.hidden) && text != "" {
+				hid = row.hidden[k]
+			}
 			switch {
 			case flags&tcMerged != 0 && last >= 0:
 				// Merged into the cell before it: that cell is wider.
@@ -190,6 +229,7 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 					}
 					joined.WriteByte('\n')
 					joined.WriteString(text)
+					mark(merges[last].row, merges[last].col, hid)
 				}
 				for j := c; j < c+width; j++ {
 					above[j] = 0
@@ -201,17 +241,25 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 				if m.row+m.rows == i {
 					m.rows++
 				}
+				// What the cell holds is not shown under the merge, and
+				// is kept: it joins the text of the merge's first cell.
+				if text != "" {
+					m.under = append(m.under, text)
+					mark(m.row, m.col, hid)
+					any = true
+				}
 				continue
 			}
 			join()
 			tbl.Rows[i][c] = text
+			mark(i, c, hid)
 			any = any || text != ""
 			last = -1
 			for j := c; j < c+width; j++ {
 				above[j] = 0
 			}
 			if width > 1 || flags&(tcFirstMerged|tcVertRestart) != 0 {
-				merges = append(merges, span{i, c, 1, width})
+				merges = append(merges, span{row: i, col: c, rows: 1, cols: width})
 				last = len(merges) - 1
 				if flags&tcVertRestart != 0 {
 					above[c] = len(merges)
@@ -224,9 +272,16 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 		return gofastcore.Block{}, false
 	}
 	for _, m := range merges {
+		if len(m.under) > 0 {
+			top := &tbl.Rows[m.row][m.col]
+			if *top != "" {
+				*top += "\n"
+			}
+			*top += strings.Join(m.under, "\n")
+		}
 		if m.rows > 1 || m.cols > 1 {
 			tbl.Merges = append(tbl.Merges, gofastcore.Merge{Row: m.row, Col: m.col, RowSpan: m.rows, ColSpan: m.cols})
 		}
 	}
-	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl}, true
+	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}, true
 }

@@ -7,19 +7,52 @@ minor version may change the API.
 
 ## [Unreleased]
 
-## [0.2.7] - 2026-11-29
+## [0.2.7] - 2026-11-30
 
 ### Fixed
 
-- In a Word document, a footnote, an endnote or a comment lost what its
-  paragraphs said beside their text: hidden text in it was not declared,
-  and with `Options.Spans` it had no spans, so its bold, its italics and
-  its links were missing. Its paragraphs are joined with their spans
+What a file declares hidden was not declared in several places where the
+text is not a paragraph of its own. The text itself was there in each
+case but one (the cells under a merge); what was missing is the
+declaration.
+
+- **Word footnotes, endnotes and comments** lost what their paragraphs
+  said beside their text: hidden text in them was not declared, and with
+  `Options.Spans` they had no spans, so their bold, their italics and
+  their links were missing. Their paragraphs are joined with their spans
   now, and hidden text is declared, on the block and by a span. A
   paragraph hidden whole is hidden with its line break, so that the text
   without the hidden content has no empty line. The text of the block
-  does not change. Word 6/95 documents are as before: that reader gives
-  no spans and no hidden text.
+  does not change.
+- **Hidden text in a cell of a Word table** was not declared. A cell is
+  text without parts, so the cell is declared hidden as a whole
+  (`Table.Display`) when any of its text is, as go-fast-ooxml declares
+  it, and the reason is on the block.
+- **A cell under a vertical merge in a Word table** lost its text. Word
+  does not show it, but the file holds it: it joins the text of the
+  merge's first cell, on a line of its own, as go-fast-ooxml reads it.
+- **A table in a Word header or footer** was read as lines of text
+  alone. It is read as the paragraphs of its cells, each a line of the
+  header with its spans and its hidden text declared. Two things follow:
+  a paragraph with a line break in it is one block (it was one for each
+  line), as a header's paragraph outside a table always was; and the
+  cells of a table inside a cell are lines of their own (they were on
+  one line, parted by tabs). The code of a field follows its own line.
+- **Hidden text that a tracked change removed** (Word): its note is
+  declared hidden. Removed text that is hidden and removed text that is
+  not are notes of their own.
+- **A picture in hidden text and a shape anchored in hidden text**
+  (Word) are declared hidden.
+- **A hidden group of shapes** hides the shapes in it, in a Word
+  document and on a slide. A text box of a hidden shape that no anchor
+  in the text holds was given with no declaration; it is declared
+  hidden.
+- **A table made of a group's shapes on a slide**: the cell of a hidden
+  shape is declared hidden, and the table as a whole where every text
+  in it is a hidden shape's.
+
+Word 6/95 documents are as before: that reader gives no spans and reads
+no hidden text.
 
 ### Changed
 

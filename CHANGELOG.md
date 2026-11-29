@@ -7,6 +7,25 @@ minor version may change the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- A presentation's links were lost, all of a paragraph's and with no
+  warning, when cleaning changed the paragraph's text: a ligature written
+  as its letters, a control character removed. They are spans of the text
+  again (`Options.Spans`).
+- In a Word document, a block of a hidden shape's text box that also has
+  hidden text in it is declared hidden as a whole. The reason stayed on
+  the span of the hidden text as well, which said only that part was
+  hidden.
+
+### Changed
+
+- Requires `go-fast-core` v0.1.23 (was v0.1.18). The text of a
+  presentation's paragraph is built by core's `blocktext`, as the other
+  go-fast libraries build theirs, so a link's span follows its rules: it
+  covers no white space at its ends, and two links side by side that
+  lead to the same place are one span. The text itself does not change.
+
 ## [0.2.3] - 2026-11-28
 
 ### Changed

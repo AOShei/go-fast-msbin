@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/cfb"
 	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-core/label"
@@ -88,7 +89,8 @@ type slideReader struct {
 	lost      warn.Lost
 	cut       bool
 	removed   int
-	unmapped  int // characters of equations that Unicode has nothing for
+	bt        blocktext.Builder // the text of the paragraph being read
+	unmapped  int               // characters of equations that Unicode has nothing for
 	sawImage  bool
 	budget    bool
 	programs  int
@@ -105,6 +107,42 @@ type slideReader struct {
 type link struct {
 	from, to int // in characters of the text
 	href     string
+}
+
+// openLink is a link of the paragraph being read: the characters it
+// covers there, and its span in the builder while it is open.
+type openLink struct {
+	from, to int
+	href     string
+	span     blocktext.Span
+	opened   bool
+}
+
+// linksAt closes the links that end at character j and opens those that
+// start there, after handing the builder the text gathered so far. It
+// returns buf emptied if it handed it over.
+func (s *slideReader) linksAt(buf []byte, open []openLink, j int) []byte {
+	flushed := false
+	flush := func() {
+		if !flushed {
+			s.bt.Append(buf, blocktext.Keep)
+			buf, flushed = buf[:0], true
+		}
+	}
+	for k := range open {
+		if l := &open[k]; l.opened && l.to == j {
+			flush()
+			s.bt.Close(l.span)
+			l.opened = false
+		}
+	}
+	for k := range open {
+		if l := &open[k]; l.from == j {
+			flush()
+			l.span, l.opened = s.bt.Open(gofastcore.Span{Href: l.href}), true
+		}
+	}
+	return buf
 }
 
 // charRun is what a run of the styles says of the fonts of its characters.
@@ -220,7 +258,13 @@ func (s *slideReader) text(recs []byte, it *item) {
 		crLeft = chars[0].count
 	}
 	var buf []byte
-	var pos []int // where each character of the paragraph starts in buf
+	// The paragraph's text is built by the builder all the go-fast
+	// libraries share, which keeps the place of a link through what
+	// cleaning does to the text. The characters are gathered in buf and
+	// handed over where a link starts or ends, and at the paragraph's end.
+	bt := &s.bt
+	bt.Flags = clean.Ligatures
+	var open []openLink // the links of the paragraph
 	for i := 0; i <= len(units); i++ {
 		if i < len(units) && units[i] != 0x0D {
 			continue
@@ -235,7 +279,14 @@ func (s *slideReader) text(recs []byte, it *item) {
 		if m, ok := s.masterOf(it.textKind, it.placeholder, p.level); ok {
 			base, baseSym = m.chFont, m.chSym
 		}
-		buf, pos = buf[:0], pos[:0]
+		buf = buf[:0]
+		bt.Reset()
+		open = open[:0]
+		for _, l := range links {
+			if from, to := max(l.from, start), min(l.to, i); from < to {
+				open = append(open, openLink{from: from, to: to, href: l.href})
+			}
+		}
 		var high rune
 		p.ext = -1
 		for j := start; j < i; j++ {
@@ -257,8 +308,8 @@ func (s *slideReader) text(recs []byte, it *item) {
 					sym = chars[cr].sym
 				}
 			}
-			if links != nil {
-				pos = append(pos, len(buf))
+			if len(open) > 0 {
+				buf = s.linksAt(buf, open, j)
 			}
 			if v, ok := meta[j]; ok {
 				buf = append(buf, v...)
@@ -305,32 +356,18 @@ func (s *slideReader) text(recs []byte, it *item) {
 		if cr < len(chars) {
 			crLeft--
 		}
-		text, removed := clean.String(buf, clean.Prose)
-		s.removed += removed
+		if len(open) > 0 {
+			buf = s.linksAt(buf, open, i)
+		}
+		before := bt.Removed
+		bt.Append(buf, blocktext.Keep)
+		text, spans, _ := bt.Finish()
+		s.removed += bt.Removed - before
 		p.text = text
 		if text != "" {
-			if links != nil {
-				// Where the text leads: the ranges, in bytes of the text
-				// as it is after cleaning.
-				if off := strings.Index(string(buf), text); off >= 0 {
-					pos = append(pos, len(buf))
-					for _, l := range links {
-						from, to := max(l.from, start), min(l.to, i)
-						if from >= to {
-							continue
-						}
-						a, b := min(max(pos[from-start]-off, 0), len(text)), min(max(pos[to-start]-off, 0), len(text))
-						for a < b && !utf8.RuneStart(text[a]) {
-							a++
-						}
-						for b < len(text) && !utf8.RuneStart(text[b]) {
-							b++
-						}
-						if a < b {
-							p.spans = append(p.spans, gofastcore.Span{Start: a, End: b, Href: l.href})
-						}
-					}
-				}
+			// Where the text leads.
+			if len(spans) > 0 {
+				p.spans = append([]gofastcore.Span(nil), spans...)
 			}
 			it.paras = append(it.paras, p)
 		}
@@ -1126,10 +1163,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 			joined.WriteByte('\n')
 			joined.WriteString(p.text)
 			last.Text = joined.String()
-			for _, sp := range p.spans {
-				sp.Start, sp.End = sp.Start+at, sp.End+at
-				last.Spans = append(last.Spans, sp)
-			}
+			last.Spans = gofastcore.AppendSpansShifted(last.Spans, p.spans, at)
 			continue
 		}
 		if kind == gofastcore.KindParagraph {

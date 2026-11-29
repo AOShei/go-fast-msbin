@@ -74,11 +74,9 @@ type reader struct {
 	num  *numState
 	root *reader // the reader of the body, for one that reads a note
 
-	// A run of paragraphs of code being joined into one block: its text,
-	// and which block of which list it is.
-	code   strings.Builder
-	codeIn *[]gofastcore.Block
-	codeAt int
+	// The paragraphs being joined into one block: the lines of a note or
+	// a comment, a run of paragraphs of code.
+	joined blocktext.Lines
 
 	equations  map[uint32]*equation // those read, by the number of their object
 	eqBytes    int                  // the bytes of equations in the paragraph being read
@@ -169,22 +167,18 @@ func (r *reader) merge(c *reader) {
 	r.lost.Merge(&c.lost)
 }
 
-// plain reads a story as text: its paragraphs on lines of their own.
-func (r *reader) plain(from, to int64) string {
+// lines reads a story as the text of one block: its paragraphs on lines
+// of their own, with their spans and what the file declares of them. A
+// paragraph hidden whole is hidden with its line break (blocktext.Lines).
+func (r *reader) lines(from, to int64) (text string, spans []gofastcore.Span, display gofastcore.Display) {
 	c := r.child()
 	blocks := c.story(from, to)
 	r.merge(c)
-	var sb strings.Builder
-	for _, b := range blocks {
-		if b.Text == "" {
-			continue
-		}
-		if sb.Len() > 0 {
-			sb.WriteByte('\n')
-		}
-		sb.WriteString(b.Text)
+	for i := range blocks {
+		b := &blocks[i]
+		r.joined.Add("", b.Text, b.Spans, b.DisplayWhole())
 	}
-	return sb.String()
+	return r.joined.Finish()
 }
 
 // headersFooters reads the headers and footers, each once however many
@@ -882,7 +876,8 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 					marker = strings.ToLower(formatNumber(*seen, "lowerRoman"))
 				}
 			}
-			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: r.plain(lo, hi), Marker: marker})
+			text, spans, display := r.lines(lo, hi)
+			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
 		}
 	}
 	note(&d.ftn, d.ftnAt, d.f.ccpFtn, &r.ftnSeen, false)
@@ -893,7 +888,8 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		if hi > d.atnAt+d.f.ccpAtn || hi <= lo {
 			continue
 		}
-		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: r.plain(lo, hi), Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
+		text, spans, display := r.lines(lo, hi)
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
 		if who := int(d.atnAuthor[i]); who < len(d.authors) {
 			if author := name(d.authors[who]); author != "" {
 				b.Attrs[gofastcore.AttrAuthor] = author
@@ -973,37 +969,42 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		default:
 			flush()
 			if ok {
-				r.emit(&out, b)
+				out = append(out, b)
 			}
 			out = append(out, notes...)
 		}
 		cp = end + 1
 	}
 	flush()
-	return out
+	return r.joinCode(out)
 }
 
-// emit appends a block. Consecutive paragraphs of code are one block.
-func (r *reader) emit(out *[]gofastcore.Block, b gofastcore.Block) {
-	if n := len(*out); n > 0 && b.Kind == gofastcore.KindCode && (*out)[n-1].Kind == gofastcore.KindCode &&
-		b.Display == 0 && (*out)[n-1].Display == 0 {
-		last := &(*out)[n-1]
-		at := len(last.Text) + 1
-		// The text of the run is built in one place that grows, and the
-		// block's text is what has been written of it so far: a run of
-		// many paragraphs is not copied once for each.
-		if r.codeIn != out || r.codeAt != n-1 || r.code.Len() != len(last.Text) {
-			r.code = strings.Builder{}
-			r.code.WriteString(last.Text)
-			r.codeIn, r.codeAt = out, n-1
+// joinCode makes consecutive paragraphs of code one block, their lines
+// joined by blocktext.Lines. Paragraphs with something declared of them
+// stay blocks of their own.
+func (r *reader) joinCode(out []gofastcore.Block) []gofastcore.Block {
+	code := func(b *gofastcore.Block) bool { return b.Kind == gofastcore.KindCode && b.Display == 0 }
+	w := 0
+	for i := 0; i < len(out); {
+		j := i + 1
+		if code(&out[i]) {
+			for j < len(out) && code(&out[j]) {
+				j++
+			}
 		}
-		r.code.WriteByte('\n')
-		r.code.WriteString(b.Text)
-		last.Text = r.code.String()
-		last.Spans = gofastcore.AppendSpansShifted(last.Spans, b.Spans, at)
-		return
+		b := out[i]
+		if j-i > 1 {
+			for k := i; k < j; k++ {
+				r.joined.Add("", out[k].Text, out[k].Spans, 0)
+			}
+			b.Text, b.Spans, _ = r.joined.Finish()
+		}
+		out[w] = b
+		w++
+		i = j
 	}
-	*out = append(*out, b)
+	clear(out[w:])
+	return out[:w]
 }
 
 // chars reads the characters of a paragraph, from cp up to end, into the

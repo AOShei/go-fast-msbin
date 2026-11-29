@@ -90,6 +90,7 @@ type slideReader struct {
 	cut       bool
 	removed   int
 	bt        blocktext.Builder // the text of the paragraph being read
+	joined    blocktext.Lines   // the paragraphs of a title being joined
 	unmapped  int               // characters of equations that Unicode has nothing for
 	sawImage  bool
 	budget    bool
@@ -1143,27 +1144,28 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		it.placeholder < 0 && (it.textKind == textBody || it.textKind == textCenterBody || it.textKind == textHalfBody || it.textKind == textQuarterBody):
 		body = true
 	}
-	var count, scheme [9]int   // the numbers of the numbered paragraphs, by level
-	var joined strings.Builder // a title of several paragraphs, as it is joined
+	var count, scheme [9]int // the numbers of the numbered paragraphs, by level
+	// A title of several paragraphs is one heading, on several lines:
+	// its paragraphs are joined (blocktext.Lines) once all are read.
+	titleAt := -1
+	joinTitle := func() {
+		if titleAt >= 0 {
+			b := &part.Blocks[titleAt]
+			b.Text, b.Spans, _ = s.joined.Finish()
+		}
+	}
 	for i, p := range it.paras {
 		if !s.take(gofastcore.BlockCost + len(p.text)) {
+			joinTitle()
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Level: level, Text: p.text, Spans: p.spans}
 		if kind == gofastcore.KindHeading && i > 0 {
-			// A title of several paragraphs: one heading, on several lines.
-			// The text is joined in one place that grows: a title of
-			// many paragraphs is not copied once for each.
-			last := &part.Blocks[len(part.Blocks)-1]
-			at := len(last.Text) + 1
-			if joined.Len() != len(last.Text) {
-				joined.Reset()
-				joined.WriteString(last.Text)
+			if titleAt < 0 {
+				titleAt = len(part.Blocks) - 1
+				s.joined.Add("", part.Blocks[titleAt].Text, part.Blocks[titleAt].Spans, 0)
 			}
-			joined.WriteByte('\n')
-			joined.WriteString(p.text)
-			last.Text = joined.String()
-			last.Spans = gofastcore.AppendSpansShifted(last.Spans, p.spans, at)
+			s.joined.Add("", p.text, p.spans, 0)
 			continue
 		}
 		if kind == gofastcore.KindParagraph {
@@ -1213,6 +1215,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		}
 		part.Blocks = append(part.Blocks, b)
 	}
+	joinTitle()
 	if title && len(part.Blocks) > 0 && part.Name != "" {
 		// The part's name is the whole title.
 		for i := range part.Blocks {

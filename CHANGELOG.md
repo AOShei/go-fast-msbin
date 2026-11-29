@@ -7,6 +7,27 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-11-29
+
+### Fixed
+
+- In a Word document, a footnote, an endnote or a comment lost what its
+  paragraphs said beside their text: hidden text in it was not declared,
+  and with `Options.Spans` it had no spans, so its bold, its italics and
+  its links were missing. Its paragraphs are joined with their spans
+  now, and hidden text is declared, on the block and by a span. A
+  paragraph hidden whole is hidden with its line break, so that the text
+  without the hidden content has no empty line. The text of the block
+  does not change. Word 6/95 documents are as before: that reader gives
+  no spans and no hidden text.
+
+### Changed
+
+- Requires `go-fast-core` v0.1.28 (was v0.1.27). Paragraphs made into
+  one block (a note's or a comment's, a run of code paragraphs in a Word
+  document, a presentation's title of several paragraphs) are joined by
+  core's `blocktext.Lines`, as the other go-fast libraries join theirs.
+
 ## [0.2.6] - 2026-11-29
 
 ### Changed

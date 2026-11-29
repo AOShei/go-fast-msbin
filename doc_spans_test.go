@@ -59,3 +59,69 @@ func TestWordOtherLineEnds(tt *testing.T) {
 		tt.Errorf("%q, want %q", got, want)
 	}
 }
+
+// A line break in hidden text is hidden, and the space shown before it
+// stays: the text without the hidden content is the text Word shows.
+func TestWordHiddenLineBreak(tt *testing.T) {
+	hidden := t.Sprm(0x083C, 1)
+	const h = gofastcore.DisplayHidden
+	for _, narrow := range []bool{false, true} {
+		data := wordFileOf(t.DocFile{Narrow: narrow, Main: []t.DocPara{
+			{Text: "four \x0bfive.", Runs: []t.DocRun{{Len: 5}, {Len: 1, Chpx: hidden}, {Len: 5}}},
+			{Text: "one \x0btwo three.", Runs: []t.DocRun{{Len: 4}, {Len: 4, Chpx: hidden}, {Len: 7}}},
+		}})
+		b := mustExtract(tt, data, nil).Parts[0].Blocks
+		if len(b) != 2 {
+			tt.Fatalf("%d blocks", len(b))
+		}
+		for i, want := range []struct {
+			text, shown string
+			span        gofastcore.Span
+		}{
+			{"four \nfive.", "four five.", gofastcore.Span{Start: 5, End: 6, Display: h}},
+			{"one \ntwo three.", "one  three.", gofastcore.Span{Start: 4, End: 8, Display: h}},
+		} {
+			if b[i].Text != want.text || !reflect.DeepEqual(b[i].Spans, []gofastcore.Span{want.span}) || b[i].DisplayedText(h) != want.shown {
+				tt.Errorf("narrow %v: %q, spans %+v, shown %q; want %q, %+v, %q", narrow, b[i].Text, b[i].Spans, b[i].DisplayedText(h), want.text, want.span, want.shown)
+			}
+		}
+	}
+}
+
+// The paragraphs of a footnote are the lines of one block, joined with
+// their spans and with what the file declares of them (go-fast-core's
+// blocktext.Lines). A paragraph hidden whole is hidden with its line
+// break, so that the text without it has no empty line.
+func TestWordFootnoteLinesKeepSpansAndHiddenText(tt *testing.T) {
+	bold, hidden := t.Sprm(0x0835, 1), t.Sprm(0x083C, 1)
+	const h = gofastcore.DisplayHidden
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{{Text: "A claim.\x02"}},
+		Footnotes: [][]t.DocPara{{
+			{Text: "\x02 One."},
+			{Text: "Two.", Runs: []t.DocRun{{Len: 4, Chpx: hidden}}},
+			{Text: "Three and bold.", Runs: []t.DocRun{{Len: 10}, {Len: 4, Chpx: bold}, {Len: 1}}},
+		}},
+	})
+	note := func(o *gofastcore.Options) gofastcore.Block {
+		for _, b := range mustExtract(tt, data, o).Parts[0].Blocks {
+			if b.Kind == gofastcore.KindFootnote {
+				return b
+			}
+		}
+		tt.Fatal("no footnote")
+		return gofastcore.Block{}
+	}
+	// Without spans asked for, what is hidden is still declared.
+	b := note(nil)
+	if want := []gofastcore.Span{{Start: 4, End: 9, Display: h}}; b.Text != "One.\nTwo.\nThree and bold." || !reflect.DeepEqual(b.Spans, want) || b.Display != h {
+		tt.Errorf("%q: spans %+v, display %v, want %+v", b.Text, b.Spans, b.Display, want)
+	}
+	if got := b.DisplayedText(h); got != "One.\nThree and bold." {
+		tt.Errorf("without its hidden text: %q", got)
+	}
+	b = note(&gofastcore.Options{Spans: true})
+	if want := []gofastcore.Span{{Start: 4, End: 9, Display: h}, {Start: 20, End: 24, Style: gofastcore.StyleBold}}; !reflect.DeepEqual(b.Spans, want) {
+		tt.Errorf("spans %+v, want %+v", b.Spans, want)
+	}
+}

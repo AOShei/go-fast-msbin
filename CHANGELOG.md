@@ -7,6 +7,8 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-11-29
+
 ### Fixed
 
 - A presentation's links were lost, all of a paragraph's and with no
@@ -20,11 +22,22 @@ minor version may change the API.
 
 ### Changed
 
-- Requires `go-fast-core` v0.1.23 (was v0.1.18). The text of a
-  presentation's paragraph is built by core's `blocktext`, as the other
-  go-fast libraries build theirs, so a link's span follows its rules: it
-  covers no white space at its ends, and two links side by side that
-  lead to the same place are one span. The text itself does not change.
+- Requires `go-fast-core` v0.1.25 (was v0.1.18). The text and the spans
+  of a paragraph, in a Word document and in a presentation, are built by
+  core's `blocktext`, as the other go-fast libraries build theirs. The
+  text does not change, but for the line ends below. The spans follow
+  the shared rules:
+  - a span covers no white space at its ends;
+  - a span over white space alone is dropped. A Word paragraph whose
+    only hidden text is a space or a tab is no longer declared to have
+    hidden text;
+  - two spans that say the same (style, link, what is declared), with
+    only white space between them, are one span.
+- In a Word document, next line (U+0085) and the line and paragraph
+  separators (U+2028, U+2029) are line feeds, as the other libraries
+  read them. U+0085 was removed and the other two were kept as they
+  were.
+- Word documents are read about 2% slower, for the shared builder.
 
 ## [0.2.3] - 2026-11-28
 

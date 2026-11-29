@@ -1,19 +1,17 @@
 package doc
 
 import (
-	"bytes"
 	"context"
-	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/hidden"
 	"github.com/AOShei/go-fast-core/symbol"
+	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
@@ -95,10 +93,11 @@ type reader struct {
 	unread   map[string]int
 
 	// The paragraph being read.
-	buf      []byte
-	spans    []gofastcore.Span
+	buf      []byte            // characters gathered, not yet handed to bt
+	bt       blocktext.Builder // the text of the paragraph being read
 	cur      attrs
-	curStart int
+	span     blocktext.Span // the span open for cur
+	spanOpen bool
 	high     rune // the first half of a surrogate pair
 	dels     []deletion
 	fields   []field
@@ -384,14 +383,26 @@ func (r *reader) attr(a attrs) {
 		return
 	}
 	r.closeSpan()
-	r.cur, r.curStart = a, len(r.buf)
+	r.cur = a
+	if a != (attrs{}) {
+		r.span, r.spanOpen = r.bt.Open(gofastcore.Span{Style: a.style, Href: a.href, Display: a.display}), true
+	}
+}
+
+// flush hands the characters gathered to the builder of the block's text.
+func (r *reader) flush() {
+	if len(r.buf) > 0 {
+		r.bt.AppendClean(r.buf)
+		r.buf = r.buf[:0]
+	}
 }
 
 func (r *reader) closeSpan() {
-	if r.cur != (attrs{}) && len(r.buf) > r.curStart {
-		r.spans = append(r.spans, gofastcore.Span{Start: r.curStart, End: len(r.buf), Style: r.cur.style, Href: r.cur.href, Display: r.cur.display})
+	r.flush()
+	if r.spanOpen {
+		r.bt.Close(r.span)
+		r.spanOpen = false
 	}
-	r.curStart = len(r.buf)
 }
 
 // put appends a character to the paragraph's text.
@@ -411,6 +422,12 @@ func (r *reader) put(u rune) {
 		return
 	}
 	r.flushHigh()
+	if u == 0x85 || u == 0x2028 || u == 0x2029 {
+		// Next line and the line and paragraph separators are line
+		// ends, as all the go-fast libraries read them.
+		r.buf = append(r.buf, '\n')
+		return
+	}
 	if u == 0x7F || u >= 0x80 && u <= 0x9F {
 		r.removed++ // a control character, which is no text
 		return
@@ -993,9 +1010,12 @@ func (r *reader) emit(out *[]gofastcore.Block, b gofastcore.Block) {
 // paragraph's text.
 func (r *reader) chars(cp, end int64, st *style) {
 	t := &r.d.txt
-	r.buf, r.spans = r.buf[:0], r.spans[:0]
+	r.buf = r.buf[:0]
+	r.bt.Reset()
+	r.bt.Flags = clean.Ligatures
+	r.spanOpen = false
 	r.eqBytes = 0
-	r.cur, r.curStart, r.high = attrs{}, 0, 0
+	r.cur, r.high = attrs{}, 0
 	for cp < end {
 		i := t.find(cp)
 		if i < 0 {
@@ -1019,13 +1039,12 @@ func (r *reader) chars(cp, end int64, st *style) {
 // finish makes the block of the paragraph just read. ok is false for a
 // paragraph with no text, which is spacing.
 func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bool) {
-	raw := r.buf
 	// Space at the ends is not text of the paragraph.
-	left := bytes.TrimLeftFunc(raw, unicode.IsSpace)
-	from := len(raw) - len(left)
-	to := from + len(bytes.TrimRightFunc(left, unicode.IsSpace))
+	before := r.bt.Removed
+	text, spans, display := r.bt.Finish()
+	r.removed += r.bt.Removed - before
 	listed := p.ilfo > 0 && p.ilfo != 0x07FF
-	if from >= to {
+	if text == "" {
 		// An empty paragraph is spacing. A numbered one still counts in
 		// its list, as it does in Word.
 		if listed {
@@ -1035,7 +1054,7 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 	}
 	// Every paragraph is counted, wherever it stands. A paragraph the
 	// document has no room for ends the reading; what was read is kept.
-	cost := to - from
+	cost := len(text)
 	if !r.inCell {
 		cost += gofastcore.BlockCost // a cell's paragraphs are charged with its table
 	}
@@ -1043,10 +1062,9 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 		r.cut = true
 		return gofastcore.Block{}, false
 	}
-	b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: string(raw[from:to])}
+	b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display}
 	// A paragraph that is an equation and nothing else.
-	formula := r.eqBytes > 0 && r.eqBytes == to-from
-	b.Spans, b.Display = hidden.Settle(r.spans, from, to, raw)
+	formula := r.eqBytes > 0 && r.eqBytes == len(text)
 	// The bookmark that starts the paragraph is its anchor.
 	if mark, ok := r.d.bookmarks[cp0]; ok && r.root == nil {
 		b.Loc.Anchor = r.lost.Label(name(mark))

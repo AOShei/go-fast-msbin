@@ -7,6 +7,26 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-11-29
+
+### Changed
+
+- Requires `go-fast-core` v0.1.26 (was v0.1.25), which settles two rules
+  for spans. The text of no block changes.
+  - A span of hidden text covers what the file hides, white space
+    included, so that the text without it is the text Word shows. Where
+    Word hides " hidden" with its space in "Closing hidden.", the span
+    covers the space too, which 0.2.4 left out of it, and the text
+    without it is "Closing.". A Word paragraph whose only hidden text is a
+    space or a tab is declared to have hidden text again, as before
+    0.2.4, with a span over it.
+  - A span of a style or a link covers no white space at its ends, as
+    0.2.4 said, and that now includes the no-break space (U+00A0), the
+    narrow no-break space (U+202F) and the other Unicode spaces: where
+    "Java" and a no-break space after it are bold, the span is over
+    "Java". Where hidden text is also bold or a link and has white space
+    at its ends, the style or link is a span of its own.
+
 ## [0.2.4] - 2026-11-29
 
 ### Fixed

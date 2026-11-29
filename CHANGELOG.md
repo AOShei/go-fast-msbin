@@ -7,6 +7,13 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-11-29
+
+### Changed
+
+- Requires `go-fast-core` v0.1.27 (was v0.1.26), which makes the
+  building of a block's text and spans faster. The output is the same.
+
 ## [0.2.5] - 2026-11-29
 
 ### Changed

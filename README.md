@@ -16,7 +16,7 @@ release holds.
 |---|---|---|---|
 | Excel 97-2003 (BIFF8), Excel 5/95 (BIFF5) | `.xls`, `.xlt`, `.xla` | `xls` | read |
 | Word 97-2003 | `.doc`, `.dot` | `doc` | read |
-| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes; hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans`; no lists (a numbered paragraph has no number), no links, no field codes |
+| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes, lists of bullets; hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans`. Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes |
 | PowerPoint 97-2003 | `.ppt`, `.pps`, `.pot` | `ppt` | read |
 
 What is read:

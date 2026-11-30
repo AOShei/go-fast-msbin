@@ -37,12 +37,16 @@ type Doc6 struct {
 	chpBins bins6
 	styles  []style6
 	marks   bool
+	fonts   []string // the names of the fonts, by their number
 	sti     []uint16 // of each style, which built-in style it is
 	// The lengths of the stories.
 	ccpText, ccpFtn, ccpHdd, ccpAtn, ccpEdn int64
 	ftn, edn                                notes
 	damaged                                 []string
 }
+
+// maxFonts6 bounds the fonts of a document whose names are kept.
+const maxFonts6 = 1 << 12
 
 // bins6 is the bin table of paragraph properties of this version: page
 // numbers in 16 bits.
@@ -130,6 +134,18 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 			case 0, 1, 2, 77, 255: // Western, the default, symbols, the Macintosh's, the console's
 			default:
 				sets[chs] = true
+			}
+			// The font's name: bytes up to a zero, after six of other
+			// things.
+			name := b[min(6, size):size]
+			for k, c := range name {
+				if c == 0 {
+					name = name[:k]
+					break
+				}
+			}
+			if len(d.fonts) < maxFonts6 {
+				d.fonts = append(d.fonts, string(name))
 			}
 			b = b[size:]
 		}
@@ -510,11 +526,16 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				break
 			}
 			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display}
+			// A paragraph of a list of bullets: its bullet. A numbered
+			// paragraph has no number here (word6list.go).
+			if mark, ok := d.bullet6(d.papx6(fc)); ok && !r.inNote {
+				blk.Kind, blk.Level, blk.Marker = gofastcore.KindListItem, 1, mark
+			}
 			// The built-in styles 1 to 9 are the headings.
 			if p := d.find(end); p != nil && !r.inNote {
 				if istd := d.istd(p.fcOf(end)); istd >= 0 && istd < len(d.sti) {
 					if sti := d.sti[istd]; sti >= 1 && sti <= 9 {
-						blk.Kind, blk.Level = gofastcore.KindHeading, uint8(sti)
+						blk.Kind, blk.Level, blk.Marker = gofastcore.KindHeading, uint8(sti), ""
 						if blk.Level > 6 {
 							blk.Attrs = map[string]string{gofastcore.AttrLevel: strconv.Itoa(int(blk.Level))}
 							blk.Level = 6

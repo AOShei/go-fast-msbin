@@ -81,12 +81,17 @@ declaration.
   - a row of a table is hidden as a whole where the mark that ends it
     is hidden text.
 
-  That reader still reads no lists: a numbered paragraph has its text
-  and not its number.
+  - a paragraph of a list of bullets is a list item with its bullet,
+    the character the file keeps for it.
+
+  A numbered paragraph still has its text and not its number. The
+  number is not in the file: that version keeps the number's format and
+  where it starts, and Word counts. It is left out until it can be
+  counted as Word counts it.
 
 ### Changed
 
-- Requires `go-fast-core` v0.1.30 (was v0.1.27). Paragraphs made into
+- Requires `go-fast-core` v0.1.31 (was v0.1.27). Paragraphs made into
   one block (a note's or a comment's, a run of code paragraphs in a Word
   document, a presentation's title of several paragraphs) are joined by
   core's `blocktext.Lines`, and a table among them is written by its

@@ -1032,6 +1032,13 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 					if p.innerCell {
 						tbl.join = "\t"
 					}
+				} else if r.markHidden(end, st) {
+					// The mark that ends a row of the inner table is
+					// hidden: that row is. Its text is text of the outer
+					// cell, which is text without parts, so the cell is
+					// declared hidden as a whole, as for any hidden text
+					// in it.
+					tbl.cellD |= gofastcore.DisplayHidden
 				}
 			case p.ttp:
 				// The mark that ends the row has properties as any

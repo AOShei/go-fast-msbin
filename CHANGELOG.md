@@ -7,6 +7,15 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-11-30
+
+### Fixed
+
+- A hidden row of a table inside a cell of a Word table was not
+  declared. The inner table's text is text of the outer cell, and a
+  cell is text without parts: the cell is declared hidden as a whole
+  (`Table.Display`), as it is for any hidden text in it.
+
 ## [0.2.7] - 2026-11-30
 
 ### Fixed

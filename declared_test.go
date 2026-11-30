@@ -399,3 +399,43 @@ func TestWordPicturesInHiddenTextAndInNotes(tt *testing.T) {
 		tt.Errorf("the picture in the note: %+v", b[3])
 	}
 }
+
+// A table inside a cell is text of that cell. A row of it that the file
+// hides, by hiding the mark that ends it, is hidden text of the cell,
+// and a cell is text without parts: the cell is declared hidden as a
+// whole.
+func TestWordHiddenRowOfATableInACell(tt *testing.T) {
+	hidden, in := t.Sprm(0x083C, 1), t.Sprm(0x2416, 1)
+	// A paragraph of a table inside a cell says how deep it is; its
+	// cells and rows end with paragraph marks that say which they end.
+	deep := t.Cat(in, t.Sprm(0x6649, 2, 0, 0, 0))
+	innerCell := func(s string) t.DocPara { return t.DocPara{Text: s, Papx: t.Cat(deep, t.Sprm(0x244B, 1))} }
+	innerRow := func(gone bool) t.DocPara {
+		p := t.DocPara{Text: "", Papx: t.Cat(deep, t.Sprm(0x244B, 1), t.Sprm(0x244C, 1))}
+		if gone {
+			p.MarkChpx = hidden
+		}
+		return p
+	}
+	cell := func(s string) t.DocPara { return t.DocPara{Text: s, Mark: 7, Papx: in} }
+	for _, gone := range []bool{true, false} {
+		data := wordFileOf(t.DocFile{Main: []t.DocPara{
+			innerCell("a"), innerCell("b"), innerRow(gone),
+			cell("outer"), cell("plain"),
+			{Text: "", Mark: 7, Papx: wordRow(nil, 0, 100, 200)},
+		}})
+		b := mustExtract(tt, data, nil).Parts[0].Blocks
+		if len(b) != 1 || b[0].Table == nil || len(b[0].Table.Rows) != 1 || b[0].Table.Rows[0][1] != "plain" {
+			tt.Fatalf("blocks: %+v", b)
+		}
+		var want []gofastcore.DisplayCells
+		var declared gofastcore.Display
+		if gone {
+			declared = gofastcore.DisplayHidden
+			want = []gofastcore.DisplayCells{{Row: 0, Col: 0, RowSpan: 1, ColSpan: 1, Display: declared}}
+		}
+		if !reflect.DeepEqual(b[0].Table.Display, want) || b[0].Display != declared {
+			tt.Errorf("hidden %v: the cell %q, declared %+v, the block %v", gone, b[0].Table.Rows[0][0], b[0].Table.Display, b[0].Display)
+		}
+	}
+}

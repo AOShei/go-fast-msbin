@@ -81,7 +81,6 @@ type reader struct {
 	chpx bins
 	num  *numState
 	root *reader // the reader of the body, for one that reads a note
-	flat bool    // the paragraphs of a table's cells are read as paragraphs, not as a table
 
 	// The paragraphs being joined into one block: the lines of a note or
 	// a comment, a run of paragraphs of code.
@@ -242,11 +241,19 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 				footers = append(footers, b)
 			}
 		}
-		// A table in a header: the paragraphs of its cells, each a line
-		// of the header, with its spans and what the file declares of it.
-		c.flat = true
 		for _, b := range c.story(from, to) {
-			add(b)
+			if b.Kind != gofastcore.KindTable {
+				add(b)
+				continue
+			}
+			// A table in a header is one block of the header: its rows on
+			// lines and its cells parted by tabs, as it reads across the
+			// page, as go-fast-ooxml and go-fast-odf write it. A cell
+			// declared hidden is a span of that text.
+			text, cells := tableText(b.Table)
+			r.joined.Add("", text, cells, b.DisplayWhole())
+			text, spans, display := r.joined.Finish()
+			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display})
 		}
 		r.merge(c)
 	}
@@ -957,7 +964,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		}
 		end, mark := r.paraEnd(cp, limit)
 		p, st := r.paraProps(min(end, limit-1))
-		inTable := (p.inTable || p.itap > 0) && !r.flat
+		inTable := p.inTable || p.itap > 0
 		r.inCell = inTable
 		r.chars(cp, end, st)
 		b, ok := r.finish(&p, st, cp, end)

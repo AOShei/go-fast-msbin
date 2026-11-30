@@ -61,28 +61,30 @@ func TestWordTableCellsDeclareHiddenText(tt *testing.T) {
 	}
 }
 
-// A table in a header is read as the paragraphs of its cells, each a
-// line of the header with its spans and what the file declares of it.
-func TestWordHeaderTableKeepsHiddenTextAndSpans(tt *testing.T) {
+// A table in a header is one block of the header: its rows on lines and
+// its cells parted by tabs, as go-fast-ooxml and go-fast-odf write it. A
+// cell is text without parts: one that holds hidden text is hidden as a
+// whole, a span of the header's text, and its formatting is not kept.
+func TestWordHeaderTableIsOneBlock(tt *testing.T) {
 	hidden, bold, in := t.Sprm(0x083C, 1), t.Sprm(0x0835, 1), t.Sprm(0x2416, 1)
+	rowEnd := t.DocPara{Text: "", Mark: 7, Papx: t.Cat(in, t.Sprm(0x2417, 1))}
 	data := wordFileOf(t.DocFile{Main: []t.DocPara{{Text: "Body."}}, Header: []t.DocPara{
 		{Text: "Seen and hidden", Mark: 7, Papx: in, Runs: []t.DocRun{{Len: 4}, {Len: 11, Chpx: hidden}}},
 		{Text: "a bold cell", Mark: 7, Papx: in, Runs: []t.DocRun{{Len: 2}, {Len: 4, Chpx: bold}, {Len: 5}}},
-		{Text: "", Mark: 7, Papx: t.Cat(in, t.Sprm(0x2417, 1))},
+		rowEnd,
+		{Text: "second", Papx: in}, {Text: "row", Mark: 7, Papx: in}, {Text: "end", Mark: 7, Papx: in},
+		rowEnd,
 	}})
 	const h = gofastcore.DisplayHidden
 	b := mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
-	if len(b) != 3 || b[0].Kind != gofastcore.KindHeader || b[1].Kind != gofastcore.KindHeader {
+	if len(b) != 2 || b[0].Kind != gofastcore.KindHeader {
 		tt.Fatalf("blocks: %+v", b)
 	}
-	if want := []gofastcore.Span{{Start: 4, End: 15, Display: h}}; b[0].Text != "Seen and hidden" || !reflect.DeepEqual(b[0].Spans, want) || b[0].Display != h {
-		tt.Errorf("%q: %+v, %v", b[0].Text, b[0].Spans, b[0].Display)
+	if want := "Seen and hidden\ta bold cell\nsecond row\tend"; b[0].Text != want {
+		tt.Errorf("text %q, want %q", b[0].Text, want)
 	}
-	if got := b[0].DisplayedText(h); got != "Seen" {
-		tt.Errorf("without its hidden text: %q", got)
-	}
-	if want := []gofastcore.Span{{Start: 2, End: 6, Style: gofastcore.StyleBold}}; b[1].Text != "a bold cell" || !reflect.DeepEqual(b[1].Spans, want) || b[1].Display != 0 {
-		tt.Errorf("%q: %+v, %v", b[1].Text, b[1].Spans, b[1].Display)
+	if want := []gofastcore.Span{{Start: 0, End: 15, Display: h}}; !reflect.DeepEqual(b[0].Spans, want) || b[0].Display != h {
+		tt.Errorf("spans %+v, display %v", b[0].Spans, b[0].Display)
 	}
 }
 

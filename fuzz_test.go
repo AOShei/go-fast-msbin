@@ -68,6 +68,8 @@ func FuzzExtract(f *testing.F) {
 	f.Add(cfbtest.Compound(msbintest.WordStreams(msbintest.DocFile{Styles: docStyles, Main: []msbintest.DocPara{
 		{Text: "A heading", Style: 1}, {Text: "Text \x13 PAGE \x14 7\x15 and a note.\x02"}}, Footnotes: [][]msbintest.DocPara{{{Text: "\x02 note"}}}})))
 	f.Add(cfbtest.Compound(map[string][]byte{"WordDocument": msbintest.Word6Stream(0x0419, "\xcf\xf0\x02\ra\x07b\x07\x07\x13 PAGE \x14"+"7\x15\r", "\x02 n")}))
+	f.Add(cfbtest.Compound(map[string][]byte{"WordDocument": msbintest.Word6Doc{Lid: 0x0409, Text: "Shown secret gone.\x02\ra\x07b\x07\x07End.\r", Footnotes: []string{"\x02 note"},
+		StyleChpx: []byte{92, 0}, Runs: []msbintest.Word6Run{{Len: 6}, {Len: 7, Chpx: []byte{99, 24, 0, 92, 1}}, {Len: 5, Chpx: []byte{65, 1}}}}.Stream()}))
 	// A workbook of Excel 95.
 	f.Add(cfbtest.Compound(map[string][]byte{"Book": msbintest.Workbook5(
 		[][]byte{msbintest.CodePage(1251), msbintest.Font5("Arial"), msbintest.Format5(164, "0.0"), msbintest.XF5(0, 0), msbintest.XF5(0, 164)},

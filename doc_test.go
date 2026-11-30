@@ -352,7 +352,7 @@ func TestWordEquations(tt *testing.T) {
 	streams = t.WordStreams(t.DocFile{Styles: docStyles, Main: []t.DocPara{{Text: "A claim.\x02"}}, Footnotes: [][]t.DocPara{{note}}})
 	streams["ObjectPool/_1004/Equation Native"] = t.EquationNative(t.MTEF3(t.EqLine(t.EqString(t.EqVariable, "a"), t.EqChar(t.EqSymbol, 0xE123))))
 	doc = mustExtract(tt, cfbtest.Compound(streams), nil)
-	wantLines(tt, "an equation in a footnote", lines(&doc.Parts[0]), []string{"paragraph A claim.", "footnote[1] See a\uFFFD. EMBED Equation.3"})
+	wantLines(tt, "an equation in a footnote", lines(&doc.Parts[0]), []string{"paragraph A claim.", "footnote[1] See a\uFFFD.", "note:field EMBED Equation.3"})
 	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnTextUnmappedGlyphs); !ok || !strings.HasPrefix(w.Message, "1 characters of equations") {
 		tt.Errorf("warnings: %+v", doc.Parts[0].Warnings)
 	}

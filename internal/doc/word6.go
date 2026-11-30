@@ -5,11 +5,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/charset"
-	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-msbin/internal/stored"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
@@ -20,9 +19,10 @@ import (
 // it the structures that Word 97 moved to a stream of their own. What is
 // read of such a document is its text, as paragraphs; its headings, by
 // the built-in styles; its tables, by the marks that end their cells;
-// its footnotes and endnotes; and the results of its fields. Properties
-// that are changes to a style (lists, hidden text, tracked changes) are
-// in a coding of their own, and are not read.
+// its footnotes and endnotes; and the results of its fields. Of the
+// properties of its characters, which are in a coding of this version's
+// own (word6chp.go), two are read: that text is hidden, and that a
+// tracked change removed it. Lists are not read.
 
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
@@ -32,7 +32,12 @@ type Doc6 struct {
 	cp     int // the code page of its text
 	pieces []piece
 	bins   bins6
-	sti    []uint16 // of each style, which built-in style it is
+	// The pages of the properties of characters, the styles' own, and
+	// whether any of them says text is hidden or removed.
+	chpBins bins6
+	styles  []style6
+	marks   bool
+	sti     []uint16 // of each style, which built-in style it is
 	// The lengths of the stories.
 	ccpText, ccpFtn, ccpHdd, ccpAtn, ccpEdn int64
 	ftn, edn                                notes
@@ -53,6 +58,7 @@ const (
 	fib6Stshf     = 0x60
 	fib6FndRef    = 0x68
 	fib6FndTxt    = 0x70
+	fib6BteChpx   = 0xB8
 	fib6BtePapx   = 0xC0
 	fib6Fonts     = 0xD0
 	fib6Clx       = 0x160
@@ -151,17 +157,23 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	} else if fcMin < int64(len(stream)) {
 		d.pieces = []piece{{cp: 0, n: min(total, int64(len(stream))-fcMin), fc: fcMin, narrow: true}}
 	}
-	// The pages of paragraph properties.
-	if b := part(fib6BtePapx); len(b) >= 10 {
-		n := (len(b) - 4) / 6
-		d.bins.fcs, d.bins.pns = make([]uint32, n+1), make([]uint16, n)
-		for i := range d.bins.fcs {
-			d.bins.fcs[i] = le.Uint32(b[4*i:])
+	// The pages of paragraph properties, and of the characters'.
+	bins := func(b []byte) (t bins6) {
+		if len(b) >= 10 {
+			n := (len(b) - 4) / 6
+			t.fcs, t.pns = make([]uint32, n+1), make([]uint16, n)
+			for i := range t.fcs {
+				t.fcs[i] = le.Uint32(b[4*i:])
+			}
+			for i := range t.pns {
+				t.pns[i] = le.Uint16(b[4*(n+1)+2*i:])
+			}
 		}
-		for i := range d.bins.pns {
-			d.bins.pns[i] = le.Uint16(b[4*(n+1)+2*i:])
-		}
+		return t
 	}
+	d.bins, d.chpBins = bins(part(fib6BtePapx)), bins(part(fib6BteChpx))
+	d.readStyles6(part(fib6Stshf))
+	d.marks = d.marks6()
 	// Of each style, which built-in style it is: the low twelve bits of
 	// its first word.
 	if b := part(fib6Stshf); len(b) >= 4 {
@@ -272,6 +284,13 @@ type reader6 struct {
 	seenFtn   int
 	seenEdn   int
 	inNote    bool
+	bt        blocktext.Builder // the text of a paragraph that has hidden text
+	joined    blocktext.Lines   // the paragraphs of a note being joined
+	// The run of characters being read: the stream offsets it covers,
+	// its changes, and whether a tracked change removed its text.
+	runFrom, runTo int64
+	runG           []byte
+	runGone        bool
 }
 
 // inCode reports whether the code of a field is being read.
@@ -334,7 +353,28 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	var out []gofastcore.Block
 	var tbl *tableBuilder
 	var pending []gofastcore.Block
-	var raw []byte    // the bytes of the paragraph being read
+	var txt, gone chars6 // the paragraph being read, and what tracked changes removed of it
+	put := func(c byte) {
+		if r.runGone {
+			gone.put(c, r.runG)
+		} else {
+			txt.put(c, r.runG)
+		}
+	}
+	// after returns what follows the paragraph whose characters are cp0
+	// up to end: the text removed from it, as a note, and its notes.
+	after := func(cp0, end int64, style bool) []gofastcore.Block {
+		var out []gofastcore.Block
+		if len(gone.raw) > 0 {
+			text, spans, display := r.text6(&gone, style)
+			gone.reset()
+			if text != "" && r.room.Take(gofastcore.BlockCost+len(text)) {
+				out = append(out, gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display,
+					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}})
+			}
+		}
+		return append(out, r.notes(cp0, end)...)
+	}
 	var code []byte   // the bytes of the code of the field being read
 	var start = cp    // where it began
 	lastCell := false // the paragraph before ended a cell
@@ -359,8 +399,16 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		if p == nil {
 			break
 		}
-		b := d.stream[p.fcOf(cp)]
+		fc := p.fcOf(cp)
+		b := d.stream[fc]
 		cp++
+		if d.marks && (fc < r.runFrom || fc >= r.runTo) {
+			g, from, to, ok := d.chpx6(fc)
+			if !ok {
+				g, from, to = nil, fc, fc+1
+			}
+			r.runG, r.runFrom, r.runTo, r.runGone = g, from, to, removed6(g)
+		}
 		switch {
 		case b == chFieldBeg:
 			if len(r.codes) < maxFieldDepth {
@@ -389,34 +437,41 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			continue
 		case b == chPara || b == chCell || b == chPage:
 		case b == chLine:
-			raw = append(raw, '\n')
+			put('\n')
 			continue
 		case b == chTab:
-			raw = append(raw, '\t')
+			put('\t')
 			continue
 		case b == chNBHyphen:
-			raw = append(raw, '-')
+			put('-')
 			continue
 		case b < 0x20:
 			continue // a mark of something read elsewhere, or of nothing that is text
 		default:
-			raw = append(raw, b)
+			put(b)
 			continue
 		}
 		// The paragraph ends here. A field whose code is still being read
 		// does not end: a mark that begins a field and is followed by no
 		// other is no field, and what came after it is text.
 		if r.inCode() {
-			raw = append(raw, code...)
+			for _, c := range code {
+				put(c)
+			}
 			r.codes = r.codes[:0]
 		}
 		code = code[:0]
-		text, undecoded := charset.DecodeCodePage(d.cp, raw)
-		r.undecoded += undecoded
-		text, removed := clean.String([]byte(text), clean.Prose)
-		r.removed += removed
-		raw = raw[:0]
 		end := cp - 1
+		// What the paragraph's style says of hidden text, which its runs
+		// change.
+		style := false
+		if d.marks {
+			if istd := d.istd(fc); istd >= 0 && istd < len(d.styles) {
+				style = d.styles[istd].vanish
+			}
+		}
+		text, spans, display := r.text6(&txt, style)
+		txt.reset()
 		if b == chCell {
 			// A cell ends; a cell mark straight after another ends the
 			// row.
@@ -428,12 +483,12 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				lastCell = false
 			} else {
 				if text != "" && r.room.Take(len(text)) {
-					tbl.text(text, true, 0)
+					tbl.text(text, true, display)
 				}
 				tbl.cell()
 				lastCell = true
 			}
-			pending = append(pending, r.notes(start, end)...)
+			pending = append(pending, after(start, end, style)...)
 			start = cp
 			continue
 		}
@@ -441,9 +496,9 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		if tbl != nil && len(tbl.cur) > 0 {
 			// A paragraph inside a cell.
 			if text != "" && r.room.Take(len(text)) {
-				tbl.text(text, true, 0)
+				tbl.text(text, true, display)
 			}
-			pending = append(pending, r.notes(start, end)...)
+			pending = append(pending, after(start, end, style)...)
 			start = cp
 			continue
 		}
@@ -453,7 +508,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				r.cut = true
 				break
 			}
-			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text}
+			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display}
 			// The built-in styles 1 to 9 are the headings.
 			if p := d.find(end); p != nil && !r.inNote {
 				if istd := d.istd(p.fcOf(end)); istd >= 0 && istd < len(d.sti) {
@@ -469,17 +524,21 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			}
 			out = append(out, blk)
 		}
-		out = append(out, r.notes(start, end)...)
+		out = append(out, after(start, end, style)...)
 		start = cp
 	}
 	// Text after the last paragraph mark.
-	if len(raw) > 0 && !r.cut {
-		text, undecoded := charset.DecodeCodePage(d.cp, raw)
-		r.undecoded += undecoded
-		text, _ = clean.String([]byte(text), clean.Prose)
+	if (len(txt.raw) > 0 || len(gone.raw) > 0) && !r.cut {
+		removed := r.removed
+		text, spans, display := r.text6(&txt, false)
+		r.removed = removed // as it always was: not counted here
 		if text != "" && r.room.Take(gofastcore.BlockCost+len(text)) {
 			flush()
-			out = append(out, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text})
+			out = append(out, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display})
+		}
+		if len(gone.raw) > 0 {
+			flush()
+			out = append(out, after(start, start, false)...)
 		}
 	}
 	flush()
@@ -510,20 +569,14 @@ func (r *reader6) notes(cp0, end int64) []gofastcore.Block {
 				}
 			}
 			c := &reader6{d: d, ctx: r.ctx, room: r.room, inNote: true}
-			var sb strings.Builder
-			for _, b := range c.story(lo, hi) {
-				if b.Text == "" {
-					continue
-				}
-				if sb.Len() > 0 {
-					sb.WriteByte('\n')
-				}
-				sb.WriteString(b.Text)
-			}
+			// The note's paragraphs are the lines of one block, with
+			// what the file declares of them (blocktext.Lines).
+			text, spans, display, beside := joinLines(&r.joined, c.story(lo, hi))
 			r.cut, r.undecoded, r.removed = r.cut || c.cut, r.undecoded+c.undecoded, r.removed+c.removed
-			if text := strings.TrimFunc(sb.String(), unicode.IsSpace); text != "" {
-				out = append(out, gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Marker: marker})
+			if text != "" {
+				out = append(out, gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
 			}
+			out = append(out, beside...)
 		}
 	}
 	note(&d.ftn, d.ccpText, d.ccpFtn, &r.seenFtn, false)
@@ -554,9 +607,18 @@ func (t *tableBuilder) block6(r *reader6) (gofastcore.Block, bool) {
 		rows = fit
 	}
 	tbl := &gofastcore.Table{Rows: make([][]string, rows)}
+	var declared gofastcore.Display
 	for i := 0; i < rows; i++ {
 		tbl.Rows[i] = make([]string, cols)
 		copy(tbl.Rows[i], t.rows[i].cells)
+		// A cell is text without parts: it is declared hidden as a whole
+		// when any of its text is.
+		for k, d := range t.rows[i].hidden {
+			if d != 0 && k < cols && tbl.Rows[i][k] != "" {
+				tbl.Display = append(tbl.Display, gofastcore.DisplayCells{Row: i, Col: k, RowSpan: 1, ColSpan: 1, Display: d})
+				declared |= d
+			}
+		}
 	}
-	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl}, true
+	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}, true
 }

@@ -274,3 +274,44 @@ func TestWorkbookHiddenGroup(tt *testing.T) {
 		tt.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// A footnote's text is its own: the text a tracked change removed from
+// it, and the code of a field in it, are notes that follow it, as they
+// follow a paragraph, and no lines of it.
+func TestWordFootnoteTextIsItsOwn(tt *testing.T) {
+	del := t.Sprm(0x0800, 1)
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{{Text: "A claim.\x02"}},
+		Footnotes: [][]t.DocPara{{{Text: "\x02 Note gone kept, page \x13 PAGE \x147\x15.",
+			Runs: []t.DocRun{{Len: 7}, {Len: 5, Chpx: del}, {Len: 21}}}}},
+	})
+	b := mustExtract(tt, data, nil).Parts[0].Blocks
+	if len(b) != 4 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	if b[1].Kind != gofastcore.KindFootnote || b[1].Text != "Note kept, page 7." {
+		tt.Errorf("the footnote: %q", b[1].Text)
+	}
+	if b[2].Kind != gofastcore.KindNote || b[2].Attrs[gofastcore.AttrNoteType] != gofastcore.NoteDeletion || b[2].Text != "gone" {
+		tt.Errorf("the text removed: %+v", b[2])
+	}
+	if b[3].Kind != gofastcore.KindNote || b[3].Attrs[gofastcore.AttrNoteType] != gofastcore.NoteField || b[3].Text != "PAGE" {
+		tt.Errorf("the field's code: %+v", b[3])
+	}
+}
+
+// A table in a footnote is text of it, written as lines: its rows on
+// lines and its cells parted by tabs.
+func TestWordTableInFootnote(tt *testing.T) {
+	in := t.Sprm(0x2416, 1)
+	cell := func(s string) t.DocPara { return t.DocPara{Text: s, Mark: 7, Papx: in} }
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{{Text: "A claim.\x02"}},
+		Footnotes: [][]t.DocPara{{{Text: "\x02 See:"}, cell("a"), cell("b"),
+			{Text: "", Mark: 7, Papx: t.Cat(in, t.Sprm(0x2417, 1))}, {Text: "End."}}},
+	})
+	b := mustExtract(tt, data, nil).Parts[0].Blocks
+	if len(b) != 2 || b[1].Kind != gofastcore.KindFootnote || b[1].Text != "See:\na\tb\nEnd." {
+		tt.Errorf("blocks: %+v", b)
+	}
+}

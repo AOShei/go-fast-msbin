@@ -16,7 +16,7 @@ release holds.
 |---|---|---|---|
 | Excel 97-2003 (BIFF8), Excel 5/95 (BIFF5) | `.xls`, `.xlt`, `.xla` | `xls` | read |
 | Word 97-2003 | `.doc`, `.dot` | `doc` | read |
-| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes; no lists, hidden text or tracked changes |
+| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes; hidden text declared, and text a tracked change removed given as notes; no lists and no formatting spans |
 | PowerPoint 97-2003 | `.ppt`, `.pps`, `.pot` | `ppt` | read |
 
 What is read:

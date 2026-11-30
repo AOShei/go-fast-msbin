@@ -195,3 +195,58 @@ func sameSpans(a, b []gofastcore.Span) bool {
 	}
 	return true
 }
+
+// A paragraph of a list of bullets in a document of Word 6 or 95 is a
+// list item with its bullet: the character the file keeps for it, a
+// code of a symbol font or a character of the document's code page. A
+// numbered paragraph is given without its number, which is not in the
+// file: Word counts it.
+func TestWord6Bullets(tt *testing.T) {
+	// How a label is made: the format of its number (255 for none), the
+	// characters of text before and after it, the font, where it starts,
+	// and the text.
+	anld := func(nfc, before, after byte, font uint16, text string) []byte {
+		a := make([]byte, 52)
+		a[0], a[1], a[2] = nfc, before, after
+		a[6], a[7] = byte(font), byte(font>>8)
+		a[10] = 1
+		copy(a[20:], text)
+		return a
+	}
+	// A paragraph's changes: the kind of list (11 bullets, 10 numbers,
+	// 12 no label), an indent that is passed over, and the label.
+	list := func(kind byte, a []byte) []byte {
+		return t.Cat([]byte{13, kind, 17, 0x68, 0x01, 12, byte(len(a))}, a)
+	}
+	text := "Before.\rfirst\rsecond\rthird\rnumbered\rpaused\rAfter.\r"
+	b := word6(tt, t.Word6Doc{Lid: 0x0409, Text: text, Fonts: []string{"Times New Roman", "Symbol"},
+		Paras: []t.Word6Para{
+			{Len: 8},
+			{Len: 6, Papx: list(11, anld(255, 1, 0, 1, "\xb7"))},   // a code of the Symbol font
+			{Len: 7, Papx: list(11, anld(255, 1, 0, 0, "\x95"))},   // a bullet of the code page
+			{Len: 6, Papx: list(11, anld(255, 1, 0, 0xFFFF, "o"))}, // in the paragraph's font
+			{Len: 9, Papx: list(10, anld(0, 0, 1, 0xFFFF, "."))},   // a number, which Word counts
+			{Len: 7, Papx: list(12, anld(255, 1, 0, 1, "\xb7"))},   // of a list, with no label of its own
+		}}, nil)
+	got := []string{}
+	for _, x := range b {
+		got = append(got, x.Kind.String()+" ["+x.Marker+"] "+x.Text)
+	}
+	want := []string{
+		"paragraph [] Before.",
+		"list_item [\u2022] first",
+		"list_item [\u2022] second",
+		"list_item [o] third",
+		"paragraph [] numbered",
+		"paragraph [] paused",
+		"paragraph [] After.",
+	}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	for _, x := range b {
+		if x.Kind == gofastcore.KindListItem && x.Level != 1 {
+			tt.Errorf("the level of %q: %d", x.Text, x.Level)
+		}
+	}
+}

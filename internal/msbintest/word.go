@@ -375,6 +375,13 @@ type Word6Run struct {
 	Chpx []byte
 }
 
+// Word6Para is a paragraph of a document of Word 6 or 95: how many
+// bytes of the text, and its changes to the properties of a paragraph.
+type Word6Para struct {
+	Len  int
+	Papx []byte
+}
+
 // Word6Doc is a document of Word 6 or 95.
 type Word6Doc struct {
 	Lid       uint16
@@ -390,6 +397,12 @@ type Word6Doc struct {
 	// CharStyleChpx is what a character style, the style 1, says of its
 	// characters; it needs StyleChpx.
 	CharStyleChpx []byte
+	// Paras are the paragraphs of the text, each with the bytes it
+	// covers (its mark among them) and its changes to the properties of
+	// a paragraph; text they do not cover has none. Fonts are the names
+	// of the document's fonts, by their number.
+	Paras []Word6Para
+	Fonts []string
 	// ChpxPage, where set, stands in place of the page of the
 	// characters' properties: bytes that may be no such page.
 	ChpxPage []byte
@@ -491,15 +504,53 @@ func (d Word6Doc) Stream() []byte {
 		b = append(b, p...)
 		bins(0xB8, pn)
 	}
-	if d.StyleChpx != nil {
-		// A page of paragraph properties: one run, of the style 0.
+	if len(d.Fonts) > 0 {
+		// The fonts: each its length less one, six bytes of other
+		// things, and its name up to a zero.
+		var fonts []byte
+		for _, name := range d.Fonts {
+			fonts = append(fonts, Cat([]byte{byte(6 + len(name)), 0, 0, 0, 0, 0}, []byte(name), []byte{0})...)
+		}
+		fonts = append(U16(uint16(2+len(fonts))), fonts...)
+		le.PutUint32(b[0xD0:], uint32(len(b)))
+		le.PutUint32(b[0xD4:], uint32(len(fonts)))
+		b = append(b, fonts...)
+	}
+	if d.StyleChpx != nil || d.Paras != nil {
+		// A page of paragraph properties: where each paragraph ends, then
+		// seven bytes for each, of which the first says where its
+		// properties are, in pairs of bytes; the properties, from the end
+		// of the page down, are their length in pairs, the style 0 in
+		// two bytes, and the changes.
 		pn := page()
 		p := make([]byte, 512)
-		le.PutUint32(p, at)
-		le.PutUint32(p[4:], uint32(at+len(body)))
-		p[8], p[500], p[501], p[511] = 250, 1, 0, 1
+		paras := d.Paras
+		covered := 0
+		for _, q := range paras {
+			covered += q.Len
+		}
+		if covered < len(body) {
+			paras = append(append([]Word6Para(nil), paras...), Word6Para{Len: len(body) - covered})
+		}
+		n, top, fc := len(paras), 510, at
+		le.PutUint32(p, uint32(fc))
+		for i, q := range paras {
+			fc += q.Len
+			le.PutUint32(p[4*(i+1):], uint32(fc))
+			papx := append([]byte{0, 0}, q.Papx...)
+			if len(papx)%2 != 0 {
+				papx = append(papx, 0)
+			}
+			top = (top - 1 - len(papx)) &^ 1
+			p[top] = byte(len(papx) / 2)
+			copy(p[top+1:], papx)
+			p[4*(n+1)+7*i] = byte(top / 2)
+		}
+		p[511] = byte(n)
 		b = append(b, p...)
 		bins(0xC0, pn)
+	}
+	if d.StyleChpx != nil {
 		// The style sheet: one paragraph style, "Normal", based on none.
 		std := Cat(U16(0, 1|0x0FFF<<4, 2, 0), []byte{6}, []byte("Normal"), []byte{0})
 		if len(std)%2 != 0 {

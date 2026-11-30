@@ -16,7 +16,7 @@ release holds.
 |---|---|---|---|
 | Excel 97-2003 (BIFF8), Excel 5/95 (BIFF5) | `.xls`, `.xlt`, `.xla` | `xls` | read |
 | Word 97-2003 | `.doc`, `.dot` | `doc` | read |
-| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes; hidden text declared, and text a tracked change removed given as notes; no lists and no formatting spans |
+| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes; hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans`; no lists (a numbered paragraph has no number), no links, no field codes |
 | PowerPoint 97-2003 | `.ppt`, `.pps`, `.pot` | `ppt` | read |
 
 What is read:
@@ -50,8 +50,8 @@ What is read:
   wherever the text ends up: on a span of a paragraph or a note (a
   footnote, a comment, text a tracked change removed); on the cell of a
   table that holds hidden text (the whole cell: a cell is text without
-  parts); on a picture or a shape that stands in hidden text or in a hidden
-  group. A table in a header or footer is one block of it, rows on lines
+  parts); on a row of a table whose end mark is hidden (the whole row); on
+  a picture or a shape that stands in hidden text or in a hidden group. A table in a header or footer is one block of it, rows on lines
   and cells parted by tabs, with a span over a cell declared hidden.
 - **Presentations**: one `slide` part per slide, in the order of the show,
   with the size of a slide in points and the place of every block on it

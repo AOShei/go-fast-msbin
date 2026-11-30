@@ -62,6 +62,11 @@ declaration.
   out. It is text of the note, written as lines: its rows on lines and
   its cells parted by tabs.
 - **A hidden group of shapes on a sheet** hides the shapes in it.
+- **A hidden row of a Word table** was not declared. A file hides a row
+  by hiding the mark that ends it; the row is then one region of the
+  table (`Table.Display`), whatever its cells hold, and where every row
+  is hidden the table is hidden as a whole. A row of which only the
+  cells' text is hidden keeps its hidden cells.
 - **Word 6/95 documents:** hidden text was given as text like any
   other, and text a tracked change removed was given as if it were
   still there. Both are read now:
@@ -69,10 +74,15 @@ declaration.
     the block where all of it is hidden, and on the cell of a table;
     what the paragraph's style says of it is followed;
   - removed text is no longer in its paragraph: it is a note after it
-    (`type: deletion`), with no author or date, which that reader does
-    not read.
+    (`type: deletion`), with no author or date;
+  - with `Options.Spans`, formatting is given: bold, italic, underline,
+    strike-through, super- and subscript, by what a run says over its
+    paragraph's style and its character style;
+  - a row of a table is hidden as a whole where the mark that ends it
+    is hidden text.
 
-  That reader still gives no formatting spans and no lists.
+  That reader still reads no lists: a numbered paragraph has its text
+  and not its number.
 
 ### Changed
 

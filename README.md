@@ -27,7 +27,8 @@ What is read:
   with their place (`Loc.Range`), found as go-fast-ooxml finds them, so that
   a workbook saved in either format gives the same tables. Merged cells,
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
-  read; with `Options.Cells` the type of each value and the stored value
+  read; a comment or a drop-down list on a cell of a table follows that
+  table; with `Options.Cells` the type of each value and the stored value
   where the text does not show it in full. Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
   and columns, and a value its format shows as nothing. Sheets are read in

@@ -92,8 +92,13 @@ rounds for a file to raise.
 
 ## How this is tested
 
-Nine fuzz targets run in CI and were run for the release (the counts are in
-`IMPLEMENTATION_PLAN.md`). A soak test reads all 2,528 files of the corpus,
+Nine fuzz targets run in CI and were run for the release. The campaign for
+v0.1.0, four minutes a target on eight workers, ran `FuzzExtract` 17 million
+executions, `FuzzWorkbook` 3.5 million, `FuzzWord` 13 million,
+`FuzzPresentation` 13 million, `FuzzCFB` 40 million, `FuzzRead` (property
+sets) 64 million and `FuzzProject` (VBA) 61 million without a finding;
+`FuzzEncrypted` found one, fixed, and then ran 27 million. `FuzzLinear`
+(equations), added later, ran 57 million after its one finding was fixed. A soak test reads all 2,528 files of the corpus,
 the exploit files of LibreOffice's and POI's test suites among them, four
 ways each: every result a valid document or a shared error, the same
 document with one worker and with eight, no more text than the limit, a heap

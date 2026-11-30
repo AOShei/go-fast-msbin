@@ -58,10 +58,48 @@ const (
 )
 
 // deletion is text a tracked change removed.
+// deletion is text a tracked change removed. It is built as a
+// paragraph's text is, so that the note of it keeps what its runs say:
+// their formatting and links, and what the file hides of it.
 type deletion struct {
-	text []byte
+	text []byte // what has been read and not yet given to bt
+	bt   blocktext.Builder
+	cur  attrs
+	span blocktext.Span // the span open for cur
+	open bool
 	by   uint16
 	when uint32
+}
+
+// attr says what the characters that follow are.
+func (d *deletion) attr(a attrs) {
+	if a == d.cur {
+		return
+	}
+	d.close()
+	d.cur = a
+	if a != (attrs{}) {
+		d.span, d.open = d.bt.Open(gofastcore.Span{Style: a.style, Href: a.href, Display: a.display}), true
+	}
+}
+
+// close gives bt the text read and ends the span that is open.
+func (d *deletion) close() {
+	if len(d.text) > 0 {
+		d.bt.Append(d.text, blocktext.Keep)
+		d.text = d.text[:0]
+	}
+	if d.open {
+		d.bt.Close(d.span)
+		d.open = false
+	}
+}
+
+// inlinePic is a picture in the line of a paragraph: where it is in the
+// Data stream, and whether the text it stands in is hidden.
+type inlinePic struct {
+	at     uint32
+	hidden bool
 }
 
 // reader reads the stories of a document into blocks.
@@ -74,11 +112,9 @@ type reader struct {
 	num  *numState
 	root *reader // the reader of the body, for one that reads a note
 
-	// A run of paragraphs of code being joined into one block: its text,
-	// and which block of which list it is.
-	code   strings.Builder
-	codeIn *[]gofastcore.Block
-	codeAt int
+	// The paragraphs being joined into one block: the lines of a note or
+	// a comment, a run of paragraphs of code.
+	joined blocktext.Lines
 
 	equations  map[uint32]*equation // those read, by the number of their object
 	eqBytes    int                  // the bytes of equations in the paragraph being read
@@ -113,7 +149,8 @@ type reader struct {
 
 	ftnSeen, ednSeen int // notes numbered so far
 
-	pics     []uint32     // pictures in the line of the paragraph being read: where each is in the Data stream
+	pics     []inlinePic  // pictures in the line of the paragraph being read
+	hid      [][2]int64   // the runs of hidden text of the paragraph being read: from, and up to
 	boxDone  map[int]bool // the text boxes given
 	sawImage bool         // the document has pictures that were not asked for
 	budget   bool         // the limit on decoded bytes was reached
@@ -135,8 +172,16 @@ func (r *reader) body() []gofastcore.Block {
 				continue
 			}
 			c := r.child()
-			out = append(out, c.story(lo, hi)...)
+			blocks := c.story(lo, hi)
 			r.merge(c)
+			if dr.boxHidden[i] {
+				// The text box of a hidden shape: all of each block of it
+				// is hidden.
+				for k := range blocks {
+					blocks[k].SetDisplayWhole(gofastcore.DisplayHidden)
+				}
+			}
+			out = append(out, blocks...)
 		}
 	}
 	return append(out, footers...)
@@ -169,22 +214,18 @@ func (r *reader) merge(c *reader) {
 	r.lost.Merge(&c.lost)
 }
 
-// plain reads a story as text: its paragraphs on lines of their own.
-func (r *reader) plain(from, to int64) string {
+// lines reads a story as the text of one block: its paragraphs on lines
+// of their own, with their spans and what the file declares of them. A
+// paragraph hidden whole is hidden with its line break (blocktext.Lines).
+func (r *reader) lines(from, to int64) (text string, spans []gofastcore.Span, display gofastcore.Display) {
 	c := r.child()
 	blocks := c.story(from, to)
 	r.merge(c)
-	var sb strings.Builder
-	for _, b := range blocks {
-		if b.Text == "" {
-			continue
-		}
-		if sb.Len() > 0 {
-			sb.WriteByte('\n')
-		}
-		sb.WriteString(b.Text)
+	for i := range blocks {
+		b := &blocks[i]
+		r.joined.Add("", b.Text, b.Spans, b.DisplayWhole())
 	}
-	return sb.String()
+	return r.joined.Finish()
 }
 
 // headersFooters reads the headers and footers, each once however many
@@ -235,15 +276,14 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 				add(b)
 				continue
 			}
-			// A table in a header: the paragraphs of its cells, each a
-			// line of the header.
-			for _, row := range b.Table.Rows {
-				for _, cell := range row {
-					for _, line := range strings.Split(cell, "\n") {
-						add(gofastcore.Block{Kind: kind, Text: strings.TrimSpace(line)})
-					}
-				}
-			}
+			// A table in a header is one block of the header: its rows on
+			// lines and its cells parted by tabs, as it reads across the
+			// page, as go-fast-ooxml and go-fast-odf write it. A cell
+			// declared hidden is a span of that text.
+			text, cells := tableText(b.Table)
+			r.joined.Add("", text, cells, b.DisplayWhole())
+			text, spans, display := r.joined.Finish()
+			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display})
 		}
 		r.merge(c)
 	}
@@ -479,6 +519,11 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 	}
 	if c.vanish {
 		a.display = gofastcore.DisplayHidden
+		if c.spec {
+			// What stands at a special character of hidden text (a
+			// drawn object) is hidden with it.
+			r.hid = append(r.hid, [2]int64{cp, end})
+		}
 	}
 	font := symbol.None
 	if int(c.font) < len(r.d.symbols) {
@@ -614,7 +659,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chPicture && len(r.fields) > 0 && r.fields[len(r.fields)-1].equation:
 				// The picture of an equation that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
-				r.pics = append(r.pics, c.pic)
+				r.pics = append(r.pics, inlinePic{c.pic, c.vanish})
 			}
 			continue
 		}
@@ -623,8 +668,10 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			// not in it.
 			if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen {
 				r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen})
+				r.dels[len(r.dels)-1].bt.Flags = clean.Ligatures
 			}
 			d := &r.dels[len(r.dels)-1]
+			d.attr(a)
 			switch {
 			case u == chTab:
 				d.text = append(d.text, '\t')
@@ -829,10 +876,12 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		}
 		out = append(out, b)
 	}
-	for _, d := range r.dels {
-		text, removed := clean.String(d.text, clean.Prose)
-		r.removed += removed
-		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}}
+	for i := range r.dels {
+		d := &r.dels[i]
+		d.close()
+		text, spans, display := d.bt.Finish()
+		r.removed += d.bt.Removed
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}}
 		if int(d.by) < len(r.d.revisers) {
 			if who := name(r.d.revisers[d.by]); who != "" {
 				b.Attrs[gofastcore.AttrAuthor] = who
@@ -852,8 +901,11 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 	}
 	r.codes = r.codes[:0]
 	// Pictures in the line of the text.
-	for _, at := range r.pics {
-		if b, ok := r.inline(at); ok {
+	for _, pic := range r.pics {
+		if b, ok := r.inline(pic.at); ok {
+			if pic.hidden {
+				b.SetDisplayWhole(gofastcore.DisplayHidden)
+			}
 			out = append(out, b)
 		}
 	}
@@ -882,7 +934,8 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 					marker = strings.ToLower(formatNumber(*seen, "lowerRoman"))
 				}
 			}
-			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: r.plain(lo, hi), Marker: marker})
+			text, spans, display := r.lines(lo, hi)
+			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
 		}
 	}
 	note(&d.ftn, d.ftnAt, d.f.ccpFtn, &r.ftnSeen, false)
@@ -893,7 +946,8 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		if hi > d.atnAt+d.f.ccpAtn || hi <= lo {
 			continue
 		}
-		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: r.plain(lo, hi), Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
+		text, spans, display := r.lines(lo, hi)
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
 		if who := int(d.atnAuthor[i]); who < len(d.authors) {
 			if author := name(d.authors[who]); author != "" {
 				b.Attrs[gofastcore.AttrAuthor] = author
@@ -956,7 +1010,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 				// A table inside a cell: its text is the cell's, its cells
 				// parted by tabs and its rows by line breaks.
 				if !p.innerTtp {
-					tbl.text(b.Text, ok)
+					tbl.text(b.Text, ok, b.Display)
 					if p.innerCell {
 						tbl.join = "\t"
 					}
@@ -964,7 +1018,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 			case p.ttp:
 				tbl.row(p.table, p.header)
 			default:
-				tbl.text(b.Text, ok)
+				tbl.text(b.Text, ok, b.Display)
 				if mark == chCell {
 					tbl.cell()
 				}
@@ -973,37 +1027,42 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		default:
 			flush()
 			if ok {
-				r.emit(&out, b)
+				out = append(out, b)
 			}
 			out = append(out, notes...)
 		}
 		cp = end + 1
 	}
 	flush()
-	return out
+	return r.joinCode(out)
 }
 
-// emit appends a block. Consecutive paragraphs of code are one block.
-func (r *reader) emit(out *[]gofastcore.Block, b gofastcore.Block) {
-	if n := len(*out); n > 0 && b.Kind == gofastcore.KindCode && (*out)[n-1].Kind == gofastcore.KindCode &&
-		b.Display == 0 && (*out)[n-1].Display == 0 {
-		last := &(*out)[n-1]
-		at := len(last.Text) + 1
-		// The text of the run is built in one place that grows, and the
-		// block's text is what has been written of it so far: a run of
-		// many paragraphs is not copied once for each.
-		if r.codeIn != out || r.codeAt != n-1 || r.code.Len() != len(last.Text) {
-			r.code = strings.Builder{}
-			r.code.WriteString(last.Text)
-			r.codeIn, r.codeAt = out, n-1
+// joinCode makes consecutive paragraphs of code one block, their lines
+// joined by blocktext.Lines. Paragraphs with something declared of them
+// stay blocks of their own.
+func (r *reader) joinCode(out []gofastcore.Block) []gofastcore.Block {
+	code := func(b *gofastcore.Block) bool { return b.Kind == gofastcore.KindCode && b.Display == 0 }
+	w := 0
+	for i := 0; i < len(out); {
+		j := i + 1
+		if code(&out[i]) {
+			for j < len(out) && code(&out[j]) {
+				j++
+			}
 		}
-		r.code.WriteByte('\n')
-		r.code.WriteString(b.Text)
-		last.Text = r.code.String()
-		last.Spans = gofastcore.AppendSpansShifted(last.Spans, b.Spans, at)
-		return
+		b := out[i]
+		if j-i > 1 {
+			for k := i; k < j; k++ {
+				r.joined.Add("", out[k].Text, out[k].Spans, 0)
+			}
+			b.Text, b.Spans, _ = r.joined.Finish()
+		}
+		out[w] = b
+		w++
+		i = j
 	}
-	*out = append(*out, b)
+	clear(out[w:])
+	return out[:w]
 }
 
 // chars reads the characters of a paragraph, from cp up to end, into the
@@ -1015,6 +1074,7 @@ func (r *reader) chars(cp, end int64, st *style) {
 	r.bt.Flags = clean.Ligatures
 	r.spanOpen = false
 	r.eqBytes = 0
+	r.hid = r.hid[:0]
 	r.cur, r.high = attrs{}, 0
 	for cp < end {
 		i := t.find(cp)

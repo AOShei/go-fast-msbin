@@ -1,0 +1,243 @@
+package gofastmsbin_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/AOShei/go-fast-core"
+	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+)
+
+// What a file declares hidden is declared wherever the text ends up: in
+// the cell of a table, in a line of a header, in a note of removed text,
+// in a table made of a group's shapes.
+
+const hiddenShape = 0x00020002 // the group's booleans: fHidden, and that it is said
+
+// wordRow is the paragraph that ends a row of a Word table, with the
+// row's definition: the edges of its cells and each cell's flags.
+func wordRow(flags []uint16, edges ...uint16) []byte {
+	body := t.Cat([]byte{byte(len(edges) - 1)}, t.U16(edges...))
+	for i := 0; i < len(edges)-1; i++ {
+		cell := make([]byte, 20)
+		if i < len(flags) {
+			cell[0], cell[1] = byte(flags[i]), byte(flags[i]>>8)
+		}
+		body = append(body, cell...)
+	}
+	return t.Cat(t.Sprm(0x2416, 1), t.Sprm(0x2417, 1), t.Sprm(0xD608), t.U16(uint16(len(body)+1)), body)
+}
+
+// A cell of a Word table is text without parts: it is declared hidden as
+// a whole when any of its text is. What a cell under a merge holds is
+// not shown, and is kept: it joins the merge's first cell.
+func TestWordTableCellsDeclareHiddenText(tt *testing.T) {
+	hidden, in := t.Sprm(0x083C, 1), t.Sprm(0x2416, 1)
+	cell := func(s string) t.DocPara { return t.DocPara{Text: s, Mark: 7, Papx: in} }
+	data := wordFileOf(t.DocFile{Main: []t.DocPara{
+		{Text: "Seen and hidden", Mark: 7, Papx: in, Runs: []t.DocRun{{Len: 4}, {Len: 11, Chpx: hidden}}}, cell("plain"),
+		{Text: "", Mark: 7, Papx: wordRow(nil, 0, 100, 200)},
+		cell("top"), cell("x"),
+		{Text: "", Mark: 7, Papx: wordRow([]uint16{0x0060}, 0, 100, 200)},
+		{Text: "under", Mark: 7, Papx: in, Runs: []t.DocRun{{Len: 5, Chpx: hidden}}}, cell("y"),
+		{Text: "", Mark: 7, Papx: wordRow([]uint16{0x0020}, 0, 100, 200)},
+	}})
+	doc := mustExtract(tt, data, nil)
+	b := doc.Parts[0].Blocks
+	if len(b) != 1 || b[0].Kind != gofastcore.KindTable {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	const h = gofastcore.DisplayHidden
+	tbl := b[0].Table
+	if want := [][]string{{"Seen and hidden", "plain"}, {"top\nunder", "x"}, {"", "y"}}; !reflect.DeepEqual(tbl.Rows, want) {
+		tt.Errorf("rows: %q", tbl.Rows)
+	}
+	want := []gofastcore.DisplayCells{{Row: 0, Col: 0, RowSpan: 1, ColSpan: 1, Display: h}, {Row: 1, Col: 0, RowSpan: 1, ColSpan: 1, Display: h}}
+	if !reflect.DeepEqual(tbl.Display, want) || b[0].Display != h {
+		tt.Errorf("declared: %+v, the block %v", tbl.Display, b[0].Display)
+	}
+	if b[0].DisplayWhole() != 0 {
+		tt.Errorf("the whole table is declared %v", b[0].DisplayWhole())
+	}
+}
+
+// A table in a header is one block of the header: its rows on lines and
+// its cells parted by tabs, as go-fast-ooxml and go-fast-odf write it. A
+// cell is text without parts: one that holds hidden text is hidden as a
+// whole, a span of the header's text, and its formatting is not kept.
+func TestWordHeaderTableIsOneBlock(tt *testing.T) {
+	hidden, bold, in := t.Sprm(0x083C, 1), t.Sprm(0x0835, 1), t.Sprm(0x2416, 1)
+	rowEnd := t.DocPara{Text: "", Mark: 7, Papx: t.Cat(in, t.Sprm(0x2417, 1))}
+	data := wordFileOf(t.DocFile{Main: []t.DocPara{{Text: "Body."}}, Header: []t.DocPara{
+		{Text: "Seen and hidden", Mark: 7, Papx: in, Runs: []t.DocRun{{Len: 4}, {Len: 11, Chpx: hidden}}},
+		{Text: "a bold cell", Mark: 7, Papx: in, Runs: []t.DocRun{{Len: 2}, {Len: 4, Chpx: bold}, {Len: 5}}},
+		rowEnd,
+		{Text: "second", Papx: in}, {Text: "row", Mark: 7, Papx: in}, {Text: "end", Mark: 7, Papx: in},
+		rowEnd,
+	}})
+	const h = gofastcore.DisplayHidden
+	b := mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if len(b) != 2 || b[0].Kind != gofastcore.KindHeader {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	if want := "Seen and hidden\ta bold cell\nsecond row\tend"; b[0].Text != want {
+		tt.Errorf("text %q, want %q", b[0].Text, want)
+	}
+	if want := []gofastcore.Span{{Start: 0, End: 15, Display: h}}; !reflect.DeepEqual(b[0].Spans, want) || b[0].Display != h {
+		tt.Errorf("spans %+v, display %v", b[0].Spans, b[0].Display)
+	}
+}
+
+// Text a tracked change removed is a note, one for each removal, built
+// as a paragraph's text is: it keeps its formatting, and what the file
+// hides of it. Where all of it was hidden text the note is hidden as a
+// whole; where part of it was, a span covers that part. go-fast-ooxml
+// and go-fast-odf give the same.
+func TestWordDeletedHiddenText(tt *testing.T) {
+	hidden, bold, del := t.Sprm(0x083C, 1), t.Sprm(0x0835, 1), t.Sprm(0x0800, 1)
+	data := wordFileOf(t.DocFile{Main: []t.DocPara{
+		{Text: "Kept gone hid. Kept.", Runs: []t.DocRun{{Len: 5}, {Len: 5, Chpx: del}, {Len: 4, Chpx: t.Cat(del, hidden)}, {Len: 6}}},
+		{Text: "All of it. Kept.", Runs: []t.DocRun{{Len: 4, Chpx: t.Cat(del, hidden)}, {Len: 6, Chpx: t.Cat(del, hidden, bold)}, {Len: 6}}},
+	}})
+	const h = gofastcore.DisplayHidden
+	b := mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if len(b) != 4 || b[0].Text != "Kept  Kept." || b[2].Text != "Kept." {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	note := b[1]
+	if want := []gofastcore.Span{{Start: 4, End: 9, Display: h}}; note.Kind != gofastcore.KindNote || note.Text != "gone hid." ||
+		!reflect.DeepEqual(note.Spans, want) || note.Display != h || note.DisplayWhole() != 0 {
+		tt.Errorf("removed text partly hidden: %q %+v %v", note.Text, note.Spans, note.Display)
+	}
+	if got := note.DisplayedText(h); got != "gone" {
+		tt.Errorf("without its hidden text: %q", got)
+	}
+	note = b[3]
+	if want := []gofastcore.Span{{Start: 4, End: 10, Style: gofastcore.StyleBold}}; note.Kind != gofastcore.KindNote || note.Text != "All of it." ||
+		!reflect.DeepEqual(note.Spans, want) || note.DisplayWhole() != h {
+		tt.Errorf("removed text all hidden: %q %+v %v", note.Text, note.Spans, note.Display)
+	}
+
+	// Removed text that was a link keeps where it led.
+	code := "\x13 HYPERLINK \"https://example.com/\" \x14"
+	data = wordFileOf(t.DocFile{Main: []t.DocPara{
+		{Text: code + "gone\x15 Kept.", Runs: []t.DocRun{{Len: len(code)}, {Len: 4, Chpx: del}, {Len: 7}}},
+	}})
+	b = mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if want := []gofastcore.Span{{Start: 0, End: 4, Href: "https://example.com/"}}; len(b) != 2 || b[1].Text != "gone" || !reflect.DeepEqual(b[1].Spans, want) {
+		tt.Errorf("a removed link: %+v", b)
+	}
+}
+
+// A hidden group of a slide hides the shapes in it. In a table made of
+// a group's shapes, the cell of a hidden shape is declared hidden; where
+// every text of the table is a hidden shape's, the table is.
+func TestPresentationHiddenGroupsAndCells(tt *testing.T) {
+	hid := []t.ArtProp{{ID: 0x03BF, Value: hiddenShape}}
+	cell := func(x, y int32, text string, props ...t.ArtProp) t.PPTShape {
+		return t.PPTShape{Child: &[4]int32{x, y, x + 100, y + 50}, Text: t.PPTText(4, text), Props: props}
+	}
+	table := []t.ArtProp{{ID: 0x039F, Value: 1}}
+	deck := pptDeck{slides: []pptSlide{{
+		shapes: [][]byte{
+			// A hidden group.
+			t.PPTGroup(
+				t.PPTShape{Group: &[4]int32{0, 0, 1000, 1000}, Top: 2400, Left: 800, Right: 3200, Bottom: 4000, Props: hid},
+				t.PPTShape{Child: &[4]int32{500, 500, 1000, 1000}, Text: t.PPTText(4, "in a hidden group")},
+			),
+			// A table with one hidden cell.
+			t.PPTGroup(
+				t.PPTShape{Group: &[4]int32{0, 0, 200, 100}, Top: 800, Left: 800, Right: 2400, Bottom: 1600, Props: table},
+				cell(0, 0, "a"), cell(100, 0, "b", hid...), cell(0, 50, "c"), cell(100, 50, "d"),
+			),
+			// A table that is hidden as a group.
+			t.PPTGroup(
+				t.PPTShape{Group: &[4]int32{0, 0, 200, 100}, Top: 4200, Left: 800, Right: 2400, Bottom: 5000,
+					Props: []t.ArtProp{{ID: 0x039F, Value: 1}, {ID: 0x03BF, Value: hiddenShape}}},
+				cell(0, 0, "e"), cell(100, 0, "f"),
+			),
+		},
+		layout: 1,
+	}}}
+	const h = gofastcore.DisplayHidden
+	b := mustExtract(tt, deck.bytes(), nil).Parts[0].Blocks
+	if len(b) != 3 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	byText := map[string]gofastcore.Block{}
+	for _, x := range b {
+		key := x.Text
+		if x.Table != nil {
+			key = x.Table.Rows[0][0]
+		}
+		byText[key] = x
+	}
+	if x := byText["in a hidden group"]; x.DisplayWhole() != h {
+		tt.Errorf("the shape of a hidden group: %+v", x)
+	}
+	x := byText["a"]
+	if want := []gofastcore.DisplayCells{{Row: 0, Col: 1, RowSpan: 1, ColSpan: 1, Display: h}}; x.Table == nil || !reflect.DeepEqual(x.Table.Display, want) || x.Display != h || x.DisplayWhole() != 0 {
+		tt.Errorf("the table with a hidden cell: %+v %+v", x, x.Table)
+	}
+	if x := byText["e"]; x.Table == nil || x.Table.Display != nil || x.DisplayWhole() != h {
+		tt.Errorf("the hidden table: %+v %+v", x, x.Table)
+	}
+}
+
+// wordShape is a shape of a Word drawing: its number, its properties,
+// and whether it is its group's own shape.
+func wordShape(id uint32, group bool, props ...t.ArtProp) []byte {
+	flags := uint32(0x0A00)
+	if group {
+		flags |= 1
+	}
+	return t.ArtContainer(0xF004, t.Art(2, 1, 0xF00A, t.Cat(t.U32(id), t.U32(flags))...), t.ArtProps(props...))
+}
+
+// wordDrawing is the drawing layer of a document with one drawing, of
+// the main text, that holds the shapes and groups given.
+func wordDrawing(shapes ...[]byte) []byte {
+	top := wordShape(1, true)
+	return t.Cat(t.ArtContainer(0xF000), []byte{0},
+		t.ArtContainer(0xF002, t.ArtContainer(0xF003, append([][]byte{top}, shapes...)...)))
+}
+
+// In a Word document a shape anchored in hidden text is hidden with it,
+// a hidden group hides the shapes in it, and the text box of a hidden
+// shape that no anchor in the text holds is declared hidden where it is
+// given, after the text.
+func TestWordHiddenShapes(tt *testing.T) {
+	hidden := t.Sprm(0x083C, 1)
+	box := func(n uint32) t.ArtProp { return t.ArtProp{ID: 0x0080, Value: n << 16} }
+	hid := t.ArtProp{ID: 0x03BF, Value: hiddenShape}
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{
+			// The second anchor stands in hidden text.
+			{Text: "One \x08 two \x08 three.", Runs: []t.DocRun{{Len: 4}, {Len: 1, Chpx: t.Sprm(0x0855, 1)}, {Len: 5},
+				{Len: 1, Chpx: t.Cat(hidden, t.Sprm(0x0855, 1))}, {Len: 7}}},
+		},
+		Drawing: wordDrawing(
+			wordShape(10, false, box(1)),
+			wordShape(11, false, box(2)),
+			// A hidden group: its own shape, then a text box that no
+			// anchor names.
+			t.ArtContainer(0xF003, wordShape(12, true, hid), wordShape(13, false, box(3))),
+			// A group that is not hidden.
+			t.ArtContainer(0xF003, wordShape(14, true), wordShape(15, false, box(4))),
+		),
+		Anchors: []t.DocAnchor{{CP: 4, Shape: 10}, {CP: 10, Shape: 11}},
+		TextBoxes: [][]t.DocPara{{{Text: "shown box"}}, {{Text: "box in hidden text"}},
+			{{Text: "box of a hidden group"}}, {{Text: "box of a group"}}},
+	})
+	const h = gofastcore.DisplayHidden
+	got := map[string]gofastcore.Display{}
+	for _, b := range mustExtract(tt, data, nil).Parts[0].Blocks {
+		got[b.Text] = b.DisplayWhole()
+	}
+	want := map[string]gofastcore.Display{
+		"One  two  three.": 0, "shown box": 0, "box in hidden text": h, "box of a hidden group": h, "box of a group": 0,
+	}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got %v, want %v", got, want)
+	}
+}

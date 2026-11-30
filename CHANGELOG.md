@@ -7,6 +7,62 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-11-30
+
+### Fixed
+
+What a file declares hidden was not declared in several places where the
+text is not a paragraph of its own. The text itself was there in each
+case but one (the cells under a merge); what was missing is the
+declaration.
+
+- **Word footnotes, endnotes and comments** lost what their paragraphs
+  said beside their text: hidden text in them was not declared, and with
+  `Options.Spans` they had no spans, so their bold, their italics and
+  their links were missing. Their paragraphs are joined with their spans
+  now, and hidden text is declared, on the block and by a span. A
+  paragraph hidden whole is hidden with its line break, so that the text
+  without the hidden content has no empty line. The text of the block
+  does not change.
+- **Hidden text in a cell of a Word table** was not declared. A cell is
+  text without parts, so the cell is declared hidden as a whole
+  (`Table.Display`) when any of its text is, as go-fast-ooxml declares
+  it, and the reason is on the block.
+- **A cell under a vertical merge in a Word table** lost its text. Word
+  does not show it, but the file holds it: it joins the text of the
+  merge's first cell, on a line of its own, as go-fast-ooxml reads it.
+- **A table in a Word header or footer** was read as a line of the
+  header for each line of each cell, with nothing declared. It is one
+  block of the header, its rows on lines and its cells parted by tabs,
+  as it reads across the page and as go-fast-ooxml and go-fast-odf write
+  it; a line break in a cell is a space. A cell that holds hidden text
+  is hidden as a whole, by a span of the block's text.
+- **Text that a tracked change removed** (Word) is still one note for
+  each removal, and the note is now built as a paragraph's text is, as
+  go-fast-ooxml and go-fast-odf build it. Where all of the removed text
+  was hidden text the note is declared hidden; where part of it was, a
+  span covers that part. With `Options.Spans` the note has the
+  formatting and the links of the removed text.
+- **A picture in hidden text and a shape anchored in hidden text**
+  (Word) are declared hidden.
+- **A hidden group of shapes** hides the shapes in it, in a Word
+  document and on a slide. A text box of a hidden shape that no anchor
+  in the text holds was given with no declaration; it is declared
+  hidden.
+- **A table made of a group's shapes on a slide**: the cell of a hidden
+  shape is declared hidden, and the table as a whole where every text
+  in it is a hidden shape's.
+
+Word 6/95 documents are as before: that reader gives no spans and reads
+no hidden text.
+
+### Changed
+
+- Requires `go-fast-core` v0.1.29 (was v0.1.27). Paragraphs made into
+  one block (a note's or a comment's, a run of code paragraphs in a Word
+  document, a presentation's title of several paragraphs) are joined by
+  core's `blocktext.Lines`, as the other go-fast libraries join theirs.
+
 ## [0.2.6] - 2026-11-29
 
 ### Changed

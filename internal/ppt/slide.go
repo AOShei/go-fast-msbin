@@ -74,10 +74,11 @@ type item struct {
 	object      uint32 // the storage of the embedded object it shows, or 0
 	alt         string
 	hidden      bool
-	rows        [][]string // of a table
-	raw         []byte     // the records of its text
-	fields      bool       // its text has fields, which each slide fills in
-	autos       []auto     // the automatic numbers of its paragraphs, by the run that names them
+	rows        [][]string                // of a table
+	cells       []gofastcore.DisplayCells // of a table: the cells that hold the text of a hidden shape
+	raw         []byte                    // the records of its text
+	fields      bool                      // its text has fields, which each slide fills in
+	autos       []auto                    // the automatic numbers of its paragraphs, by the run that names them
 }
 
 // slideReader reads one slide.
@@ -90,6 +91,7 @@ type slideReader struct {
 	cut       bool
 	removed   int
 	bt        blocktext.Builder // the text of the paragraph being read
+	joined    blocktext.Lines   // the paragraphs of a title being joined
 	unmapped  int               // characters of equations that Unicode has nothing for
 	sawImage  bool
 	budget    bool
@@ -628,7 +630,8 @@ func (s *slideReader) shapes(drawing []byte) []item {
 		inner, outer rect
 		ok           bool
 		table        bool
-		first        int // the index of its first item
+		hidden       bool // the group, or one it is in, is hidden
+		first        int  // the index of its first item
 	}
 	var groups []group
 	var walk func(b []byte, depth int)
@@ -725,6 +728,8 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					// whether it is a table.
 					g := &groups[len(groups)-1]
 					g.outer, g.ok = it.at, it.placed
+					// A hidden group hides the shapes in it.
+					g.hidden = props.Hidden() || len(groups) > 1 && groups[len(groups)-2].hidden
 					if hasChild && len(groups) > 1 {
 						if up := groups[len(groups)-2]; up.ok {
 							g.outer, g.ok = mapRect(child, up.inner, up.outer), true
@@ -746,7 +751,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				if v, ok := props.Value(officeart.PropBlip); ok {
 					it.blip = int(v)
 				}
-				it.hidden = props.Hidden()
+				it.hidden = props.Hidden() || len(groups) > 0 && groups[len(groups)-1].hidden
 				if alt := props.String(officeart.PropDescription); alt != "" {
 					it.alt, _ = clean.String([]byte(alt), clean.Prose)
 				}
@@ -825,6 +830,10 @@ func tableOf(cells []item) item {
 	// after another on lines of their own. The texts are gathered and
 	// then joined once: shapes can lie in one cell by the thousand.
 	texts := make([][]string, len(ys)*len(xs))
+	// A cell is text without parts, so it is declared hidden as a whole
+	// when the text of any shape in it is.
+	var hidden []bool
+	shown := false
 	for _, c := range cells {
 		if len(c.paras) == 0 || !c.placed {
 			continue
@@ -838,6 +847,16 @@ func tableOf(cells []item) item {
 		// line.
 		if text := strings.Join(parts, "\n"); text != "" || len(texts[at]) > 0 {
 			texts[at] = append(texts[at], text)
+			if text != "" {
+				if c.hidden {
+					if hidden == nil {
+						hidden = make([]bool, len(texts))
+					}
+					hidden[at] = true
+				} else {
+					shown = true
+				}
+			}
 		}
 	}
 	rows := make([][]string, len(ys))
@@ -847,7 +866,19 @@ func tableOf(cells []item) item {
 			rows[i][k] = strings.Join(texts[i*len(xs)+k], "\n")
 		}
 	}
-	return item{at: at, placed: true, placeholder: -1, textKind: -1, rows: rows}
+	t := item{at: at, placed: true, placeholder: -1, textKind: -1, rows: rows}
+	switch {
+	case hidden == nil:
+	case !shown:
+		t.hidden = true // every text of the table is a hidden shape's
+	default:
+		for i, h := range hidden {
+			if h {
+				t.cells = append(t.cells, gofastcore.DisplayCells{Row: i / len(xs), Col: i % len(xs), RowSpan: 1, ColSpan: 1, Display: gofastcore.DisplayHidden})
+			}
+		}
+	}
+	return t
 }
 
 // drawingOf returns the records of the drawing of a slide or a notes
@@ -1121,7 +1152,10 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 			s.cut = true
 			return
 		}
-		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: it.rows}}
+		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: it.rows, Display: it.cells}}
+		if it.cells != nil {
+			b.Display = gofastcore.DisplayHidden
+		}
 		place(&b)
 		part.Blocks = append(part.Blocks, b)
 		return
@@ -1143,27 +1177,28 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		it.placeholder < 0 && (it.textKind == textBody || it.textKind == textCenterBody || it.textKind == textHalfBody || it.textKind == textQuarterBody):
 		body = true
 	}
-	var count, scheme [9]int   // the numbers of the numbered paragraphs, by level
-	var joined strings.Builder // a title of several paragraphs, as it is joined
+	var count, scheme [9]int // the numbers of the numbered paragraphs, by level
+	// A title of several paragraphs is one heading, on several lines:
+	// its paragraphs are joined (blocktext.Lines) once all are read.
+	titleAt := -1
+	joinTitle := func() {
+		if titleAt >= 0 {
+			b := &part.Blocks[titleAt]
+			b.Text, b.Spans, _ = s.joined.Finish()
+		}
+	}
 	for i, p := range it.paras {
 		if !s.take(gofastcore.BlockCost + len(p.text)) {
+			joinTitle()
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Level: level, Text: p.text, Spans: p.spans}
 		if kind == gofastcore.KindHeading && i > 0 {
-			// A title of several paragraphs: one heading, on several lines.
-			// The text is joined in one place that grows: a title of
-			// many paragraphs is not copied once for each.
-			last := &part.Blocks[len(part.Blocks)-1]
-			at := len(last.Text) + 1
-			if joined.Len() != len(last.Text) {
-				joined.Reset()
-				joined.WriteString(last.Text)
+			if titleAt < 0 {
+				titleAt = len(part.Blocks) - 1
+				s.joined.Add("", part.Blocks[titleAt].Text, part.Blocks[titleAt].Spans, 0)
 			}
-			joined.WriteByte('\n')
-			joined.WriteString(p.text)
-			last.Text = joined.String()
-			last.Spans = gofastcore.AppendSpansShifted(last.Spans, p.spans, at)
+			s.joined.Add("", p.text, p.spans, 0)
 			continue
 		}
 		if kind == gofastcore.KindParagraph {
@@ -1213,6 +1248,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		}
 		part.Blocks = append(part.Blocks, b)
 	}
+	joinTitle()
 	if title && len(part.Blocks) > 0 && part.Name != "" {
 		// The part's name is the whole title.
 		for i := range part.Blocks {

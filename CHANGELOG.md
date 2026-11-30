@@ -56,7 +56,7 @@ no hidden text.
 
 ### Changed
 
-- Requires `go-fast-core` v0.1.28 (was v0.1.27). Paragraphs made into
+- Requires `go-fast-core` v0.1.29 (was v0.1.27). Paragraphs made into
   one block (a note's or a comment's, a run of code paragraphs in a Word
   document, a presentation's title of several paragraphs) are joined by
   core's `blocktext.Lines`, as the other go-fast libraries join theirs.

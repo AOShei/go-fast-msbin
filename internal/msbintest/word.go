@@ -387,6 +387,9 @@ type Word6Doc struct {
 	// StyleChpx is what the style of every paragraph says of its
 	// characters; nil for a document with no style sheet.
 	StyleChpx []byte
+	// CharStyleChpx is what a character style, the style 1, says of its
+	// characters; it needs StyleChpx.
+	CharStyleChpx []byte
 	// ChpxPage, where set, stands in place of the page of the
 	// characters' properties: bytes that may be no such page.
 	ChpxPage []byte
@@ -504,6 +507,16 @@ func (d Word6Doc) Stream() []byte {
 		}
 		std = append(std, Cat(U16(2, 0), U16(uint16(len(d.StyleChpx))), d.StyleChpx)...)
 		stsh := Cat(U16(4, 1, 8), U16(uint16(len(std))), std)
+		if d.CharStyleChpx != nil {
+			// A character style, "Mark", based on none: one list of
+			// changes, its characters'.
+			std := Cat(U16(0, 2|0x0FFF<<4, 1, 0), []byte{4}, []byte("Mark"), []byte{0})
+			if len(std)%2 != 0 {
+				std = append(std, 0)
+			}
+			std = append(std, Cat(U16(uint16(len(d.CharStyleChpx))), d.CharStyleChpx)...)
+			stsh = Cat(U16(4, 2, 8), stsh[6:], U16(uint16(len(std))), std)
+		}
 		le.PutUint32(b[0x60:], uint32(len(b)))
 		le.PutUint32(b[0x64:], uint32(len(stsh)))
 		b = append(b, stsh...)

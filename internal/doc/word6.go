@@ -363,7 +363,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	}
 	// after returns what follows the paragraph whose characters are cp0
 	// up to end: the text removed from it, as a note, and its notes.
-	after := func(cp0, end int64, style bool) []gofastcore.Block {
+	after := func(cp0, end int64, style *props6) []gofastcore.Block {
 		var out []gofastcore.Block
 		if len(gone.raw) > 0 {
 			text, spans, display := r.text6(&gone, style)
@@ -464,13 +464,13 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		end := cp - 1
 		// What the paragraph's style says of hidden text, which its runs
 		// change.
-		style := false
+		var style props6
 		if d.marks {
 			if istd := d.istd(fc); istd >= 0 && istd < len(d.styles) {
-				style = d.styles[istd].vanish
+				style = d.styles[istd].props
 			}
 		}
-		text, spans, display := r.text6(&txt, style)
+		text, spans, display := r.text6(&txt, &style)
 		txt.reset()
 		if b == chCell {
 			// A cell ends; a cell mark straight after another ends the
@@ -480,7 +480,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			}
 			if lastCell && text == "" {
 				// The mark that ends the row: hidden, it hides the row.
-				tbl.row(nil, false, d.marks && d.hidden6(r.runG, style))
+				tbl.row(nil, false, d.marks && d.hidden6(r.runG, &style))
 				lastCell = false
 			} else {
 				if text != "" && r.room.Take(len(text)) {
@@ -489,7 +489,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				tbl.cell()
 				lastCell = true
 			}
-			pending = append(pending, after(start, end, style)...)
+			pending = append(pending, after(start, end, &style)...)
 			start = cp
 			continue
 		}
@@ -499,7 +499,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			if text != "" && r.room.Take(len(text)) {
 				tbl.text(text, true, display)
 			}
-			pending = append(pending, after(start, end, style)...)
+			pending = append(pending, after(start, end, &style)...)
 			start = cp
 			continue
 		}
@@ -525,13 +525,13 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			}
 			out = append(out, blk)
 		}
-		out = append(out, after(start, end, style)...)
+		out = append(out, after(start, end, &style)...)
 		start = cp
 	}
 	// Text after the last paragraph mark.
 	if (len(txt.raw) > 0 || len(gone.raw) > 0) && !r.cut {
 		removed := r.removed
-		text, spans, display := r.text6(&txt, false)
+		text, spans, display := r.text6(&txt, &props6{})
 		r.removed = removed // as it always was: not counted here
 		if text != "" && r.room.Take(gofastcore.BlockCost+len(text)) {
 			flush()
@@ -539,7 +539,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		}
 		if len(gone.raw) > 0 {
 			flush()
-			out = append(out, after(start, start, false)...)
+			out = append(out, after(start, start, &props6{})...)
 		}
 	}
 	flush()

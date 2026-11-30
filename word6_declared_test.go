@@ -131,3 +131,67 @@ func TestWord6HiddenTableRow(tt *testing.T) {
 		tt.Errorf("the table: %+v %+v", b[0], b[0].Table)
 	}
 }
+
+// With spans asked for, the formatting of a document of Word 6 or 95 is
+// given: bold, italic, underline, strike-through, super- and subscript,
+// by what a run says over its paragraph's style. A character style that
+// hides its text hides the text it is given to.
+func TestWord6Spans(tt *testing.T) {
+	const h = gofastcore.DisplayHidden
+	text := "plain bold ital under struck up down marked end\r"
+	run := func(n int, chpx ...byte) t.Word6Run { return t.Word6Run{Len: n, Chpx: chpx} }
+	d := t.Word6Doc{Lid: 0x0409, Text: text, StyleChpx: []byte{}, CharStyleChpx: []byte{92, 1, 86, 1},
+		Runs: []t.Word6Run{run(6), run(5, 85, 1), run(5, 86, 1), run(6, 94, 1), run(7, 87, 1), run(3, 104, 1), run(5, 104, 2), run(7, 80, 1, 0), run(4)}}
+	b := word6(tt, d, &gofastcore.Options{Spans: true})
+	if len(b) != 1 || b[0].Text != "plain bold ital under struck up down marked end" {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	want := []gofastcore.Span{
+		{Start: 6, End: 10, Style: gofastcore.StyleBold},
+		{Start: 11, End: 15, Style: gofastcore.StyleItalic},
+		{Start: 16, End: 21, Style: gofastcore.StyleUnderline},
+		{Start: 22, End: 28, Style: gofastcore.StyleStrike},
+		{Start: 29, End: 31, Style: gofastcore.StyleSuper},
+		{Start: 32, End: 36, Style: gofastcore.StyleSub},
+		{Start: 37, End: 43, Style: gofastcore.StyleItalic},
+		{Start: 37, End: 44, Display: h},
+	}
+	got := append([]gofastcore.Span(nil), b[0].Spans...)
+	if !sameSpans(got, want) {
+		tt.Errorf("spans:\n%+v\nwant\n%+v", got, want)
+	}
+	// Without spans asked for, only what is hidden is said.
+	b = word6(tt, d, nil)
+	if len(b) != 1 || len(b[0].Spans) != 1 || b[0].Spans[0].Display != h || b[0].DisplayedText(h) != "plain bold ital under struck up down end" {
+		tt.Errorf("without spans: %+v", b)
+	}
+	// A bold style, and runs that say bold is as the style has it, or
+	// the opposite.
+	d = t.Word6Doc{Lid: 0x0409, Text: "aaaa bbbb cccc\r", StyleChpx: []byte{85, 1},
+		Runs: []t.Word6Run{run(5), run(5, 85, 129), run(5, 85, 128)}}
+	b = word6(tt, d, &gofastcore.Options{Spans: true})
+	want = []gofastcore.Span{{Start: 0, End: 4, Style: gofastcore.StyleBold}, {Start: 10, End: 14, Style: gofastcore.StyleBold}}
+	if len(b) != 1 || !sameSpans(b[0].Spans, want) {
+		tt.Errorf("over a bold style: %+v", b)
+	}
+}
+
+// sameSpans reports whether two lists hold the same spans, in any order.
+func sameSpans(a, b []gofastcore.Span) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := map[gofastcore.Span]int{}
+	for _, s := range a {
+		seen[s]++
+	}
+	for _, s := range b {
+		seen[s]--
+	}
+	for _, n := range seen {
+		if n != 0 {
+			return false
+		}
+	}
+	return true
+}

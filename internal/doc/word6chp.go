@@ -17,11 +17,72 @@ import (
 
 // The changes that are read.
 const (
-	sprm6Removed = 65 // sprmCFStrikeRM: a tracked change removed the text
-	sprm6Style   = 80 // sprmCIstd: the character style
-	sprm6Plain   = 83 // sprmCPlain: as the paragraph's style has it
-	sprm6Vanish  = 92 // sprmCFVanish: hidden text
+	sprm6Removed   = 65  // sprmCFStrikeRM: a tracked change removed the text
+	sprm6Style     = 80  // sprmCIstd: the character style
+	sprm6Plain     = 83  // sprmCPlain: as the paragraph's style has it
+	sprm6Bold      = 85  // sprmCFBold
+	sprm6Italic    = 86  // sprmCFItalic
+	sprm6Strike    = 87  // sprmCFStrike
+	sprm6Vanish    = 92  // sprmCFVanish: hidden text
+	sprm6Underline = 94  // sprmCKul: the kind of underline, 0 for none
+	sprm6Raised    = 104 // sprmCIss: 1 superscript, 2 subscript
 )
+
+// props6 is what is read of the properties of characters.
+type props6 struct {
+	bold, italic, strike, underline, vanish bool
+	raised                                  byte // 1 superscript, 2 subscript
+}
+
+// apply changes p as one change says, over what the style says.
+func (p *props6) apply(op byte, arg []byte, style *props6) {
+	switch op {
+	case sprm6Bold:
+		p.bold = toggle(arg, style.bold)
+	case sprm6Italic:
+		p.italic = toggle(arg, style.italic)
+	case sprm6Strike:
+		p.strike = toggle(arg, style.strike)
+	case sprm6Vanish:
+		p.vanish = toggle(arg, style.vanish)
+	case sprm6Underline:
+		p.underline = arg[0] != 0
+	case sprm6Raised:
+		p.raised = arg[0]
+	case sprm6Plain:
+		*p = *style
+	}
+}
+
+// attrs gives the properties as a span says them. Formatting is said
+// only where spans are asked for; hidden text always.
+func (p *props6) attrs(spans bool) (a attrs) {
+	if p.vanish {
+		a.display = gofastcore.DisplayHidden
+	}
+	if !spans {
+		return a
+	}
+	if p.bold {
+		a.style |= gofastcore.StyleBold
+	}
+	if p.italic {
+		a.style |= gofastcore.StyleItalic
+	}
+	if p.underline {
+		a.style |= gofastcore.StyleUnderline
+	}
+	if p.strike {
+		a.style |= gofastcore.StyleStrike
+	}
+	switch p.raised {
+	case 1:
+		a.style |= gofastcore.StyleSuper
+	case 2:
+		a.style |= gofastcore.StyleSub
+	}
+	return a
+}
 
 // sprm6Size returns the size of what the change with the given number
 // sets: -1 where a byte gives its length, -2 for a number that is no
@@ -80,31 +141,28 @@ func walk6(g []byte, fn func(op byte, arg []byte)) bool {
 
 // style6 is what a style says of its characters.
 type style6 struct {
-	base   int    // the style it is based on, or -1
-	chpx   []byte // its changes to its characters
-	vanish bool   // its text is hidden
-	done   bool
+	base  int    // the style it is based on, or -1
+	chpx  []byte // its changes to its characters
+	props props6 // what it says of its characters, with the styles it is based on
+	done  bool
 }
 
-// vanish6 reports whether a style's text is hidden, by its own changes
-// over the style it is based on.
-func (d *Doc6) vanish6(istd, depth int) bool {
+// style6 returns what a style says of its characters, by its own
+// changes over the style it is based on.
+func (d *Doc6) style6(istd, depth int) props6 {
 	if istd < 0 || istd >= len(d.styles) || depth > maxStyleDepth {
-		return false
+		return props6{}
 	}
 	s := &d.styles[istd]
 	if s.done {
-		return s.vanish
+		return s.props
 	}
 	s.done = true // a style based on itself, through others or not, ends here
-	v := d.vanish6(s.base, depth+1)
-	walk6(s.chpx, func(op byte, arg []byte) {
-		if op == sprm6Vanish {
-			v = toggle(arg[:1], v)
-		}
-	})
-	s.vanish = v
-	return v
+	base := d.style6(s.base, depth+1)
+	p := base
+	walk6(s.chpx, func(op byte, arg []byte) { p.apply(op, arg, &base) })
+	s.props = p
+	return p
 }
 
 // maxStyleDepth bounds the styles a style is based on, one on another.
@@ -167,7 +225,7 @@ func (d *Doc6) readStyles6(b []byte) {
 		}
 	}
 	for i := range d.styles {
-		d.vanish6(i, 0)
+		d.style6(i, 0)
 	}
 }
 
@@ -208,9 +266,12 @@ func (d *Doc6) chpx6(fc int64) (g []byte, from, to int64, ok bool) {
 }
 
 // marks6 reports whether any run or style of the document says its text
-// is hidden or removed. Most documents say neither, and their characters'
-// properties are then not looked at.
+// is hidden or removed. Most documents say neither, and unless spans are
+// asked for their characters' properties are then not looked at.
 func (d *Doc6) marks6() bool {
+	if d.opts != nil && d.opts.Spans {
+		return len(d.chpBins.pns) > 0
+	}
 	found := false
 	see := func(op byte, _ []byte) {
 		found = found || op == sprm6Vanish || op == sprm6Removed
@@ -269,29 +330,26 @@ func sameList(a, b []byte) bool {
 
 func (c *chars6) reset() { c.raw, c.segs = c.raw[:0], c.segs[:0] }
 
-// hidden6 reports whether text with the changes g is hidden, in a
+// attrs6 returns what a span says of text with the changes g, in a
 // paragraph whose style says style.
-func (d *Doc6) hidden6(g []byte, style bool) bool {
-	v := style
+func (d *Doc6) attrs6(g []byte, style *props6) attrs {
+	p := *style
 	walk6(g, func(op byte, arg []byte) {
-		switch op {
-		case sprm6Vanish:
-			v = toggle(arg[:1], v)
-		case sprm6Plain:
-			v = style
-		case sprm6Style:
-			// A character style: what it says of hidden text, over the
-			// paragraph's.
+		if op == sprm6Style {
+			// A character style: what it changes, over the paragraph's.
 			if istd := int(le.Uint16(arg)); istd < len(d.styles) {
-				walk6(d.styles[istd].chpx, func(op byte, arg []byte) {
-					if op == sprm6Vanish {
-						v = toggle(arg[:1], v)
-					}
-				})
+				walk6(d.styles[istd].chpx, func(op byte, arg []byte) { p.apply(op, arg, style) })
 			}
+			return
 		}
+		p.apply(op, arg, style)
 	})
-	return v
+	return p.attrs(d.opts != nil && d.opts.Spans)
+}
+
+// hidden6 reports whether text with the changes g is hidden.
+func (d *Doc6) hidden6(g []byte, style *props6) bool {
+	return d.attrs6(g, style).display != 0
 }
 
 // removed6 reports whether a tracked change removed text with the
@@ -307,13 +365,14 @@ func removed6(g []byte) bool {
 }
 
 // text6 makes the text of what was gathered: decoded, cleaned, and with
-// a span over what is hidden. Text of which nothing is hidden is made as
-// it always was, in one piece.
-func (r *reader6) text6(c *chars6, style bool) (text string, spans []gofastcore.Span, display gofastcore.Display) {
+// spans over what is hidden and, where spans are asked for, over what
+// is formatted. Text of which nothing is said is made as it always was,
+// in one piece.
+func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastcore.Span, display gofastcore.Display) {
 	d := r.d
-	any := style && len(c.segs) == 0 && len(c.raw) > 0
+	any := len(c.segs) == 0 && len(c.raw) > 0 && style.vanish
 	for _, s := range c.segs {
-		any = any || d.hidden6(s.g, style)
+		any = any || d.attrs6(s.g, style) != (attrs{})
 	}
 	if !any {
 		text, undecoded := charset.DecodeCodePage(d.cp, c.raw)
@@ -325,33 +384,33 @@ func (r *reader6) text6(c *chars6, style bool) (text string, spans []gofastcore.
 	r.bt.Reset()
 	r.bt.Flags = clean.Ligatures
 	before := r.bt.Removed
-	part := func(from, to int, hidden bool) {
+	part := func(from, to int, a attrs) {
 		if from >= to {
 			return
 		}
 		text, undecoded := charset.DecodeCodePage(d.cp, c.raw[from:to])
 		r.undecoded += undecoded
-		if !hidden {
+		if a == (attrs{}) {
 			r.bt.AppendString(text, blocktext.Keep)
 			return
 		}
-		span := r.bt.Open(gofastcore.Span{Display: gofastcore.DisplayHidden})
+		span := r.bt.Open(gofastcore.Span{Style: a.style, Display: a.display})
 		r.bt.AppendString(text, blocktext.Keep)
 		r.bt.Close(span)
 	}
-	// Parts that are hidden alike are decoded together: a character of
-	// two bytes is not parted where only other properties change.
-	from, was := 0, style
+	// Parts of which the same is said are decoded together: a character
+	// of two bytes is not parted where only other properties change.
+	from, was := 0, attrs{}
 	for i, s := range c.segs {
-		h := d.hidden6(s.g, style)
+		a := d.attrs6(s.g, style)
 		if i == 0 {
-			part(0, s.at, style) // text before the first part: the style's
-			from, was = s.at, h
+			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans)) // text before the first part: the style's
+			from, was = s.at, a
 			continue
 		}
-		if h != was {
+		if a != was {
 			part(from, s.at, was)
-			from, was = s.at, h
+			from, was = s.at, a
 		}
 	}
 	part(from, len(c.raw), was)

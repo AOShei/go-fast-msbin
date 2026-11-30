@@ -88,22 +88,44 @@ func TestWordHeaderTableIsOneBlock(tt *testing.T) {
 	}
 }
 
-// Text a tracked change removed is a note; where the text removed was
-// hidden text, the note is declared hidden.
+// Text a tracked change removed is a note, one for each removal, built
+// as a paragraph's text is: it keeps its formatting, and what the file
+// hides of it. Where all of it was hidden text the note is hidden as a
+// whole; where part of it was, a span covers that part. go-fast-ooxml
+// and go-fast-odf give the same.
 func TestWordDeletedHiddenText(tt *testing.T) {
-	hidden, del := t.Sprm(0x083C, 1), t.Sprm(0x0800, 1)
+	hidden, bold, del := t.Sprm(0x083C, 1), t.Sprm(0x0835, 1), t.Sprm(0x0800, 1)
 	data := wordFileOf(t.DocFile{Main: []t.DocPara{
 		{Text: "Kept gone hid. Kept.", Runs: []t.DocRun{{Len: 5}, {Len: 5, Chpx: del}, {Len: 4, Chpx: t.Cat(del, hidden)}, {Len: 6}}},
+		{Text: "All of it. Kept.", Runs: []t.DocRun{{Len: 4, Chpx: t.Cat(del, hidden)}, {Len: 6, Chpx: t.Cat(del, hidden, bold)}, {Len: 6}}},
 	}})
-	b := mustExtract(tt, data, nil).Parts[0].Blocks
-	if len(b) != 3 || b[0].Text != "Kept  Kept." {
+	const h = gofastcore.DisplayHidden
+	b := mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if len(b) != 4 || b[0].Text != "Kept  Kept." || b[2].Text != "Kept." {
 		tt.Fatalf("blocks: %+v", b)
 	}
-	if b[1].Kind != gofastcore.KindNote || b[1].Text != "gone" || b[1].Display != 0 {
-		tt.Errorf("the text removed: %+v", b[1])
+	note := b[1]
+	if want := []gofastcore.Span{{Start: 4, End: 9, Display: h}}; note.Kind != gofastcore.KindNote || note.Text != "gone hid." ||
+		!reflect.DeepEqual(note.Spans, want) || note.Display != h || note.DisplayWhole() != 0 {
+		tt.Errorf("removed text partly hidden: %q %+v %v", note.Text, note.Spans, note.Display)
 	}
-	if b[2].Kind != gofastcore.KindNote || b[2].Text != "hid." || b[2].Display != gofastcore.DisplayHidden {
-		tt.Errorf("the hidden text removed: %+v", b[2])
+	if got := note.DisplayedText(h); got != "gone" {
+		tt.Errorf("without its hidden text: %q", got)
+	}
+	note = b[3]
+	if want := []gofastcore.Span{{Start: 4, End: 10, Style: gofastcore.StyleBold}}; note.Kind != gofastcore.KindNote || note.Text != "All of it." ||
+		!reflect.DeepEqual(note.Spans, want) || note.DisplayWhole() != h {
+		tt.Errorf("removed text all hidden: %q %+v %v", note.Text, note.Spans, note.Display)
+	}
+
+	// Removed text that was a link keeps where it led.
+	code := "\x13 HYPERLINK \"https://example.com/\" \x14"
+	data = wordFileOf(t.DocFile{Main: []t.DocPara{
+		{Text: code + "gone\x15 Kept.", Runs: []t.DocRun{{Len: len(code)}, {Len: 4, Chpx: del}, {Len: 7}}},
+	}})
+	b = mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if want := []gofastcore.Span{{Start: 0, End: 4, Href: "https://example.com/"}}; len(b) != 2 || b[1].Text != "gone" || !reflect.DeepEqual(b[1].Spans, want) {
+		tt.Errorf("a removed link: %+v", b)
 	}
 }
 

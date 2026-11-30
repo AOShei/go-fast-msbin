@@ -58,11 +58,41 @@ const (
 )
 
 // deletion is text a tracked change removed.
+// deletion is text a tracked change removed. It is built as a
+// paragraph's text is, so that the note of it keeps what its runs say:
+// their formatting and links, and what the file hides of it.
 type deletion struct {
-	text   []byte
-	by     uint16
-	when   uint32
-	hidden bool // the text removed was hidden text
+	text []byte // what has been read and not yet given to bt
+	bt   blocktext.Builder
+	cur  attrs
+	span blocktext.Span // the span open for cur
+	open bool
+	by   uint16
+	when uint32
+}
+
+// attr says what the characters that follow are.
+func (d *deletion) attr(a attrs) {
+	if a == d.cur {
+		return
+	}
+	d.close()
+	d.cur = a
+	if a != (attrs{}) {
+		d.span, d.open = d.bt.Open(gofastcore.Span{Style: a.style, Href: a.href, Display: a.display}), true
+	}
+}
+
+// close gives bt the text read and ends the span that is open.
+func (d *deletion) close() {
+	if len(d.text) > 0 {
+		d.bt.Append(d.text, blocktext.Keep)
+		d.text = d.text[:0]
+	}
+	if d.open {
+		d.bt.Close(d.span)
+		d.open = false
+	}
 }
 
 // inlinePic is a picture in the line of a paragraph: where it is in the
@@ -636,10 +666,12 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 		if c.del {
 			// Text a tracked change removed: given beside the paragraph,
 			// not in it.
-			if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen || r.dels[n-1].hidden != c.vanish {
-				r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen, hidden: c.vanish})
+			if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen {
+				r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen})
+				r.dels[len(r.dels)-1].bt.Flags = clean.Ligatures
 			}
 			d := &r.dels[len(r.dels)-1]
+			d.attr(a)
 			switch {
 			case u == chTab:
 				d.text = append(d.text, '\t')
@@ -844,13 +876,12 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		}
 		out = append(out, b)
 	}
-	for _, d := range r.dels {
-		text, removed := clean.String(d.text, clean.Prose)
-		r.removed += removed
-		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}}
-		if d.hidden {
-			b.Display = gofastcore.DisplayHidden
-		}
+	for i := range r.dels {
+		d := &r.dels[i]
+		d.close()
+		text, spans, display := d.bt.Finish()
+		r.removed += d.bt.Removed
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}}
 		if int(d.by) < len(r.d.revisers) {
 			if who := name(r.d.revisers[d.by]); who != "" {
 				b.Attrs[gofastcore.AttrAuthor] = who

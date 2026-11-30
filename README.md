@@ -47,10 +47,12 @@ What is read:
   anchors; text boxes at their anchors; pictures; document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript. Declared: `hidden` for hidden text and hidden shapes,
-  wherever the text ends up: on a span of a paragraph, a note or a header's
-  line; on the cell of a table that holds hidden text (the whole cell: a
-  cell is text without parts); on a note of removed text; on a picture or a
-  shape that stands in hidden text or in a hidden group.
+  wherever the text ends up: on a span of a paragraph or a note (a
+  footnote, a comment, text a tracked change removed); on the cell of a
+  table that holds hidden text (the whole cell: a cell is text without
+  parts); on a picture or a shape that stands in hidden text or in a hidden
+  group. A table in a header or footer is one block of it, rows on lines
+  and cells parted by tabs, with a span over a cell declared hidden.
 - **Presentations**: one `slide` part per slide, in the order of the show,
   with the size of a slide in points and the place of every block on it
   (`Loc.BBox`). The title is a `heading` and the part's name; the body's

@@ -31,16 +31,18 @@ declaration.
 - **A cell under a vertical merge in a Word table** lost its text. Word
   does not show it, but the file holds it: it joins the text of the
   merge's first cell, on a line of its own, as go-fast-ooxml reads it.
-- **A table in a Word header or footer** was read as lines of text
-  alone. It is read as the paragraphs of its cells, each a line of the
-  header with its spans and its hidden text declared. Two things follow:
-  a paragraph with a line break in it is one block (it was one for each
-  line), as a header's paragraph outside a table always was; and the
-  cells of a table inside a cell are lines of their own (they were on
-  one line, parted by tabs). The code of a field follows its own line.
-- **Hidden text that a tracked change removed** (Word): its note is
-  declared hidden. Removed text that is hidden and removed text that is
-  not are notes of their own.
+- **A table in a Word header or footer** was read as a line of the
+  header for each line of each cell, with nothing declared. It is one
+  block of the header, its rows on lines and its cells parted by tabs,
+  as it reads across the page and as go-fast-ooxml and go-fast-odf write
+  it; a line break in a cell is a space. A cell that holds hidden text
+  is hidden as a whole, by a span of the block's text.
+- **Text that a tracked change removed** (Word) is still one note for
+  each removal, and the note is now built as a paragraph's text is, as
+  go-fast-ooxml and go-fast-odf build it. Where all of the removed text
+  was hidden text the note is declared hidden; where part of it was, a
+  span covers that part. With `Options.Spans` the note has the
+  formatting and the links of the removed text.
 - **A picture in hidden text and a shape anchored in hidden text**
   (Word) are declared hidden.
 - **A hidden group of shapes** hides the shapes in it, in a Word

@@ -19,6 +19,8 @@ minor version may change the API.
   cell outside every table stays at its cell, and what floats over the
   sheet stays at the cell it is anchored to. Only the order of blocks
   changes; a note's `Loc.Range` is still its own cell.
+- The command reads embedded Office Open XML files with `go-fast-ooxml`
+  v0.7.6 (was v0.7.5), which orders a workbook's notes the same way.
 
 ## [0.2.9] - 2026-11-30
 

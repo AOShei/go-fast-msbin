@@ -215,17 +215,34 @@ func (r *reader) merge(c *reader) {
 }
 
 // lines reads a story as the text of one block: its paragraphs on lines
-// of their own, with their spans and what the file declares of them. A
-// paragraph hidden whole is hidden with its line break (blocktext.Lines).
-func (r *reader) lines(from, to int64) (text string, spans []gofastcore.Span, display gofastcore.Display) {
+// of their own, with their spans and what the file declares of them, and
+// a table among them written as lines (blocktext.Lines). A paragraph
+// hidden whole is hidden with its line break. What is not the story's
+// text is returned beside it, to follow the block: the text its tracked
+// changes removed, the codes of its fields, its pictures.
+func (r *reader) lines(from, to int64) (text string, spans []gofastcore.Span, display gofastcore.Display, beside []gofastcore.Block) {
 	c := r.child()
 	blocks := c.story(from, to)
 	r.merge(c)
+	return joinLines(&r.joined, blocks)
+}
+
+// joinLines joins blocks into the text of one, and returns beside it
+// those that are not text of it.
+func joinLines(l *blocktext.Lines, blocks []gofastcore.Block) (text string, spans []gofastcore.Span, display gofastcore.Display, beside []gofastcore.Block) {
 	for i := range blocks {
 		b := &blocks[i]
-		r.joined.Add("", b.Text, b.Spans, b.DisplayWhole())
+		switch {
+		case b.Kind == gofastcore.KindNote || b.Kind == gofastcore.KindImage:
+			beside = append(beside, *b)
+		case b.Table != nil:
+			l.AddTable(b.Table, b.DisplayWhole())
+		default:
+			l.Add("", b.Text, b.Spans, b.DisplayWhole())
+		}
 	}
-	return r.joined.Finish()
+	text, spans, display = l.Finish()
+	return text, spans, display, beside
 }
 
 // headersFooters reads the headers and footers, each once however many
@@ -278,10 +295,9 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 			}
 			// A table in a header is one block of the header: its rows on
 			// lines and its cells parted by tabs, as it reads across the
-			// page, as go-fast-ooxml and go-fast-odf write it. A cell
-			// declared hidden is a span of that text.
-			text, cells := tableText(b.Table)
-			r.joined.Add("", text, cells, b.DisplayWhole())
+			// page (blocktext.Lines.AddTable, which every go-fast library
+			// uses). A cell declared hidden is a span of that text.
+			r.joined.AddTable(b.Table, b.DisplayWhole())
 			text, spans, display := r.joined.Finish()
 			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display})
 		}
@@ -934,8 +950,9 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 					marker = strings.ToLower(formatNumber(*seen, "lowerRoman"))
 				}
 			}
-			text, spans, display := r.lines(lo, hi)
+			text, spans, display, beside := r.lines(lo, hi)
 			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
+			out = append(out, beside...)
 		}
 	}
 	note(&d.ftn, d.ftnAt, d.f.ccpFtn, &r.ftnSeen, false)
@@ -946,7 +963,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		if hi > d.atnAt+d.f.ccpAtn || hi <= lo {
 			continue
 		}
-		text, spans, display := r.lines(lo, hi)
+		text, spans, display, beside := r.lines(lo, hi)
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
 		if who := int(d.atnAuthor[i]); who < len(d.authors) {
 			if author := name(d.authors[who]); author != "" {
@@ -954,6 +971,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			}
 		}
 		add(b)
+		out = append(out, beside...)
 	}
 	return out
 }
@@ -1016,7 +1034,9 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 					}
 				}
 			case p.ttp:
-				tbl.row(p.table, p.header)
+				// The mark that ends the row has properties as any
+				// character has: hidden, it hides the row.
+				tbl.row(p.table, p.header, r.markHidden(end, st))
 			default:
 				tbl.text(b.Text, ok, b.Display)
 				if mark == chCell {
@@ -1094,6 +1114,20 @@ func (r *reader) chars(cp, end int64, st *style) {
 	}
 	r.flushHigh()
 	r.closeSpan()
+}
+
+// markHidden reports whether the mark that ends a paragraph, the
+// character at cp, is hidden text.
+func (r *reader) markHidden(cp int64, st *style) bool {
+	t := &r.d.txt
+	i := t.find(cp)
+	if i < 0 {
+		return false
+	}
+	p := &t.pieces[i]
+	grpprl, _ := r.chpx.chpx(t.stream, p.fcOf(cp))
+	c := r.charProps(st, grpprl, p.prm)
+	return c.vanish
 }
 
 // finish makes the block of the paragraph just read. ok is false for a

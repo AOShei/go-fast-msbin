@@ -2,9 +2,11 @@ package gofastmsbin_test
 
 import (
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/cfb/cfbtest"
 	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
 )
 
@@ -239,5 +241,161 @@ func TestWordHiddenShapes(tt *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		tt.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// On a sheet a hidden group hides the shapes in it. The sheet's drawing
+// comes in pieces, one for each shape: the group is begun in one and
+// holds the shapes of those that follow, up to where it says it ends.
+func TestWorkbookHiddenGroup(tt *testing.T) {
+	shape := func(id uint32, col, row uint16, props ...t.ArtProp) []byte { return t.ArtShape(id, col, row, props...) }
+	// The group: its header, which says how long it is, and its own
+	// shape, which says the group is hidden. Its two shapes follow in
+	// pieces of their own.
+	own := shape(10, 0, 0, t.ArtProp{ID: 0x03BF, Value: hiddenShape})
+	in1, in2 := shape(11, 1, 1), shape(12, 1, 3)
+	group := t.Art(0xF, 0, 0xF003, t.Cat(own, in1, in2)...)
+	head := group[:8+len(own)]
+	sheet := [][]byte{
+		t.Label(0, 0, 0, "x"),
+		t.MsoDrawing(head), t.Obj(0, 10),
+		t.MsoDrawing(in1), t.Obj(6, 11), t.TextObject("in the hidden group"),
+		t.MsoDrawing(in2), t.Obj(6, 12), t.TextObject("also in it"),
+		// After the group's end: a shape that is not in it.
+		t.MsoDrawing(shape(13, 1, 5)), t.Obj(6, 13), t.TextObject("after the group"),
+	}
+	doc := mustExtract(tt, book(nil, t.Sheet{Name: "Data", Records: sheet}), nil)
+	got := map[string]gofastcore.Display{}
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindParagraph {
+			got[b.Text] = b.DisplayWhole()
+		}
+	}
+	const h = gofastcore.DisplayHidden
+	if want := map[string]gofastcore.Display{"in the hidden group": h, "also in it": h, "after the group": 0}; !reflect.DeepEqual(got, want) {
+		tt.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// A footnote's text is its own: the text a tracked change removed from
+// it, and the code of a field in it, are notes that follow it, as they
+// follow a paragraph, and no lines of it.
+func TestWordFootnoteTextIsItsOwn(tt *testing.T) {
+	del := t.Sprm(0x0800, 1)
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{{Text: "A claim.\x02"}},
+		Footnotes: [][]t.DocPara{{{Text: "\x02 Note gone kept, page \x13 PAGE \x147\x15.",
+			Runs: []t.DocRun{{Len: 7}, {Len: 5, Chpx: del}, {Len: 21}}}}},
+	})
+	b := mustExtract(tt, data, nil).Parts[0].Blocks
+	if len(b) != 4 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	if b[1].Kind != gofastcore.KindFootnote || b[1].Text != "Note kept, page 7." {
+		tt.Errorf("the footnote: %q", b[1].Text)
+	}
+	if b[2].Kind != gofastcore.KindNote || b[2].Attrs[gofastcore.AttrNoteType] != gofastcore.NoteDeletion || b[2].Text != "gone" {
+		tt.Errorf("the text removed: %+v", b[2])
+	}
+	if b[3].Kind != gofastcore.KindNote || b[3].Attrs[gofastcore.AttrNoteType] != gofastcore.NoteField || b[3].Text != "PAGE" {
+		tt.Errorf("the field's code: %+v", b[3])
+	}
+}
+
+// A table in a footnote is text of it, written as lines: its rows on
+// lines and its cells parted by tabs.
+func TestWordTableInFootnote(tt *testing.T) {
+	in := t.Sprm(0x2416, 1)
+	cell := func(s string) t.DocPara { return t.DocPara{Text: s, Mark: 7, Papx: in} }
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{{Text: "A claim.\x02"}},
+		Footnotes: [][]t.DocPara{{{Text: "\x02 See:"}, cell("a"), cell("b"),
+			{Text: "", Mark: 7, Papx: t.Cat(in, t.Sprm(0x2417, 1))}, {Text: "End."}}},
+	})
+	b := mustExtract(tt, data, nil).Parts[0].Blocks
+	if len(b) != 2 || b[1].Kind != gofastcore.KindFootnote || b[1].Text != "See:\na\tb\nEnd." {
+		tt.Errorf("blocks: %+v", b)
+	}
+}
+
+// A row of a Word table is hidden as a whole where the mark that ends
+// it is hidden text: the row is one region of the table, whatever its
+// cells hold. Where every row is hidden, the table is. A row of which
+// only the cells' text is hidden keeps its hidden cells.
+func TestWordHiddenTableRows(tt *testing.T) {
+	hidden, in := t.Sprm(0x083C, 1), t.Sprm(0x2416, 1)
+	const h = gofastcore.DisplayHidden
+	cell := func(s string) t.DocPara { return t.DocPara{Text: s, Mark: 7, Papx: in} }
+	hid := func(s string) t.DocPara {
+		return t.DocPara{Text: s, Mark: 7, Papx: in, Runs: []t.DocRun{{Len: len(s), Chpx: hidden}}}
+	}
+	rowEnd := func(gone bool) t.DocPara {
+		p := t.DocPara{Text: "", Mark: 7, Papx: wordRow(nil, 0, 100, 200)}
+		if gone {
+			p.MarkChpx = hidden
+		}
+		return p
+	}
+	data := wordFileOf(t.DocFile{Main: []t.DocPara{
+		cell("a"), cell("b"), rowEnd(false),
+		cell("shown text"), cell("in a hidden row"), rowEnd(true),
+		hid("hidden text"), cell("in a shown row"), rowEnd(false),
+		{Text: "Between."},
+		cell("all"), cell("gone"), rowEnd(true),
+	}})
+	b := mustExtract(tt, data, nil).Parts[0].Blocks
+	if len(b) != 3 || b[0].Table == nil || b[2].Table == nil {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	want := []gofastcore.DisplayCells{
+		{Row: 1, Col: 0, RowSpan: 1, ColSpan: 2, Display: h},
+		{Row: 2, Col: 0, RowSpan: 1, ColSpan: 1, Display: h},
+	}
+	got := append([]gofastcore.DisplayCells(nil), b[0].Table.Display...)
+	sort.Slice(got, func(i, j int) bool { return got[i].Row < got[j].Row })
+	if !reflect.DeepEqual(got, want) || b[0].Display != h || b[0].DisplayWhole() != 0 {
+		tt.Errorf("the table: %+v, the block %v", b[0].Table.Display, b[0].Display)
+	}
+	if b[2].Table.Display != nil || b[2].DisplayWhole() != h {
+		tt.Errorf("a table of hidden rows: %+v %v", b[2].Table.Display, b[2].Display)
+	}
+}
+
+// A picture in the line of the text is a block after its paragraph. One
+// that stands in hidden text is hidden; one in a footnote follows the
+// footnote, and its description is no line of the footnote's text.
+func TestWordPicturesInHiddenTextAndInNotes(tt *testing.T) {
+	hidden := t.Sprm(0x083C, 1)
+	// A picture in the Data stream: its length and its header's, then
+	// the shape that holds it, with its description and the picture.
+	picture := func(alt string) []byte {
+		blip := t.Art(0, 0x6E0, 0xF01E, t.Cat(make([]byte, 16), []byte{0xFF}, t.PNG(4, 3))...)
+		shape := t.ArtContainer(0xF004, t.ArtProps(t.ArtProp{ID: 0x0381, Text: alt}), blip)
+		const header = 68
+		return t.Cat(t.U32(uint32(header+len(shape))), t.U16(header), make([]byte, header-6), shape)
+	}
+	first, second := picture("in hidden text"), picture("in a note")
+	at := func(n int) []byte {
+		return t.Cat(t.Sprm(0x0855, 1), t.Sprm(0x6A03, byte(n), byte(n>>8), byte(n>>16), byte(n>>24)))
+	}
+	streams := t.WordStreams(t.DocFile{
+		Main: []t.DocPara{{Text: "Seen \x01 text.\x02", Runs: []t.DocRun{{Len: 5}, {Len: 1, Chpx: t.Cat(hidden, at(0))}, {Len: 7}}}},
+		Footnotes: [][]t.DocPara{{{Text: "\x02 Note \x01 end.",
+			Runs: []t.DocRun{{Len: 7}, {Len: 1, Chpx: at(len(first))}, {Len: 5}}}}},
+	})
+	streams["Data"] = t.Cat(first, second)
+	b := mustExtract(tt, cfbtest.Compound(streams), nil).Parts[0].Blocks
+	if len(b) != 4 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	const h = gofastcore.DisplayHidden
+	if b[0].Text != "Seen  text." || b[1].Kind != gofastcore.KindImage || b[1].Text != "in hidden text" || b[1].DisplayWhole() != h {
+		tt.Errorf("the picture in hidden text: %+v %+v", b[0], b[1])
+	}
+	if b[2].Kind != gofastcore.KindFootnote || b[2].Text != "Note  end." {
+		tt.Errorf("the footnote: %+v", b[2])
+	}
+	if b[3].Kind != gofastcore.KindImage || b[3].Text != "in a note" || b[3].Display != 0 {
+		tt.Errorf("the picture in the note: %+v", b[3])
 	}
 }

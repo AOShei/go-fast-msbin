@@ -35,8 +35,8 @@ declaration.
   header for each line of each cell, with nothing declared. It is one
   block of the header, its rows on lines and its cells parted by tabs,
   as it reads across the page and as go-fast-ooxml and go-fast-odf write
-  it; a line break in a cell is a space. A cell that holds hidden text
-  is hidden as a whole, by a span of the block's text.
+  it; a line break or a tab in a cell is a space. A cell that holds
+  hidden text is hidden as a whole, by a span of the block's text.
 - **Text that a tracked change removed** (Word) is still one note for
   each removal, and the note is now built as a paragraph's text is, as
   go-fast-ooxml and go-fast-odf build it. Where all of the removed text
@@ -53,15 +53,44 @@ declaration.
   shape is declared hidden, and the table as a whole where every text
   in it is a hidden shape's.
 
-Word 6/95 documents are as before: that reader gives no spans and reads
-no hidden text.
+- **A footnote's, an endnote's or a comment's text is its own** (Word).
+  The text a tracked change removed from it, and the codes of its
+  fields, were lines of the note's text, as if they stood in it. They
+  are notes that follow it, as they follow a paragraph. A picture in a
+  note follows it too, where its description was a line of the note.
+- **A table in a footnote, an endnote or a comment** (Word) was left
+  out. It is text of the note, written as lines: its rows on lines and
+  its cells parted by tabs.
+- **A hidden group of shapes on a sheet** hides the shapes in it.
+- **A hidden row of a Word table** was not declared. A file hides a row
+  by hiding the mark that ends it; the row is then one region of the
+  table (`Table.Display`), whatever its cells hold, and where every row
+  is hidden the table is hidden as a whole. A row of which only the
+  cells' text is hidden keeps its hidden cells.
+- **Word 6/95 documents:** hidden text was given as text like any
+  other, and text a tracked change removed was given as if it were
+  still there. Both are read now:
+  - hidden text is declared, by a span of its paragraph or footnote, on
+    the block where all of it is hidden, and on the cell of a table;
+    what the paragraph's style says of it is followed;
+  - removed text is no longer in its paragraph: it is a note after it
+    (`type: deletion`), with no author or date;
+  - with `Options.Spans`, formatting is given: bold, italic, underline,
+    strike-through, super- and subscript, by what a run says over its
+    paragraph's style and its character style;
+  - a row of a table is hidden as a whole where the mark that ends it
+    is hidden text.
+
+  That reader still reads no lists: a numbered paragraph has its text
+  and not its number.
 
 ### Changed
 
-- Requires `go-fast-core` v0.1.29 (was v0.1.27). Paragraphs made into
+- Requires `go-fast-core` v0.1.30 (was v0.1.27). Paragraphs made into
   one block (a note's or a comment's, a run of code paragraphs in a Word
   document, a presentation's title of several paragraphs) are joined by
-  core's `blocktext.Lines`, as the other go-fast libraries join theirs.
+  core's `blocktext.Lines`, and a table among them is written by its
+  `AddTable`, as the other go-fast libraries do.
 
 ## [0.2.6] - 2026-11-29
 

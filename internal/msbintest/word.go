@@ -32,6 +32,9 @@ type DocPara struct {
 	Style uint16
 	Papx  []byte
 	Runs  []DocRun
+	// MarkChpx is the changes to the properties of the mark that ends
+	// the paragraph.
+	MarkChpx []byte
 }
 
 // DocStyle is a style: its name, the style it is based on (0x0FFF for
@@ -142,7 +145,7 @@ func WordStreams(d DocFile) map[string][]byte {
 				}
 				at += run.Len
 			}
-			runs = append(runs, docRunAt{len(units), nil}) // the mark
+			runs = append(runs, docRunAt{len(units), p.MarkChpx}) // the mark
 		}
 	}
 	story(d.Main)
@@ -364,6 +367,34 @@ func WordStreams(d DocFile) map[string][]byte {
 	return streams
 }
 
+// Word6Run is a run of characters of a document of Word 6 or 95: how
+// many bytes of the text, and their changes to the properties, in that
+// version's coding (a number of one byte, then what it sets).
+type Word6Run struct {
+	Len  int
+	Chpx []byte
+}
+
+// Word6Doc is a document of Word 6 or 95.
+type Word6Doc struct {
+	Lid       uint16
+	Text      string
+	Footnotes []string
+	// Runs are the runs of the text and of the footnotes after it, each
+	// footnote with the mark that ends it. Text they do not cover has no
+	// changes.
+	Runs []Word6Run
+	// StyleChpx is what the style of every paragraph says of its
+	// characters; nil for a document with no style sheet.
+	StyleChpx []byte
+	// CharStyleChpx is what a character style, the style 1, says of its
+	// characters; it needs StyleChpx.
+	CharStyleChpx []byte
+	// ChpxPage, where set, stands in place of the page of the
+	// characters' properties: bytes that may be no such page.
+	ChpxPage []byte
+}
+
 // Word6Stream returns the WordDocument stream of a document of Word 6 or
 // 95: a file information block of that version and the text, bytes in
 // the code page of the language lid. The text holds its own marks: 0x0D
@@ -371,6 +402,12 @@ func WordStreams(d DocFile) map[string][]byte {
 // and 0x15 are the marks of a field. footnotes are the texts of
 // footnotes referred to by the characters 0x02 of the text, in order.
 func Word6Stream(lid uint16, text string, footnotes ...string) []byte {
+	return Word6Doc{Lid: lid, Text: text, Footnotes: footnotes}.Stream()
+}
+
+// Stream returns the WordDocument stream of the document.
+func (d Word6Doc) Stream() []byte {
+	lid, text, footnotes := d.Lid, d.Text, d.Footnotes
 	le := binary.LittleEndian
 	const at = 0x400
 	b := make([]byte, at)
@@ -407,6 +444,82 @@ func Word6Stream(lid uint16, text string, footnotes ...string) []byte {
 		le.PutUint32(b[0x70:], uint32(len(b)))
 		le.PutUint32(b[0x74:], uint32(len(txt)))
 		b = append(b, txt...)
+	}
+	page := func() int {
+		for len(b)%512 != 0 {
+			b = append(b, 0)
+		}
+		return len(b) / 512
+	}
+	bins := func(where int, pn int) {
+		bte := append(U32(at, uint32(at+len(body))), U16(uint16(pn))...)
+		le.PutUint32(b[where:], uint32(len(b)))
+		le.PutUint32(b[where+4:], uint32(len(bte)))
+		b = append(b, bte...)
+	}
+	if d.Runs != nil || d.ChpxPage != nil {
+		// A page of the characters' properties: where each run ends, then
+		// for each where its changes are, in pairs of bytes, and the
+		// changes themselves from the end of the page down, each after
+		// its length.
+		pn := page()
+		p := make([]byte, 512)
+		runs := d.Runs
+		covered := 0
+		for _, r := range runs {
+			covered += r.Len
+		}
+		if covered < len(body) {
+			runs = append(append([]Word6Run(nil), runs...), Word6Run{Len: len(body) - covered})
+		}
+		n, top, fc := len(runs), 510, at
+		le.PutUint32(p, uint32(fc))
+		for i, r := range runs {
+			fc += r.Len
+			le.PutUint32(p[4*(i+1):], uint32(fc))
+			if len(r.Chpx) > 0 {
+				top = (top - 1 - len(r.Chpx)) &^ 1
+				p[top] = byte(len(r.Chpx))
+				copy(p[top+1:], r.Chpx)
+				p[4*(n+1)+i] = byte(top / 2)
+			}
+		}
+		p[511] = byte(n)
+		if d.ChpxPage != nil {
+			p = append(append([]byte(nil), d.ChpxPage...), make([]byte, 512)...)[:512]
+		}
+		b = append(b, p...)
+		bins(0xB8, pn)
+	}
+	if d.StyleChpx != nil {
+		// A page of paragraph properties: one run, of the style 0.
+		pn := page()
+		p := make([]byte, 512)
+		le.PutUint32(p, at)
+		le.PutUint32(p[4:], uint32(at+len(body)))
+		p[8], p[500], p[501], p[511] = 250, 1, 0, 1
+		b = append(b, p...)
+		bins(0xC0, pn)
+		// The style sheet: one paragraph style, "Normal", based on none.
+		std := Cat(U16(0, 1|0x0FFF<<4, 2, 0), []byte{6}, []byte("Normal"), []byte{0})
+		if len(std)%2 != 0 {
+			std = append(std, 0)
+		}
+		std = append(std, Cat(U16(2, 0), U16(uint16(len(d.StyleChpx))), d.StyleChpx)...)
+		stsh := Cat(U16(4, 1, 8), U16(uint16(len(std))), std)
+		if d.CharStyleChpx != nil {
+			// A character style, "Mark", based on none: one list of
+			// changes, its characters'.
+			std := Cat(U16(0, 2|0x0FFF<<4, 1, 0), []byte{4}, []byte("Mark"), []byte{0})
+			if len(std)%2 != 0 {
+				std = append(std, 0)
+			}
+			std = append(std, Cat(U16(uint16(len(d.CharStyleChpx))), d.CharStyleChpx)...)
+			stsh = Cat(U16(4, 2, 8), stsh[6:], U16(uint16(len(std))), std)
+		}
+		le.PutUint32(b[0x60:], uint32(len(b)))
+		le.PutUint32(b[0x64:], uint32(len(stsh)))
+		b = append(b, stsh...)
 	}
 	return b
 }

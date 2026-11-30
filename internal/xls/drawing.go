@@ -25,6 +25,20 @@ type shape struct {
 	kind     uint16 // of its Obj record
 	id       uint16
 	shown    bool // its picture has been given
+	inHidden bool // it is in a hidden group
+}
+
+// hidden reports whether the shape is hidden: by its own properties, or
+// as one of the shapes of a hidden group.
+func (s *shape) hidden() bool { return s.inHidden || s.props.Hidden() }
+
+// artGroup is a group of shapes of the sheet's drawing that is being
+// read: where it ends in the drawing, and whether it, or a group it is
+// in, is hidden. The first shape of a group is the group's own.
+type artGroup struct {
+	end    int64
+	hidden bool
+	own    bool // its own shape is the next
 }
 
 // The kinds of object an Obj record names ([MS-XLS] 2.5.143).
@@ -36,26 +50,69 @@ const (
 
 // drawing reads an MsoDrawing record: a piece of the sheet's drawing,
 // which holds one shape, or the group around the shapes and its first.
+// The drawing is one run of records cut into such pieces, so a group
+// begun in one piece holds the shapes of the pieces that follow, up to
+// where it says it ends: a hidden group hides them.
 func (sh *sheet) drawing(b []byte) {
-	officeart.Walk(b, func(r officeart.Rec, depth int) bool {
-		switch r.Type {
-		case officeart.Sp:
-			// A shape begins: what the one before said is not its.
-			sh.shape.props.Reset()
-			sh.shape.shown = false
-		case officeart.OPT, officeart.SecondaryOPT, officeart.TertiaryOPT:
-			sh.shape.props.ReadProps(r.Inst, r.Body)
-		case officeart.ClientAnchor:
-			// Where the shape is on the sheet: flags, then the column and
-			// row of its top left corner, each with an offset into the
-			// cell ([MS-XLS] 2.5.193).
-			if len(r.Body) >= 8 {
-				sh.shape.col = min(int32(le.Uint16(r.Body[2:])), grid.MaxCols-1)
-				sh.shape.row = int32(le.Uint16(r.Body[6:]))
+	base := sh.artAt
+	sh.artAt += int64(len(b))
+	var walk func(b []byte, at int64, depth int)
+	walk = func(b []byte, at int64, depth int) {
+		for len(b) >= 8 {
+			r, rest, ok := officeart.Next(b)
+			if !ok {
+				return
 			}
+			for n := len(sh.artGroups); n > 0 && at >= sh.artGroups[n-1].end; n = len(sh.artGroups) {
+				sh.artGroups = sh.artGroups[:n-1]
+			}
+			top := func() *artGroup {
+				if n := len(sh.artGroups); n > 0 {
+					return &sh.artGroups[n-1]
+				}
+				return nil
+			}
+			switch r.Type {
+			case officeart.SpgrContainer:
+				if len(sh.artGroups) < officeart.MaxDepth {
+					g := top()
+					sh.artGroups = append(sh.artGroups, artGroup{
+						end:    at + 8 + int64(le.Uint32(b[4:])),
+						hidden: g != nil && g.hidden,
+						own:    true,
+					})
+				}
+			case officeart.Sp:
+				// A shape begins: what the one before said is not its.
+				sh.shape.props.Reset()
+				sh.shape.shown = false
+				sh.shape.inHidden, sh.shapeOwn = false, false
+				if g := top(); g != nil {
+					sh.shape.inHidden, sh.shapeOwn = g.hidden, g.own
+					g.own = false
+				}
+			case officeart.OPT, officeart.SecondaryOPT, officeart.TertiaryOPT:
+				sh.shape.props.ReadProps(r.Inst, r.Body)
+				if g := top(); g != nil && sh.shapeOwn && sh.shape.props.Hidden() {
+					g.hidden = true
+				}
+			case officeart.ClientAnchor:
+				// Where the shape is on the sheet: flags, then the column and
+				// row of its top left corner, each with an offset into the
+				// cell ([MS-XLS] 2.5.193).
+				if len(r.Body) >= 8 {
+					sh.shape.col = min(int32(le.Uint16(r.Body[2:])), grid.MaxCols-1)
+					sh.shape.row = int32(le.Uint16(r.Body[6:]))
+				}
+			}
+			if r.Container() && depth < officeart.MaxDepth {
+				walk(r.Body, at+8, depth+1)
+			}
+			at += 8 + int64(len(r.Body))
+			b = rest
 		}
-		return true
-	})
+	}
+	walk(b, base, 0)
 }
 
 // object reads an Obj record: the kind of the object and its number.
@@ -108,7 +165,7 @@ func (sh *sheet) place(b gofastcore.Block, cost int) bool {
 		}
 		return false
 	}
-	if sh.shape.props.Hidden() {
+	if sh.shape.hidden() {
 		b.Display = gofastcore.DisplayHidden
 	}
 	b.Loc.Range = grid.CellName(sh.shape.row, sh.shape.col)

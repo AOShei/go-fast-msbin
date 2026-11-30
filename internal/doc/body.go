@@ -278,10 +278,9 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 			}
 			// A table in a header is one block of the header: its rows on
 			// lines and its cells parted by tabs, as it reads across the
-			// page, as go-fast-ooxml and go-fast-odf write it. A cell
-			// declared hidden is a span of that text.
-			text, cells := tableText(b.Table)
-			r.joined.Add("", text, cells, b.DisplayWhole())
+			// page (blocktext.Lines.AddTable, which every go-fast library
+			// uses). A cell declared hidden is a span of that text.
+			r.joined.AddTable(b.Table, b.DisplayWhole())
 			text, spans, display := r.joined.Finish()
 			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display})
 		}

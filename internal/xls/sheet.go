@@ -127,6 +127,9 @@ type sheet struct {
 
 	// What floats over the sheet (drawing.go, chart.go).
 	shape      shape
+	artAt      int64      // how far into the sheet's drawing its pieces have come
+	artGroups  []artGroup // the groups of the drawing that the shape being read is in
+	shapeOwn   bool       // the shape being read is its group's own
 	floating   []grid.Placed
 	shapesFull bool  // there is no room for more of it
 	charts     int   // the charts read
@@ -510,7 +513,7 @@ func (sh *sheet) record(typ uint16) bool {
 		if ch == nil {
 			return false
 		}
-		sh.chartBlocks(ch, sh.shape.row, sh.shape.col, true, sh.shape.props.Hidden())
+		sh.chartBlocks(ch, sh.shape.row, sh.shape.col, true, sh.shape.hidden())
 	case recHLink:
 		if sh.b.opts != nil && sh.b.opts.Spans {
 			sh.hyperlink(b)

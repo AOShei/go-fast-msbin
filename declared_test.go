@@ -241,3 +241,36 @@ func TestWordHiddenShapes(tt *testing.T) {
 		tt.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// On a sheet a hidden group hides the shapes in it. The sheet's drawing
+// comes in pieces, one for each shape: the group is begun in one and
+// holds the shapes of those that follow, up to where it says it ends.
+func TestWorkbookHiddenGroup(tt *testing.T) {
+	shape := func(id uint32, col, row uint16, props ...t.ArtProp) []byte { return t.ArtShape(id, col, row, props...) }
+	// The group: its header, which says how long it is, and its own
+	// shape, which says the group is hidden. Its two shapes follow in
+	// pieces of their own.
+	own := shape(10, 0, 0, t.ArtProp{ID: 0x03BF, Value: hiddenShape})
+	in1, in2 := shape(11, 1, 1), shape(12, 1, 3)
+	group := t.Art(0xF, 0, 0xF003, t.Cat(own, in1, in2)...)
+	head := group[:8+len(own)]
+	sheet := [][]byte{
+		t.Label(0, 0, 0, "x"),
+		t.MsoDrawing(head), t.Obj(0, 10),
+		t.MsoDrawing(in1), t.Obj(6, 11), t.TextObject("in the hidden group"),
+		t.MsoDrawing(in2), t.Obj(6, 12), t.TextObject("also in it"),
+		// After the group's end: a shape that is not in it.
+		t.MsoDrawing(shape(13, 1, 5)), t.Obj(6, 13), t.TextObject("after the group"),
+	}
+	doc := mustExtract(tt, book(nil, t.Sheet{Name: "Data", Records: sheet}), nil)
+	got := map[string]gofastcore.Display{}
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindParagraph {
+			got[b.Text] = b.DisplayWhole()
+		}
+	}
+	const h = gofastcore.DisplayHidden
+	if want := map[string]gofastcore.Display{"in the hidden group": h, "also in it": h, "after the group": 0}; !reflect.DeepEqual(got, want) {
+		tt.Errorf("got %v, want %v", got, want)
+	}
+}

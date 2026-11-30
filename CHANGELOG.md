@@ -7,6 +7,14 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-11-30
+
+### Changed
+
+- The command reads embedded Office Open XML files with `go-fast-ooxml`
+  v0.7.5 (was v0.7.0), which is on `go-fast-core` v0.1.31 as this
+  library is. The library itself still requires only `go-fast-core`.
+
 ## [0.2.8] - 2026-11-30
 
 ### Fixed

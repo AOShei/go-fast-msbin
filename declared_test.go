@@ -439,3 +439,30 @@ func TestWordHiddenRowOfATableInACell(tt *testing.T) {
 		}
 	}
 }
+
+// A comment on a cell of a table of a sheet follows that table, with
+// the cell it is on as its place. A table beside it that begins on a
+// row between the table's first and the comment's does not come between
+// them. A comment on a cell outside every table stays at its cell.
+func TestWorkbookNotesFollowTheirTable(tt *testing.T) {
+	recs := [][]byte{
+		// A table at A1:A4, and one at D2:D3 beside it.
+		t.Label(0, 0, 0, "a1"), t.Label(1, 0, 0, "a2"), t.Label(2, 0, 0, "a3"), t.Label(3, 0, 0, "a4"),
+		t.Label(1, 3, 0, "d2"), t.Label(2, 3, 0, "d3"),
+		t.Comment(3, 0, 1, "Ann", "on a4"), t.Comment(2, 3, 2, "Ann", "on d3"), t.Comment(7, 7, 3, "Ann", "on no table"),
+	}
+	doc := mustExtract(tt, book(nil, t.Sheet{Name: "S", Records: recs}), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		switch {
+		case b.Table != nil:
+			got = append(got, "table "+b.Loc.Range)
+		default:
+			got = append(got, "note "+b.Loc.Range+" "+b.Text)
+		}
+	}
+	want := []string{"table A1:A4", "note A4 on a4", "table D2:D3", "note D3 on d3", "note H8 on no table"}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got %q, want %q", got, want)
+	}
+}

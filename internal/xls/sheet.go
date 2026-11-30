@@ -850,8 +850,13 @@ func (sh *sheet) blocks() {
 		g.Details = sh
 	}
 	blocks := g.Regions(sh.declared)
+	// A comment or a drop-down list on a cell of a table follows that
+	// table; what floats over the sheet stays at the cell it is anchored
+	// to, as it is not in the cell.
+	tables := len(blocks)
 	blocks = append(blocks, sh.comments()...)
 	blocks = append(blocks, sh.choices()...)
+	grid.Follow(blocks[:tables], blocks[tables:])
 	blocks = append(blocks, sh.floating...)
 	sh.floating = nil
 	sh.part.Blocks = grid.Arrange(blocks)

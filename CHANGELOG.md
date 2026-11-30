@@ -7,6 +7,19 @@ minor version may change the API.
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-11-30
+
+### Changed
+
+- In a workbook, a comment or a drop-down list on a cell of a table
+  comes directly after that table, the table's notes in the order of
+  their cells (go-fast-core's rules 8 and 9, and as go-fast-ooxml
+  orders them). Before, a note sat at its own cell, so a table beside
+  it that begins on a row in between came between the two. A note on a
+  cell outside every table stays at its cell, and what floats over the
+  sheet stays at the cell it is anchored to. Only the order of blocks
+  changes; a note's `Loc.Range` is still its own cell.
+
 ## [0.2.9] - 2026-11-30
 
 ### Changed

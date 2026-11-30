@@ -1034,7 +1034,9 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 					}
 				}
 			case p.ttp:
-				tbl.row(p.table, p.header)
+				// The mark that ends the row has properties as any
+				// character has: hidden, it hides the row.
+				tbl.row(p.table, p.header, r.markHidden(end, st))
 			default:
 				tbl.text(b.Text, ok, b.Display)
 				if mark == chCell {
@@ -1112,6 +1114,20 @@ func (r *reader) chars(cp, end int64, st *style) {
 	}
 	r.flushHigh()
 	r.closeSpan()
+}
+
+// markHidden reports whether the mark that ends a paragraph, the
+// character at cp, is hidden text.
+func (r *reader) markHidden(cp int64, st *style) bool {
+	t := &r.d.txt
+	i := t.find(cp)
+	if i < 0 {
+		return false
+	}
+	p := &t.pieces[i]
+	grpprl, _ := r.chpx.chpx(t.stream, p.fcOf(cp))
+	c := r.charProps(st, grpprl, p.prm)
+	return c.vanish
 }
 
 // finish makes the block of the paragraph just read. ok is false for a

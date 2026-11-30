@@ -381,7 +381,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	flush := func() {
 		if tbl != nil {
 			if len(tbl.cur) > 0 || tbl.any {
-				tbl.row(nil, false)
+				tbl.row(nil, false, false)
 			}
 			if b, ok := tbl.block6(r); ok {
 				out = append(out, b)
@@ -479,7 +479,8 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				tbl = &tableBuilder{}
 			}
 			if lastCell && text == "" {
-				tbl.row(nil, false)
+				// The mark that ends the row: hidden, it hides the row.
+				tbl.row(nil, false, d.marks && d.hidden6(r.runG, style))
 				lastCell = false
 			} else {
 				if text != "" && r.room.Take(len(text)) {
@@ -612,13 +613,13 @@ func (t *tableBuilder) block6(r *reader6) (gofastcore.Block, bool) {
 		tbl.Rows[i] = make([]string, cols)
 		copy(tbl.Rows[i], t.rows[i].cells)
 		// A cell is text without parts: it is declared hidden as a whole
-		// when any of its text is.
+		// when any of its text is, unless its whole row says so.
 		for k, d := range t.rows[i].hidden {
-			if d != 0 && k < cols && tbl.Rows[i][k] != "" {
+			if d != 0 && k < cols && tbl.Rows[i][k] != "" && !t.rows[i].gone {
 				tbl.Display = append(tbl.Display, gofastcore.DisplayCells{Row: i, Col: k, RowSpan: 1, ColSpan: 1, Display: d})
 				declared |= d
 			}
 		}
 	}
-	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}, true
+	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: t.hideRows(tbl, declared)}, true
 }

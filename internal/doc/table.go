@@ -20,6 +20,7 @@ type tableRow struct {
 	edges  []int16              // the positions of the cells' edges, one more than cells
 	flags  []uint16             // of each cell: merged with the one before, or with the one above
 	header bool
+	gone   bool // the row is hidden: the mark that ends it is hidden text
 }
 
 // Flags of a cell's definition.
@@ -74,12 +75,14 @@ func (t *tableBuilder) cell() {
 	t.n++
 }
 
-// row ends the row being read, with its definition.
-func (t *tableBuilder) row(def []byte, header bool) {
+// row ends the row being read, with its definition. hidden says the row
+// is hidden as a whole: the mark that ends it is hidden text, which is
+// how a file hides a row ([ECMA-376] 17.4.20 says it of the later form).
+func (t *tableBuilder) row(def []byte, header, hidden bool) {
 	if t.any {
 		t.cell() // text after the last cell mark: a cell of its own
 	}
-	r := tableRow{cells: t.cur, hidden: t.curD, header: header}
+	r := tableRow{cells: t.cur, hidden: t.curD, header: header, gone: hidden}
 	t.cur, t.curD = nil, nil
 	// The definition: a length, the number of cells, the positions of
 	// their edges, and twenty bytes for each cell, which begin with its
@@ -104,7 +107,7 @@ func (t *tableBuilder) row(def []byte, header bool) {
 // block makes the table's block. ok is false for a table with no text.
 func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 	if len(t.cur) > 0 || t.any {
-		t.row(nil, false) // a row the table breaks off in
+		t.row(nil, false, false) // a row the table breaks off in
 	}
 	if len(t.rows) == 0 {
 		return gofastcore.Block{}, false
@@ -167,8 +170,8 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 	var marked map[int]int
 	var declared gofastcore.Display
 	mark := func(row, col int, d gofastcore.Display) {
-		if d == 0 {
-			return
+		if d == 0 || t.rows[row].gone {
+			return // nothing to say, or the whole row says it
 		}
 		at := row*cols + col
 		if marked == nil {
@@ -271,6 +274,7 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 	if !any {
 		return gofastcore.Block{}, false
 	}
+	declared = t.hideRows(tbl, declared)
 	for _, m := range merges {
 		if len(m.under) > 0 {
 			top := &tbl.Rows[m.row][m.col]
@@ -284,4 +288,29 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 		}
 	}
 	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}, true
+}
+
+// hideRows declares the hidden rows of a table: each a region of the
+// whole row, or, where every row is hidden, the table as a whole, which
+// then needs no region. It returns what the block declares.
+func (t *tableBuilder) hideRows(tbl *gofastcore.Table, declared gofastcore.Display) gofastcore.Display {
+	gone := 0
+	for i := range tbl.Rows {
+		if t.rows[i].gone {
+			gone++
+		}
+	}
+	switch {
+	case gone == 0:
+		return declared
+	case gone == len(tbl.Rows):
+		tbl.Display = nil
+		return gofastcore.DisplayHidden
+	}
+	for i := range tbl.Rows {
+		if t.rows[i].gone {
+			tbl.Display = append(tbl.Display, gofastcore.DisplayCells{Row: i, Col: 0, RowSpan: 1, ColSpan: len(tbl.Rows[i]), Display: gofastcore.DisplayHidden})
+		}
+	}
+	return declared | gofastcore.DisplayHidden
 }

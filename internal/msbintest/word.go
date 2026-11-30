@@ -32,6 +32,9 @@ type DocPara struct {
 	Style uint16
 	Papx  []byte
 	Runs  []DocRun
+	// MarkChpx is the changes to the properties of the mark that ends
+	// the paragraph.
+	MarkChpx []byte
 }
 
 // DocStyle is a style: its name, the style it is based on (0x0FFF for
@@ -142,7 +145,7 @@ func WordStreams(d DocFile) map[string][]byte {
 				}
 				at += run.Len
 			}
-			runs = append(runs, docRunAt{len(units), nil}) // the mark
+			runs = append(runs, docRunAt{len(units), p.MarkChpx}) // the mark
 		}
 	}
 	story(d.Main)

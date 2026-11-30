@@ -2,6 +2,7 @@ package gofastmsbin_test
 
 import (
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/AOShei/go-fast-core"
@@ -313,5 +314,48 @@ func TestWordTableInFootnote(tt *testing.T) {
 	b := mustExtract(tt, data, nil).Parts[0].Blocks
 	if len(b) != 2 || b[1].Kind != gofastcore.KindFootnote || b[1].Text != "See:\na\tb\nEnd." {
 		tt.Errorf("blocks: %+v", b)
+	}
+}
+
+// A row of a Word table is hidden as a whole where the mark that ends
+// it is hidden text: the row is one region of the table, whatever its
+// cells hold. Where every row is hidden, the table is. A row of which
+// only the cells' text is hidden keeps its hidden cells.
+func TestWordHiddenTableRows(tt *testing.T) {
+	hidden, in := t.Sprm(0x083C, 1), t.Sprm(0x2416, 1)
+	const h = gofastcore.DisplayHidden
+	cell := func(s string) t.DocPara { return t.DocPara{Text: s, Mark: 7, Papx: in} }
+	hid := func(s string) t.DocPara {
+		return t.DocPara{Text: s, Mark: 7, Papx: in, Runs: []t.DocRun{{Len: len(s), Chpx: hidden}}}
+	}
+	rowEnd := func(gone bool) t.DocPara {
+		p := t.DocPara{Text: "", Mark: 7, Papx: wordRow(nil, 0, 100, 200)}
+		if gone {
+			p.MarkChpx = hidden
+		}
+		return p
+	}
+	data := wordFileOf(t.DocFile{Main: []t.DocPara{
+		cell("a"), cell("b"), rowEnd(false),
+		cell("shown text"), cell("in a hidden row"), rowEnd(true),
+		hid("hidden text"), cell("in a shown row"), rowEnd(false),
+		{Text: "Between."},
+		cell("all"), cell("gone"), rowEnd(true),
+	}})
+	b := mustExtract(tt, data, nil).Parts[0].Blocks
+	if len(b) != 3 || b[0].Table == nil || b[2].Table == nil {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	want := []gofastcore.DisplayCells{
+		{Row: 1, Col: 0, RowSpan: 1, ColSpan: 2, Display: h},
+		{Row: 2, Col: 0, RowSpan: 1, ColSpan: 1, Display: h},
+	}
+	got := append([]gofastcore.DisplayCells(nil), b[0].Table.Display...)
+	sort.Slice(got, func(i, j int) bool { return got[i].Row < got[j].Row })
+	if !reflect.DeepEqual(got, want) || b[0].Display != h || b[0].DisplayWhole() != 0 {
+		tt.Errorf("the table: %+v, the block %v", b[0].Table.Display, b[0].Display)
+	}
+	if b[2].Table.Display != nil || b[2].DisplayWhole() != h {
+		tt.Errorf("a table of hidden rows: %+v %v", b[2].Table.Display, b[2].Display)
 	}
 }

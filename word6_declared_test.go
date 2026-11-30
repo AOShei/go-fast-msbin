@@ -115,3 +115,19 @@ func TestWord6PropertiesThatAreNot(tt *testing.T) {
 		}
 	}
 }
+
+// A row of a table of a document of Word 6 or 95 is hidden as a whole
+// where the mark that ends it is hidden text.
+func TestWord6HiddenTableRow(tt *testing.T) {
+	const h = gofastcore.DisplayHidden
+	text := "a\x07b\x07\x07" + "c\x07d\x07\x07" + "End.\r"
+	b := word6(tt, t.Word6Doc{Lid: 0x0409, Text: text,
+		Runs: []t.Word6Run{{Len: 5}, {Len: 4}, {Len: 1, Chpx: hidden6}}}, nil)
+	if len(b) != 2 || b[0].Table == nil {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	want := []gofastcore.DisplayCells{{Row: 1, Col: 0, RowSpan: 1, ColSpan: 2, Display: h}}
+	if !reflect.DeepEqual(b[0].Table.Rows, [][]string{{"a", "b"}, {"c", "d"}}) || !reflect.DeepEqual(b[0].Table.Display, want) || b[0].Display != h {
+		tt.Errorf("the table: %+v %+v", b[0], b[0].Table)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/cfb/cfbtest"
 	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
 )
 
@@ -357,5 +358,44 @@ func TestWordHiddenTableRows(tt *testing.T) {
 	}
 	if b[2].Table.Display != nil || b[2].DisplayWhole() != h {
 		tt.Errorf("a table of hidden rows: %+v %v", b[2].Table.Display, b[2].Display)
+	}
+}
+
+// A picture in the line of the text is a block after its paragraph. One
+// that stands in hidden text is hidden; one in a footnote follows the
+// footnote, and its description is no line of the footnote's text.
+func TestWordPicturesInHiddenTextAndInNotes(tt *testing.T) {
+	hidden := t.Sprm(0x083C, 1)
+	// A picture in the Data stream: its length and its header's, then
+	// the shape that holds it, with its description and the picture.
+	picture := func(alt string) []byte {
+		blip := t.Art(0, 0x6E0, 0xF01E, t.Cat(make([]byte, 16), []byte{0xFF}, t.PNG(4, 3))...)
+		shape := t.ArtContainer(0xF004, t.ArtProps(t.ArtProp{ID: 0x0381, Text: alt}), blip)
+		const header = 68
+		return t.Cat(t.U32(uint32(header+len(shape))), t.U16(header), make([]byte, header-6), shape)
+	}
+	first, second := picture("in hidden text"), picture("in a note")
+	at := func(n int) []byte {
+		return t.Cat(t.Sprm(0x0855, 1), t.Sprm(0x6A03, byte(n), byte(n>>8), byte(n>>16), byte(n>>24)))
+	}
+	streams := t.WordStreams(t.DocFile{
+		Main: []t.DocPara{{Text: "Seen \x01 text.\x02", Runs: []t.DocRun{{Len: 5}, {Len: 1, Chpx: t.Cat(hidden, at(0))}, {Len: 7}}}},
+		Footnotes: [][]t.DocPara{{{Text: "\x02 Note \x01 end.",
+			Runs: []t.DocRun{{Len: 7}, {Len: 1, Chpx: at(len(first))}, {Len: 5}}}}},
+	})
+	streams["Data"] = t.Cat(first, second)
+	b := mustExtract(tt, cfbtest.Compound(streams), nil).Parts[0].Blocks
+	if len(b) != 4 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	const h = gofastcore.DisplayHidden
+	if b[0].Text != "Seen  text." || b[1].Kind != gofastcore.KindImage || b[1].Text != "in hidden text" || b[1].DisplayWhole() != h {
+		tt.Errorf("the picture in hidden text: %+v %+v", b[0], b[1])
+	}
+	if b[2].Kind != gofastcore.KindFootnote || b[2].Text != "Note  end." {
+		tt.Errorf("the footnote: %+v", b[2])
+	}
+	if b[3].Kind != gofastcore.KindImage || b[3].Text != "in a note" || b[3].Display != 0 {
+		tt.Errorf("the picture in the note: %+v", b[3])
 	}
 }

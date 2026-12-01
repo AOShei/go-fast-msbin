@@ -740,3 +740,46 @@ func TestPresentationWorstCases(tt *testing.T) {
 		tt.Errorf("one chart in 3000 shapes: %d read, limited %v, %v; warnings %+v", charts, limited, time.Since(start), doc.Parts[0].Warnings)
 	}
 }
+
+// A table takes the name of its group (wzName), as go-fast-ooxml gives
+// a table its frame's name: cleaned, held to the length of a name with
+// what a cut loses said by limit.exceeded. A group with no name, or a
+// name that is only space, gives the table no name.
+func TestPresentationTableName(tt *testing.T) {
+	cell := func(x, y int32, text string) t.PPTShape {
+		return t.PPTShape{Child: &[4]int32{x, y, x + 100, y + 50}, Text: t.PPTText(4, text)}
+	}
+	table := func(top int16, first string, props ...t.ArtProp) []byte {
+		return t.PPTGroup(
+			t.PPTShape{Group: &[4]int32{0, 0, 200, 100}, Top: top, Left: 800, Right: 2400, Bottom: top + 400,
+				Props: append([]t.ArtProp{{ID: 0x039F, Value: 1}}, props...)},
+			cell(0, 0, first), cell(100, 0, "b"),
+		)
+	}
+	long := strings.Repeat("N", 4<<10+10)
+	deck := pptDeck{slides: []pptSlide{{
+		shapes: [][]byte{
+			table(800, "named", t.ArtProp{ID: 0x0380, Text: "  Table 3\t"}),
+			table(1600, "unnamed"),
+			table(2400, "space", t.ArtProp{ID: 0x0380, Text: " \t "}),
+			table(3200, "long", t.ArtProp{ID: 0x0380, Text: long}),
+		},
+		layout: 1,
+	}}}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	p := &doc.Parts[0]
+	if len(p.Blocks) != 4 {
+		tt.Fatalf("blocks: %+v", p.Blocks)
+	}
+	want := []string{"Table 3", "", "", long[:4<<10]}
+	for i, b := range p.Blocks {
+		name, ok := b.Attrs[gofastcore.AttrName]
+		if b.Kind != gofastcore.KindTable || name != want[i] || ok != (want[i] != "") {
+			tt.Errorf("%d: %s %q (%v), want %q", i, b.Kind, name, ok, want[i])
+		}
+	}
+	w, ok := warning(p.Warnings, gofastcore.WarnLimitExceeded)
+	if !ok || !strings.Contains(w.Message, "name") {
+		tt.Errorf("the cut name: %+v", p.Warnings)
+	}
+}

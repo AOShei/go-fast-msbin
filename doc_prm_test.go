@@ -39,6 +39,12 @@ func TestWordPieceSingleChange(tt *testing.T) {
 					tt.Errorf("%q: spans %+v, display %v", b.Text, b.Spans, b.Display)
 				}
 			}},
+		{"special hidden", []string{"Kept gone kept."}, middle(5, 10, prm0(0x51, 1)), // sprmCFSpecVanish
+			func(tt *testing.T, part *gofastcore.Part, spans bool) {
+				if b := part.Blocks[0]; b.Display != h || b.DisplayedText(h) != "Kept kept." {
+					tt.Errorf("%q: spans %+v, display %v", b.Text, b.Spans, b.Display)
+				}
+			}},
 		{"hidden with its mark", []string{"All of it hidden.", "Shown."}, middle(0, 18, prm0(0x5C, 1)),
 			func(tt *testing.T, part *gofastcore.Part, spans bool) {
 				if b := part.Blocks; len(b) != 2 || b[0].DisplayWhole() != h || b[1].Display != 0 {

@@ -649,3 +649,37 @@ func TestWordSwitchedOffHeaders(tt *testing.T) {
 		}
 	}
 }
+
+// Word's special hidden switch (sprmCFSpecVanish, [MS-DOC] 2.6.1), which
+// marks a line break that parts a paragraph's styles, is hidden text as
+// the hidden switch is, and toggles what the style says as that does:
+// go-fast-ooxml reads w:specVanish as w:vanish.
+func TestWordSpecialHiddenText(tt *testing.T) {
+	spec := func(v byte) []byte { return t.Sprm(0x0818, v) }
+	styles := append(append([]t.DocStyle{}, docStyles...), t.DocStyle{Name: "Hidden", Base: 0, Chpx: t.Sprm(0x083C, 1)})
+	data := wordFileOf(t.DocFile{Styles: styles, Main: []t.DocPara{
+		{Text: "Lead-in\vthen the text.", Runs: []t.DocRun{{Len: 7}, {Len: 1, Chpx: t.Cat(t.Sprm(0x083C, 1), spec(1))}, {Len: 14}}},
+		{Text: "Shown special.", Runs: []t.DocRun{{Len: 6}, {Len: 7, Chpx: spec(1)}, {Len: 1}}},
+		{Text: "Off as style opposite.", Style: 8, Runs: []t.DocRun{{Len: 4, Chpx: spec(0)}, {Len: 9, Chpx: spec(0x80)}, {Len: 9, Chpx: spec(0x81)}}},
+	}})
+	const h = gofastcore.DisplayHidden
+	b := mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if len(b) != 3 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	want := []struct {
+		text, shown string
+	}{
+		{"Lead-in\nthen the text.", "Lead-inthen the text."},
+		{"Shown special.", "Shown ."},
+		{"Off as style opposite.", "Off opposite."},
+	}
+	for i, w := range want {
+		if b[i].Text != w.text || b[i].Display != h {
+			tt.Errorf("%d: %q declared %v", i, b[i].Text, b[i].Display)
+		}
+		if got := b[i].DisplayedText(h); got != w.shown {
+			tt.Errorf("%d: without its hidden text %q, want %q", i, got, w.shown)
+		}
+	}
+}

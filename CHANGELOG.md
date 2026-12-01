@@ -11,7 +11,10 @@ minor version may change the API.
 
 - `input.external_reference` counts pictures linked to a file or an
   address (the shape's `pibFlags` says the picture is linked), in the
-  three formats, and in Word documents the fields that bring in a file:
+  three formats (in a presentation, on its slides and masters and not on
+  its notes pages: speaker's notes are text with their formatting, as
+  current PowerPoint lets them be, in a .ppt file as in a .pptx one),
+  and in Word documents the fields that bring in a file:
   `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` and `IMPORT`, as
   go-fast-rtf counts them. A linked picture that is the result of an
   `INCLUDEPICTURE` field, and a `LINK` field whose object is a linked
@@ -25,8 +28,22 @@ minor version may change the API.
   declares them. A header or footer whose text is that of one that is
   shown is given once, as before, and is shown.
 
+- A table on a slide has the name of its group in `Attrs["name"]`
+  (`wzName`, "Table 3"), as go-fast-ooxml gives a table on a slide its
+  frame's name and go-fast-odf its frame's: cleaned, held to the length
+  of a name with a cut said by `limit.exceeded`, and not charged to the
+  text budget. A group with no name gives the table none; PowerPoint 97
+  to 2003 writes no names, so most tables of such files have none. In the
+  corpus 9 tables of 7 presentations gain a name; 450 have none.
+
 ### Fixed
 
+- In a Word document of Word 97 to 2003, text the special hidden switch
+  marks (`sprmCFSpecVanish`, which Word sets on a line break that parts
+  a paragraph's styles) is declared `hidden`, toggling what its style
+  says as the hidden switch does, as go-fast-ooxml declares
+  `w:specVanish`. Before, the switch was ignored. No file of the corpus
+  has it.
 - In a Word document of Word 97 to 2003 saved with "fast save", a piece
   of the text that changes the properties of all its text with a single
   change of its own (a `Prm0`, [MS-DOC] 2.9.215) has that change read,

@@ -52,6 +52,10 @@ What is read:
   anchors; text boxes at their anchors; pictures; document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript. Declared: `hidden` for hidden text and hidden shapes,
+  hidden text being what the hidden switch or the special hidden switch
+  (`sprmCFVanish`, `sprmCFSpecVanish`) marks, as go-fast-ooxml reads
+  `w:vanish` and `w:specVanish` (the field-code hidden switch,
+  `sprmCFFldVanish`, has no counterpart in a .docx file and is not read),
   wherever the text ends up: on a span of a paragraph or a note (a
   footnote, a comment, text a tracked change removed); on the cell of a
   table that holds hidden text (the whole cell: a cell is text without
@@ -75,7 +79,10 @@ What is read:
   (`Loc.BBox`). The title is a `heading` and the part's name; the body's
   paragraphs are list items with their level and their bullet or number, as
   the slide's master and the paragraph say; text boxes are paragraphs; a
-  table is a `table`; pictures are `image` blocks; speaker's notes and
+  table is a `table`, with `Attrs["name"]` the name the file gives its
+  group (`wzName`, "Table 3") where it gives one, held to the length of a
+  name and not charged to the text budget, as go-fast-ooxml names a table
+  by its frame; pictures are `image` blocks; speaker's notes and
   comments are `note` blocks. What a master puts on every slide that follows
   it (its own text and pictures, and the date, the footer and the number of
   the slide where the presentation says they are shown) is given with each
@@ -182,7 +189,7 @@ parts, limits and embedded documents it raises:
 | `input.unread_content` | Content of a kind that is not read; the message says what and how many: dialog sheets, formulas that cannot be turned back into text, the text boxes of Excel 5/95, the sounds and videos of a presentation, the drop-down lists of a Word form (their entries; what is chosen is text). Not counted: a pivot cache whose source is gone, and form drop-downs in Word 6/95 documents |
 | `input.decrypted` | The file was encrypted and has been decrypted; `Metadata.Encrypted` is set. The message names the scheme and which password opened it |
 | `input.active_content` | A VBA project, macro sheets, an action that starts a program, a `DDE` or `DDEAUTO` field of a Word document; nothing is run |
-| `input.external_reference` | A linked object or file; a picture linked to a file or an address (in Word, a shape's picture that is the result of an `INCLUDEPICTURE` field is counted once, with the field); in a Word document, an `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` or `IMPORT` field (a `LINK` field whose object is itself a linked object is counted once). Nothing is fetched |
+| `input.external_reference` | A linked object or file; a picture linked to a file or an address (in a presentation, not one on a notes page: speaker's notes are text; in Word, a shape's picture that is the result of an `INCLUDEPICTURE` field is counted once, with the field); in a Word document, an `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` or `IMPORT` field (a `LINK` field whose object is itself a linked object is counted once). Nothing is fetched |
 | `text.unmapped_glyphs` | Characters that Unicode, the code page or a symbol font has nothing for |
 | `text.control_characters_removed` | Control characters with no meaning as text were removed; the message says how many |
 | `text.tracked_changes` | A Word document has tracked changes |

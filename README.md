@@ -79,7 +79,10 @@ What is read:
   (`Loc.BBox`). The title is a `heading` and the part's name; the body's
   paragraphs are list items with their level and their bullet or number, as
   the slide's master and the paragraph say; text boxes are paragraphs; a
-  table is a `table`; pictures are `image` blocks; speaker's notes and
+  table is a `table`, with `Attrs["name"]` the name the file gives its
+  group (`wzName`, "Table 3") where it gives one, held to the length of a
+  name and not charged to the text budget, as go-fast-ooxml names a table
+  by its frame; pictures are `image` blocks; speaker's notes and
   comments are `note` blocks. What a master puts on every slide that follows
   it (its own text and pictures, and the date, the footer and the number of
   the slide where the presentation says they are shown) is given with each

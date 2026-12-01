@@ -25,6 +25,14 @@ minor version may change the API.
   declares them. A header or footer whose text is that of one that is
   shown is given once, as before, and is shown.
 
+- A table on a slide has the name of its group in `Attrs["name"]`
+  (`wzName`, "Table 3"), as go-fast-ooxml gives a table on a slide its
+  frame's name and go-fast-odf its frame's: cleaned, held to the length
+  of a name with a cut said by `limit.exceeded`, and not charged to the
+  text budget. A group with no name gives the table none; PowerPoint 97
+  to 2003 writes no names, so most tables of such files have none. In the
+  corpus 9 tables of 7 presentations gain a name; 450 have none.
+
 ### Fixed
 
 - In a Word document of Word 97 to 2003, text the special hidden switch

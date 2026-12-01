@@ -59,6 +59,22 @@ minor version may change the API.
 
 ### Changed
 
+- **A region of a sheet is one table, however large.** go-fast is not a
+  text splitter or chunker (go-fast-core's series convention): a region
+  of more than 1,048,576 cells was written as several tables, each a run
+  of its rows, the later ones continuing the one before; it is now one
+  table, as go-fast-ooxml now gives it. The cells a workbook may hold
+  (`Extractor.MaxCells`, 20 million) and the text budget bound it, as
+  they did: past either, the table keeps the rows that fit and
+  `limit.exceeded` says so. A sparse region is still written as tables of
+  one row each (`table.region_split`). In the corpus two workbooks of the
+  development set (govdocs 000034 and 000043, a region of 25 and 26
+  columns by some 50,000 rows) and one held out give one table where they
+  gave two; notes on its cells now follow the whole table. Peak memory
+  and time do not change: a generated sheet of 65,536 rows by 64 columns
+  (4.2 million cells, four tables before) peaks at 359 MB either way in
+  0.23 s (JSON), under a 4 GB cap; `generated/large.xls` (1,966,080 cells
+  on three sheets, never cut) at 160 MB in 0.10 s, before and after.
 - Speaker notes of a presentation are text with its formatting, read as
   go-fast-ooxml reads them in a .pptx file (one definition for both
   libraries). The text of every shape of a notes page is a speaker's

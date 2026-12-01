@@ -36,11 +36,13 @@ const (
 // the ones about parts, limits and embedded documents it raises:
 //
 //	input.active_content             the file contains a VBA project,
-//	                                 macro sheets, or an action that runs
-//	                                 a program
-//	input.external_reference         an embedded object is a link to a
-//	                                 file outside the document, or a
-//	                                 workbook refers to another
+//	                                 macro sheets, an action that runs
+//	                                 a program, or a DDE field
+//	input.external_reference         an embedded object or a picture is
+//	                                 a link to a file outside the
+//	                                 document, a workbook refers to
+//	                                 another, or a field of a Word
+//	                                 document brings in a file
 //	input.repaired                   the compound file or a stream of it
 //	                                 is damaged, and was read as far as it
 //	                                 could be

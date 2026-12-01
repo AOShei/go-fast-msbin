@@ -49,6 +49,12 @@ type field struct {
 	inResult bool
 	href     string
 	equation bool // the field of an embedded equation that was read: its result, a picture, is left out
+	// include says the field is an INCLUDEPICTURE field: a picture in
+	// its result is the picture it brings in, counted with the field.
+	include bool
+	// linkedObject says the mark before its result names an embedded
+	// object that is a link to a file outside, which is counted as such.
+	linkedObject bool
 }
 
 // Bounds on fields.
@@ -98,8 +104,9 @@ func (d *deletion) close() {
 // inlinePic is a picture in the line of a paragraph: where it is in the
 // Data stream, and whether the text it stands in is hidden.
 type inlinePic struct {
-	at     uint32
-	hidden bool
+	at      uint32
+	hidden  bool
+	include bool // it is in the result of an INCLUDEPICTURE field
 }
 
 // reader reads the stories of a document into blocks.
@@ -127,6 +134,13 @@ type reader struct {
 	unmapped int
 	removed  int
 	unread   map[string]int
+	// external counts what refers to files outside the document (fields
+	// that bring in a file, linked pictures); programs, fields that run
+	// a program (DDE).
+	external, programs int
+	// included holds, at the root, the places of the shapes that stand
+	// in the result of an INCLUDEPICTURE field.
+	included map[int64]bool
 
 	// The paragraph being read.
 	buf      []byte            // characters gathered, not yet handed to bt
@@ -211,6 +225,8 @@ func (r *reader) merge(c *reader) {
 		r.unread[kind] += n
 	}
 	r.removed += c.removed
+	r.external += c.external
+	r.programs += c.programs
 	r.lost.Merge(&c.lost)
 }
 
@@ -600,6 +616,10 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					f := &r.fields[n-1]
 					f.inResult = true
 					f.href = hyperlink(f.code)
+					f.include = strings.EqualFold(firstWord(f.code), "INCLUDEPICTURE")
+					if c.hasPic && !c.data && (c.ole2 || c.obj) && r.d.cfg.LinkedObject != nil {
+						f.linkedObject = r.d.cfg.LinkedObject(c.pic)
+					}
 					// The field of an embedded object: the mark between
 					// its code and its result names the object. An
 					// equation is text of the paragraph, where the picture
@@ -613,6 +633,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 				if n := len(r.fields); n > 0 {
 					f := r.fields[n-1]
 					r.fields = r.fields[:n-1]
+					r.fieldRefers(&f)
 					// A link's code is where it leads, which the text it
 					// shows carries as a link: it is no note. An .docx
 					// file keeps a link as an element, not as a field.
@@ -675,7 +696,17 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chPicture && len(r.fields) > 0 && r.fields[len(r.fields)-1].equation:
 				// The picture of an equation that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
-				r.pics = append(r.pics, inlinePic{c.pic, c.vanish})
+				r.pics = append(r.pics, inlinePic{c.pic, c.vanish, r.inInclude()})
+			case u == chShape && r.inInclude():
+				// A shape drawn over the page whose anchor is in the
+				// result of an INCLUDEPICTURE field.
+				root := r.rootReader()
+				if root.included == nil {
+					root.included = map[int64]bool{}
+				}
+				if len(root.included) < maxShapes {
+					root.included[cp] = true
+				}
 			}
 			continue
 		}
@@ -802,6 +833,56 @@ func (r *reader) symbolIn(font symbol.Font, code rune) {
 	r.put(0xFFFD)
 }
 
+// fieldRefers counts a field that has ended if it refers to a file
+// outside the document or runs a program, by the first word of its code,
+// as go-fast-rtf counts the same fields of Word's field language:
+// INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK and IMPORT bring in a file;
+// DDE and DDEAUTO ask a program for data. A field whose result is an
+// embedded object that is itself a link is counted with the object, not
+// again.
+func (r *reader) fieldRefers(f *field) {
+	switch strings.ToUpper(firstWord(f.code)) {
+	case "INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "LINK", "IMPORT":
+		if !f.linkedObject {
+			r.external++
+		}
+	case "DDE", "DDEAUTO":
+		r.programs++
+	}
+}
+
+// firstWord returns the first word of a field's code.
+func firstWord(code []byte) string {
+	i := 0
+	for i < len(code) && (code[i] == ' ' || code[i] == '\t' || code[i] == '\n') {
+		i++
+	}
+	j := i
+	for j < len(code) && code[j] != ' ' && code[j] != '\t' && code[j] != '\n' && code[j] != '\\' && code[j] != '"' {
+		j++
+	}
+	return string(code[i:j])
+}
+
+// inInclude reports whether the character being read is in the result
+// of an INCLUDEPICTURE field.
+func (r *reader) inInclude() bool {
+	for k := range r.fields {
+		if r.fields[k].include && r.fields[k].inResult {
+			return true
+		}
+	}
+	return false
+}
+
+// rootReader returns the reader of the body.
+func (r *reader) rootReader() *reader {
+	if r.root != nil {
+		return r.root
+	}
+	return r
+}
+
 // hyperlink returns where a field leads if its code is that of a link:
 // HYPERLINK "address" \l "place".
 func hyperlink(code []byte) string {
@@ -918,7 +999,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 	r.codes = r.codes[:0]
 	// Pictures in the line of the text.
 	for _, pic := range r.pics {
-		if b, ok := r.inline(pic.at); ok {
+		if b, ok := r.inline(pic.at, pic.include); ok {
 			if pic.hidden {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}

@@ -125,6 +125,11 @@ func (sh *sheet) object(b []byte) {
 	if sh.shape.kind == objNote {
 		return
 	}
+	if sh.shape.props.Linked() {
+		// A picture linked to a file outside the workbook: counted, and
+		// nothing is fetched.
+		sh.external++
+	}
 	sh.picture()
 	sh.wordArt()
 }

@@ -30,6 +30,10 @@ type Config struct {
 	// Unicode has nothing for. ok is false for an object that holds no
 	// equation that can be read.
 	Equation func(id uint32) (text string, unmapped int, ok bool)
+	// LinkedObject reports whether the embedded object with the given
+	// number is a link to a file outside, which is counted as one where
+	// the embedded objects are.
+	LinkedObject func(id uint32) bool
 }
 
 // Doc is a Word document opened for reading: what its text is made of
@@ -386,13 +390,50 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 		}
 	}
 	part.Finish()
-	return &unit.Result{Part: part, Tally: unit.Tally{Limited: limited, Unread: r.unread}}
+	return &unit.Result{Part: part, Tally: unit.Tally{Limited: limited, Unread: r.unread,
+		External: r.external + d.linkedShapes(r.included), Programs: r.programs}}
+}
+
+// linkedShapes counts the shapes of the drawings whose pictures are
+// linked to files outside the document, less those that stand in the
+// result of an INCLUDEPICTURE field (included, by the place of their
+// anchors), which are counted with the field.
+func (d *Doc) linkedShapes(included map[int64]bool) int {
+	dr := d.drawing
+	if dr == nil || dr.linked == 0 {
+		return 0
+	}
+	n := dr.linked
+	seen := map[uint32]bool{}
+	skip := func(anchors []int64, spids []uint32) {
+		for i, cp := range anchors {
+			if sh := dr.shapes[spids[i]]; sh != nil && sh.linked && included[cp] && !seen[spids[i]] {
+				seen[spids[i]] = true
+				n--
+			}
+		}
+	}
+	skip(dr.anchors, dr.spids)
+	skip(dr.hdrAnchors, dr.hdrSpids)
+	return n
 }
 
 // Summary turns what was found while the document was read into warnings
 // about it.
 func (d *Doc) Summary(tallies []*unit.Tally) []gofastcore.Warning {
-	return unit.Summarize(tallies, d.damaged)
+	var out []gofastcore.Warning
+	programs := 0
+	for _, t := range tallies {
+		programs += t.Programs
+	}
+	if programs > 0 {
+		msg := strconv.Itoa(programs) + " DDE fields, which ask another program for data; none was run"
+		if programs == 1 {
+			msg = "1 DDE field, which asks another program for data; none was run"
+		}
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
+	}
+	return append(out, unit.Summarize(tallies, d.damaged)...)
 }
 
 // OpenStreams reads the file information block and opens the document.

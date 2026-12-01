@@ -103,6 +103,7 @@ type sheet struct {
 	unread         map[string]int
 	unreadFormulas int  // formulas that could not be read back
 	macros         bool // the sheet is a sheet of macros
+	external       int  // pictures linked to files outside the workbook
 	cutOff         bool // the records break off before their end
 	notSheet       bool // the workbook lists the sheet and does not hold it
 	cancelled      bool
@@ -286,7 +287,7 @@ func (sh *sheet) result() *unit.Result {
 		sh.unreadFormulas = 0
 	}
 	return &unit.Result{Part: sh.part, Tally: unit.Tally{
-		Unread: sh.unread, Macros: sh.macros,
+		Unread: sh.unread, Macros: sh.macros, External: sh.external,
 		Limited: sh.capped || sh.budget || sh.g.Cut != "",
 	}}
 }

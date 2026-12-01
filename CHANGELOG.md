@@ -7,6 +7,17 @@ minor version may change the API.
 
 ## [Unreleased]
 
+### Added
+
+- `input.external_reference` counts pictures linked to a file or an
+  address (the shape's `pibFlags` says the picture is linked), in the
+  three formats, and in Word documents the fields that bring in a file:
+  `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` and `IMPORT`, as
+  go-fast-rtf counts them. A linked picture that is the result of an
+  `INCLUDEPICTURE` field, and a `LINK` field whose object is a linked
+  object, are counted once. A `DDE` or `DDEAUTO` field of a Word
+  document is `input.active_content`. Nothing is fetched or run.
+
 ## [0.2.10] - 2026-11-30
 
 ### Changed

@@ -109,6 +109,7 @@ const (
 	PropTextID       = 0x0080 // lTxid: which text the shape holds
 	PropBlip         = 0x0104 // pib: the picture a shape shows, by its number from 1
 	PropBlipName     = 0x0105 // pibName: the name of the picture's file
+	PropBlipFlags    = 0x0106 // pibFlags: what that name is, and whether the picture is linked to it
 	PropShapeName    = 0x0380 // wzName
 	PropDescription  = 0x0381 // wzDescription: the alternative text
 	PropHyperlink    = 0x0382 // pihlShape
@@ -182,6 +183,18 @@ func (p *Props) Hidden() bool {
 	v := p.values[PropGroupBools]
 	return v&0x00020000 != 0 && v&0x00000002 != 0
 }
+
+// Linked reports whether the shape's picture is linked to a file or an
+// address outside the document: the flag msoblipflagLinkToFile of
+// pibFlags ([MS-ODRAW] 2.4.8), which says the picture is taken from the
+// file or address that pibName names. Where the flag msoblipflagDoNotSave
+// is set too, the document holds no copy of the picture.
+func (p *Props) Linked() bool {
+	return p.values[PropBlipFlags]&blipLinkToFile != 0
+}
+
+// blipLinkToFile is msoblipflagLinkToFile.
+const blipLinkToFile = 0x8
 
 // Reset empties p for another shape.
 func (p *Props) Reset() {

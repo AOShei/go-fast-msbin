@@ -11,10 +11,6 @@ import (
 	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
-// customPrefix comes before the name of a property the author defined,
-// in Metadata.Extra, as go-fast-ooxml has it.
-const customPrefix = "custom."
-
 // linkedProperty marks, in the identifier of a custom property, the
 // companion that says which bookmark or cell the property is linked to;
 // it is not a property of its own.
@@ -24,7 +20,11 @@ const linkedProperty = 0x01000000
 // streams: has says whether there is a stream of a name, and open opens
 // it. A stream that is missing gives nothing; one that is damaged gives
 // what could be read of it, and a warning.
-func metadata(has func(name string) bool, open func(name string) (unit.Stream, error)) (m gofastcore.Metadata, ws []gofastcore.Warning, damaged []string) {
+// customProp is a property the author or a program defined: given in the
+// stored part as custom_property, with its name.
+type customProp struct{ name, value string }
+
+func metadata(has func(name string) bool, open func(name string) (unit.Stream, error)) (m gofastcore.Metadata, ws []gofastcore.Warning, damaged []string, customs []customProp) {
 	var lost warn.Lost
 	removed, undecoded, custom := 0, 0, 0
 	text := func(v oleps.Value) string {
@@ -130,12 +130,12 @@ func metadata(has func(name string) bool, open func(name string) (unit.Stream, e
 					if _, cut := clean.LabelCut(key); cut {
 						lost.AddCut(warn.CapPropertyName, 1, int64(len(key)-clean.MaxLabel))
 					}
-					key = strings.ToLower(clean.Label(key))
+					key = clean.Label(key)
 					if key == "" {
 						continue
 					}
 					custom++
-					extra(customPrefix+key, text(p.Value))
+					customs = append(customs, customProp{key, text(p.Value)})
 				}
 			}
 		}
@@ -149,7 +149,7 @@ func metadata(has func(name string) bool, open func(name string) (unit.Stream, e
 		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnTextControlCharactersRemoved, Severity: gofastcore.SeverityInfo,
 			Message: fmt.Sprintf("%d in document properties", removed)})
 	}
-	return m, ws, damaged
+	return m, ws, damaged, customs
 }
 
 // propertyStream is the message of input.stream_damaged for a stream of

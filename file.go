@@ -58,6 +58,7 @@ type File struct {
 	projects    [][]string           // the storages that hold a VBA project
 	vba         int                  // VBA projects, said as active content
 	metaDamaged []string             // the property streams that could not be read to their end
+	custom      []customProp         // the properties the author or a program defined
 	objects     []embed.Object       // the embedded objects
 	wordData    []byte               // a Word document's data stream, where it had to be decrypted
 	deck        []byte               // a presentation's stream of records
@@ -177,7 +178,7 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 			"the compound file is damaged, and was read as far as it could be: "+clean.Label(cf.Damaged))
 	}
 	var ws []gofastcore.Warning
-	f.meta, ws, f.metaDamaged = metadata(f.hasStream, f.stream)
+	f.meta, ws, f.metaDamaged, f.custom = metadata(f.hasStream, f.stream)
 	f.metaFrom = len(f.opened)
 	f.opened = append(f.opened, ws...)
 	f.metaTo = len(f.opened)
@@ -204,6 +205,24 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 	f.parts, f.noun = sess.src.Len(), sess.src.Noun()
 	f.stored = sess.src.Stored()
 	return f, nil
+}
+
+// hasStored reports whether the file has what goes in a stored part of
+// its own: properties defined by the author or a program, or a VBA
+// project.
+func (f *File) hasStored() bool { return len(f.custom) > 0 || len(f.projects) > 0 }
+
+// readStored reads into the stored part what the file as a whole stores:
+// the properties the author or a program defined (custom_property, with
+// the name, as every library gives them), then the VBA projects.
+func (f *File) readStored(ctx context.Context, part *stored.Part) {
+	for _, c := range f.custom {
+		if !part.Add(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: c.name + ": " + c.value,
+			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredCustomProperty, gofastcore.AttrName: c.name}}) {
+			return
+		}
+	}
+	stored.Macros(ctx, f.cf, f.projects, part)
 }
 
 // fileTally is what the file as a whole holds that is said with what its
@@ -235,8 +254,8 @@ func (f *File) stream(name string) (unit.Stream, error) {
 // where the first did.
 func (f *File) reader() (*session, error) {
 	if f.word != nil && f.info.Version != detect.Word97 {
-		cfg := doc.Config{HasStored: len(f.projects) > 0,
-			Stored: func(ctx context.Context, part *stored.Part) { stored.Macros(ctx, f.cf, f.projects, part) }}
+		cfg := doc.Config{HasStored: f.hasStored(),
+			Stored: f.readStored}
 		d, err := doc.Open6(f.word, &f.opts, cfg)
 		if err != nil {
 			return nil, fmt.Errorf("gofastmsbin: the Word document cannot be read: %s: %w", clean.Label(err.Error()), gofastcore.ErrMalformed)
@@ -255,8 +274,8 @@ func (f *File) reader() (*session, error) {
 			b, _, _ := unit.ReadAll(s, s.Size())
 			return b
 		}
-		cfg := doc.Config{HasStored: len(f.projects) > 0, Data: data, Equation: f.wordEquation, LinkedObject: f.wordLinked(),
-			Stored: func(ctx context.Context, part *stored.Part) { stored.Macros(ctx, f.cf, f.projects, part) }}
+		cfg := doc.Config{HasStored: f.hasStored(), Data: data, Equation: f.wordEquation, LinkedObject: f.wordLinked(),
+			Stored: f.readStored}
 		// The table stream the document names, read once.
 		table := func(name string) []byte {
 			if f.wordTable == nil {
@@ -276,13 +295,13 @@ func (f *File) reader() (*session, error) {
 		return &session{src: d}, nil
 	}
 	if f.deck != nil {
-		cfg := ppt.Config{Pictures: f.pictures, CurrentEdit: f.currentEdit, HasStored: len(f.projects) > 0, Chart: f.graph, Equation: equationOf,
-			Stored: func(ctx context.Context, part *stored.Part) { stored.Macros(ctx, f.cf, f.projects, part) }}
+		cfg := ppt.Config{Pictures: f.pictures, CurrentEdit: f.currentEdit, HasStored: f.hasStored(), Chart: f.graph, Equation: equationOf,
+			Stored: f.readStored}
 		return &session{src: ppt.Open(f.deck, &f.opts, cfg)}, nil
 	}
 	if f.book != nil || f.bookStream != nil {
-		cfg := xls.Config{MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells), HasStored: len(f.projects) > 0,
-			Stored: func(ctx context.Context, part *stored.Part) { stored.Macros(ctx, f.cf, f.projects, part) }}
+		cfg := xls.Config{MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells), HasStored: f.hasStored(),
+			Stored: f.readStored}
 		if f.bookStream != nil {
 			return &session{src: xls.OpenStream(f.bookStream, f.bookStream.Size(), &f.opts, cfg)}, nil
 		}

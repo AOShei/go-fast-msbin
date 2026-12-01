@@ -102,15 +102,24 @@ func TestMetadata(t *testing.T) {
 	for key, want := range map[string]string{
 		"description": "A comment\nin two lines", "template": "Normal.dot", "last_modified_by": "Last Person", "revision": "42",
 		"category": "Reports", "manager": "The Manager", "company": "The Company", "app_version": "9.2720",
-		"custom.checked by": "Someone", "custom.copies": "3", "custom.final": "true", "custom.due": "2001-02-03T04:05:06Z",
-		"custom.ratio": "1.5", "custom.wide": "ŁĄ",
 	} {
 		if m.Extra[key] != want {
 			t.Errorf("%s: %q, want %q", key, m.Extra[key], want)
 		}
 	}
-	if len(m.Extra) != 14 {
+	if len(m.Extra) != 8 {
 		t.Errorf("extra: %v", m.Extra)
+	}
+	// The properties the author defined are stored data, custom_property
+	// with their names as written, as every library gives them.
+	var custom []string
+	for _, b := range doc.Parts[len(doc.Parts)-1].Blocks {
+		if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredCustomProperty {
+			custom = append(custom, b.Attrs[gofastcore.AttrName]+"="+b.Text)
+		}
+	}
+	if got, want := strings.Join(custom, "|"), "Checked By=Checked By: Someone|Copies=Copies: 3|Final=Final: true|Due=Due: 2001-02-03T04:05:06Z|Ratio=Ratio: 1.5|Wide=Wide: \u0141\u0104"; got != want {
+		t.Errorf("custom properties:\n got  %s\n want %s", got, want)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnTextControlCharactersRemoved); !ok || w.Message != "1 in document properties" {
 		t.Errorf("warnings: %+v", doc.Warnings)
@@ -172,8 +181,14 @@ func TestMetadataDamaged(t *testing.T) {
 		msbintest.Section{Format: msbintest.FmtDocSummary, CodePage: 1252, Props: []msbintest.Prop{{ID: 15, Value: strings.Repeat("c", 70000)}}},
 		msbintest.Section{Format: msbintest.FmtUser, CodePage: 1252, Props: props})
 	doc = mustExtract(t, cfbtest.Compound(with(wordFile(), map[string][]byte{"\x05DocumentSummaryInformation": s})), nil)
-	if n := len(doc.Metadata.Extra); n != 257 || len(doc.Metadata.Extra["company"]) != 64<<10 {
-		t.Errorf("%d properties, company of %d bytes", n, len(doc.Metadata.Extra["company"]))
+	custom := 0
+	for _, b := range doc.Parts[len(doc.Parts)-1].Blocks {
+		if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredCustomProperty {
+			custom++
+		}
+	}
+	if n := len(doc.Metadata.Extra); n != 1 || custom != 256 || len(doc.Metadata.Extra["company"]) != 64<<10 {
+		t.Errorf("%d properties, %d custom, company of %d bytes", n, custom, len(doc.Metadata.Extra["company"]))
 	}
 	var said []string
 	for _, w := range doc.Warnings {

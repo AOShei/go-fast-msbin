@@ -303,11 +303,11 @@ func (f *File) encryptedProperties(key *crypt.Key) {
 		}
 		return f.stream(name)
 	}
-	meta, ws, broken := metadata(has, open)
+	meta, ws, broken, customs := metadata(has, open)
 	if damaged {
 		broken = append(broken, propertyStream(summaryStream))
 	}
-	f.meta, f.metaDamaged = meta, broken
+	f.meta, f.metaDamaged, f.custom = meta, broken, customs
 	f.opened = append(f.opened[:f.metaFrom:f.metaFrom], append(ws, f.opened[f.metaTo:]...)...)
 	f.metaTo = f.metaFrom + len(ws)
 }

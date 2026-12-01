@@ -150,9 +150,11 @@ What is read:
 - **Properties** (`Metadata`), from the two property-set streams: title,
   subject, author, keywords, dates, application; comments, template, last
   author, revision, category, manager, company and the program's version in
-  `Extra`, under the keys go-fast-ooxml uses; the properties the author
-  defined as `custom.<name>`. Text is decoded from the code page the stream
-  names.
+  `Extra`, under the keys go-fast-ooxml uses. The properties the author or
+  a program defined are stored data, as in every library: a block of the
+  stored part each, `stored` `custom_property`, with the name as written in
+  `name` ("Checked By: Someone"). Text is decoded from the code page the
+  stream names.
 - **Macros**: a VBA project is `input.active_content`, and the source of each
   module is a `code` block in the stored part (`stored` `macro`, `language`
   `vba`). Nothing is run.

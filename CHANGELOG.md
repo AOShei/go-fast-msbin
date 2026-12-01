@@ -59,6 +59,15 @@ minor version may change the API.
 
 ### Changed
 
+- **Custom properties are stored data.** A property the author or a
+  program defined is a block of the stored part, `stored`
+  `custom_property`, its name as written in `name` and the text "name:
+  value", as go-fast-core v0.2.0 asks of every library (T10); it was in
+  `Metadata.Extra` as `custom.<name>`, the name in lower case. The
+  stored part comes after the document variables of a Word document and
+  before its VBA projects; a file with custom properties and nothing
+  else stored now has a stored part. In the corpus 218 development and
+  64 held-out files change (213 of them gain a stored part).
 - The names of a Word document's paragraph styles are read by
   go-fast-core's `KindOfStyle`, the one table every library uses: as
   before for Title, Subtitle, Heading 1 to 9, the quotation and the code

@@ -105,7 +105,9 @@ What is read:
   slide, as `header` and `footer`. The order is go-fast-ooxml's: the title,
   then from the top down and from the left across. A Microsoft Graph chart is
   read with the slide that shows it, from its datasheet, as a chart's table.
-  With `Options.Spans`, links. Declared: `hidden` for a slide left out of the
+  With `Options.Spans`, links: a link to another slide of the presentation
+  has no address and is not given, as in go-fast-ooxml. Declared: `hidden`
+  for a slide left out of the
   show, and for a shape that is hidden or in a hidden group, with what it
   holds (in a table made of a group's shapes, the cell of a hidden shape).
   Nothing in this format answers to `no_ink`. The presentation is what its

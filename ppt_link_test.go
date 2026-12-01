@@ -62,3 +62,28 @@ func TestTitleOfSeveralParagraphs(tt *testing.T) {
 		tt.Errorf("spans: %+v", b.Spans)
 	}
 }
+
+// A link to a slide of the presentation has no address: the entry of the
+// links it names holds the title of the slide it leads to, which is no
+// address, and go-fast-ooxml gives none for such a jump in a .pptx file.
+// A link to an address on the same text keeps its own.
+func TestLinkToSlideHasNoAddress(tt *testing.T) {
+	text := "See the summary, or the site"
+	n := len([]rune(text))
+	deck := pptDeck{
+		doc: [][]byte{
+			t.PPTContainer(t.PPTEnvironment, 0, t.PPTContainer(t.PPTFonts, 0, t.PPTFont(0, "Arial"))),
+			t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(7, "Summary"), t.PPTHyperlink(8, "https://example.com/")),
+		},
+		slides: []pptSlide{{
+			shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Text: t.PPTText(4, text,
+				t.PPTStyle([]t.PPTParaRun{{Count: n + 1, Font: -1}}, []t.PPTCharRun{{Count: n + 1, Font: 0, Sym: -1}}),
+				t.PPTLinkTo(7, 4, 0x07, 8, 15), t.PPTLinkTo(8, 4, 0x08, 24, 28))}.Bytes()},
+		}},
+	}
+	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true})
+	b := doc.Parts[0].Blocks[0]
+	if len(b.Spans) != 1 || b.Spans[0].Href != "https://example.com/" || b.Text[b.Spans[0].Start:b.Spans[0].End] != "site" {
+		tt.Errorf("spans: %+v", b.Spans)
+	}
+}

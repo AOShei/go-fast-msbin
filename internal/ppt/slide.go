@@ -402,6 +402,20 @@ func (s *slideReader) text(recs []byte, it *item) {
 // "Hyperlink to: Other File", ppaction://hlinkfile in a .pptx file.
 const linkToFile = 0x0A
 
+// inPresentation reports whether a kind of link leads to a place in the
+// presentation itself: the next, previous, first or last slide, a custom
+// show, a slide by its number. Such a link has no address: the entry of
+// the links it names holds only the name of the slide it leads to (its
+// title), as go-fast-ooxml gives no address for a jump within a .pptx
+// file.
+func inPresentation(linkTo byte) bool {
+	switch linkTo {
+	case 0x00, 0x01, 0x02, 0x03, 0x06, 0x07:
+		return true
+	}
+	return false
+}
+
 // action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
 // it counts one that starts a program, opens a file or runs a macro, and
 // returns the address of one that follows a link, one that opens a file
@@ -414,9 +428,15 @@ func (s *slideReader) action(r officeart.Rec) string {
 			case 1, 2:
 				s.programs++
 			case 4:
-				href = s.d.links[le.Uint32(c.Body[4:])]
-				if len(c.Body) >= 13 && c.Body[12] == linkToFile {
-					s.programs++
+				switch {
+				case len(c.Body) < 13:
+					href = s.d.links[le.Uint32(c.Body[4:])]
+				case inPresentation(c.Body[12]):
+				default:
+					href = s.d.links[le.Uint32(c.Body[4:])]
+					if c.Body[12] == linkToFile {
+						s.programs++
+					}
 				}
 			}
 		}

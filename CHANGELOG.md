@@ -92,6 +92,14 @@ minor version may change the API.
 
 ### Fixed
 
+- In a presentation, a link to another slide of the same presentation
+  (a slide by its number, the next, previous, first or last slide, a
+  custom show) is no longer given an address: the entry of the links
+  such a link names holds only the title of the slide it leads to ("Slide
+  3"), which was given as the link's address. It has
+  none, as go-fast-ooxml gives none for a jump within a .pptx file. In the
+  corpus three presentations of the development set and one held out
+  lose such links (41 to 1, 23 to 0, 11 to 1 in the development set).
 - In a Word document of Word 97 to 2003, a field is known by the type
   number the file stores where it begins ([MS-DOC] `flt`, in the field
   tables of the main text, notes, comments, headers and text boxes),

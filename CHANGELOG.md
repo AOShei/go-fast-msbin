@@ -183,6 +183,15 @@ minor version may change the API.
 
 ### Changed
 
+- **go-fast-core v0.2.2 is required.** Its `oleobject` gives an embedded
+  object's storage whose only stream that could hold the file is empty
+  as the storage itself (`application/x-ole-storage`), and its `xmlscan`
+  (used here by go-fast-ooxml, for the Office Open XML files embedded in
+  a document) reads end tags and prefixes as strictly as XML requires.
+  Over the test corpus (8,067 files, the held-out ones run and counted
+  only), as JSON with spans and cells, the output is byte for byte the
+  same. The command keeps go-fast-ooxml at
+  `v0.7.7-0.20261201190836-bb27233ba9e7`.
 - **Spans give only the formatting of the run and its character
   style** (Andrew's decision), as go-fast-ooxml gives a .docx file's:
   bold, italic, underline, strike-through, super- and subscript that a

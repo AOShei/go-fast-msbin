@@ -59,6 +59,17 @@ minor version may change the API.
 
 ### Changed
 
+- Reading a presentation takes fewer instructions and allocations, with
+  the same output: the reading order works in buffers the slide's reader
+  keeps and sorts indices, not copies of the shapes; the fields of a text
+  are a slice, not a map; a shape's properties are a slice reused from
+  shape to shape, not two maps per shape (in Word and Excel drawings
+  too); a character's symbol font is looked up only where its font is
+  one. Measured in process against the release before, one worker, user
+  instructions: `generated/large.ppt` -23.5% instructions, -27.7%
+  allocations, -13.6% bytes allocated; the 510 presentations of the
+  corpus -11.1%, -21.0%, -4.3%; Word documents -0.5% and -2.1%
+  allocations; workbooks unchanged.
 - **`input.unread_content` is worded by go-fast-core's
   `UnreadContentMessage`**, as in every library: each kind with how many,
   in the singular or the plural as the number asks, the most numerous

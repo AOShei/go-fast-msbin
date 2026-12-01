@@ -407,13 +407,6 @@ func (l *Names) keep(name string) {
 	l.first = append(l.first, name)
 }
 
-// Len returns how many were counted.
-func (l *Names) Len() int64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.n
-}
-
 // Message returns "N <noun> (a, b, ..., and K more)", with one or many as
 // the noun, and forgets what was counted; "" if nothing was.
 func (l *Names) Message(one, many string) string {

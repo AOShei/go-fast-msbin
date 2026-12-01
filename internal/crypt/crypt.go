@@ -107,9 +107,6 @@ type Key struct {
 	xor    [16]byte
 }
 
-// Scheme names the scheme of the key.
-func (k *Key) Scheme() string { return k.scheme }
-
 // wide writes a password in UTF-16.
 func wide(password string) []byte {
 	u := utf16.Encode([]rune(password))

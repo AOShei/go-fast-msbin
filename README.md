@@ -85,7 +85,11 @@ What is read:
   pictures (one in a `HYPERLINK` field's
   result or with a hyperlink of its own is a link, `Image.Href`, with or
   without `Options.Spans`); document variables in the
-  stored part. With `Options.Spans`: bold, italic, underline, strike-through,
+  stored part, and a template's AutoText (its glossary document) after
+  them, each item read as the body is, its blocks `stored`
+  `building_block` with the item's name in `name` and, for a named
+  AutoText item, `gallery` `autoTxt` (a formatted AutoCorrect item has
+  none), as go-fast-ooxml gives a .dotx file's building blocks. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript, as a run or its character style sets them (what
   a paragraph's style gives every run is no span, as go-fast-ooxml reads
   a .docx file). Declared: `hidden` for hidden text and hidden shapes,

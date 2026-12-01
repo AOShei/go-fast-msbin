@@ -49,6 +49,19 @@ minor version may change the API.
     text. Their ranges differ where LibreOffice cuts a whole column down
     to the rows in use and orders the ranges anew (B1:B65536 here,
     B1:B1030 in the twin).
+- **Word: a template's AutoText** is read into the stored part, after
+  the document variables, as go-fast-ooxml reads a .dotx file's building
+  blocks: a template keeps it in a glossary document, a second document
+  in the same streams whose file information block is at `pnNext` × 512
+  ([MS-DOC] 2.5.2, `fGlsy`), its items named by `SttbfGlsy` and placed by
+  `PlcfGlsy`. Each item is read as the body is, its blocks `stored`
+  `building_block` with the item's name in `name`; a named AutoText item
+  has `gallery` `autoTxt`, the gallery Word gives AutoText in a .dotx
+  file, and a formatted AutoCorrect item none. An item with no text
+  gives nothing. No file of the corpus has AutoText (two templates, one
+  held out, have none); the reading is tested on a template written by
+  the test harness.
+
 - The handout master of a presentation gives its header, footer and text
   of its own once, with the first slide, as `header` and `footer`
   (declared `hidden` where the record of what notes pages and handouts

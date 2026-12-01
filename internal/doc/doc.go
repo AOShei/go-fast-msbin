@@ -79,6 +79,7 @@ type Doc struct {
 	fields    []fieldType
 	drawing   *drawing
 	variables []variable
+	glossary  *glossary // a template's AutoText (glossary.go)
 
 	// titlePage says, for each section, whether it has a different first
 	// page (sprmSFTitlePage); nil where the section table cannot be read.
@@ -540,7 +541,7 @@ func (d *Doc) Len() int {
 
 // Stored returns the index of the stored part, or -1.
 func (d *Doc) Stored() int {
-	if d.cfg.HasStored || len(d.variables) > 0 {
+	if d.cfg.HasStored || len(d.variables) > 0 || d.glossary != nil {
 		return 1
 	}
 	return -1
@@ -619,11 +620,22 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 				break
 			}
 		}
+		var tally unit.Tally
+		if d.glossary != nil && !part.Full() {
+			// The AutoText after the variables, as go-fast-ooxml gives a
+			// .dotx file's building blocks.
+			r := d.glossary.read(ctx, part)
+			tally.Unread, tally.External, tally.Programs = r.unread, r.external, r.programs
+			if r.unmapped > 0 {
+				part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
+			}
+		}
 		if d.cfg.Stored != nil {
 			d.cfg.Stored(ctx, part)
 		}
-		limited := part.Finish()
-		return &unit.Result{Part: part.Part, Tally: unit.Tally{Damaged: part.Damaged, Limited: limited}}
+		tally.Limited = part.Finish()
+		tally.Damaged = part.Damaged
+		return &unit.Result{Part: part.Part, Tally: tally}
 	}
 	r := &reader{d: d, ctx: ctx, room: gofastcore.TextBudgetFrom(ctx)}
 	r.papx, r.chpx = d.papxBins, d.chpxBins // each reading has its own place in the pages
@@ -723,7 +735,9 @@ func OpenStreams(stream []byte, table func(name string) []byte, opts *gofastcore
 	if err != nil {
 		return nil, err
 	}
-	return Open(f, stream, table(f.table), opts, cfg), nil
+	d := Open(f, stream, table(f.table), opts, cfg)
+	d.glossary = openGlossary(f, stream, table, opts, cfg)
+	return d, nil
 }
 
 // between returns the notes referred to at character positions from lo up

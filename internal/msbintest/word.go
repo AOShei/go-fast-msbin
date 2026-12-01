@@ -119,6 +119,15 @@ type DocFile struct {
 	// AtrdExtra of Word 2002 and later).
 	Comments     []DocComment
 	CommentDates bool
+	// Glossary makes the document a glossary document (fGlsy): its main
+	// text is AutoText items, named by GlossaryNames with their kinds
+	// (LEGOXTR_V11's flego: 0 AutoText, 0x0A AutoCorrect), each from the
+	// character GlossaryCPs gives (one more than the names, then the
+	// position that is ignored). Template turns its streams into a
+	// template's.
+	GlossaryNames []string
+	GlossaryKinds []byte
+	GlossaryCPs   []int
 }
 
 // DocComment is a comment: its author, its date as a DTTM, its text.
@@ -531,6 +540,19 @@ func WordStreams(d DocFile) map[string][]byte {
 	put(13, btePapx)
 	put(73, d.Lists)
 	put(74, d.ListOverrides)
+	if d.GlossaryNames != nil {
+		sttb := U16(0xFFFF, uint16(len(d.GlossaryNames)), 4)
+		for i, name := range d.GlossaryNames {
+			u := utf16.Encode([]rune(name))
+			sttb = Cat(sttb, U16(uint16(len(u))), U16(u...), []byte{d.GlossaryKinds[i], 0}, U16(0xFFFF))
+		}
+		put(9, sttb)
+		var cps []uint32
+		for _, cp := range d.GlossaryCPs {
+			cps = append(cps, uint32(cp))
+		}
+		put(10, U32(cps...))
+	}
 	// The piece table: one piece, or those given, after the lists of
 	// changes the pieces name.
 	pieces := d.Pieces
@@ -561,6 +583,9 @@ func WordStreams(d DocFile) map[string][]byte {
 	fib = append(fib, U16(uint16(pairs))...)
 	for i := range fc {
 		fib = append(fib, U32(fc[i], lcb[i])...)
+	}
+	if d.GlossaryNames != nil {
+		le.PutUint16(fib[10:], le.Uint16(fib[10:])|0x0002) // fGlsy
 	}
 	copy(word, fib)
 	streams := map[string][]byte{"WordDocument": word, "1Table": table}
@@ -810,4 +835,29 @@ func (d Word6Doc) Stream() []byte {
 		b = append(b, stsh...)
 	}
 	return b
+}
+
+// Template turns the streams of a glossary document (DocFile.Glossary)
+// into those of a template that keeps it: the glossary's file
+// information block moves to 1024 (pnNext 2), and a template's takes
+// its place, with the same table stream, no text of its own, and no
+// glossary structures.
+func Template(streams map[string][]byte) map[string][]byte {
+	le := binary.LittleEndian
+	word := append([]byte(nil), streams["WordDocument"]...)
+	const at = 1024
+	copy(word[at:docTextAt], word[:at])
+	main := word[:at]
+	le.PutUint16(main[8:], at/512)                               // pnNext
+	le.PutUint16(main[10:], le.Uint16(main[10:])&^0x0002|0x0001) // fDot, not fGlsy
+	le.PutUint32(main[76:], 0)                                   // ccpText
+	for _, i := range []int{9, 10} {
+		le.PutUint32(main[154+8*i+4:], 0)
+	}
+	out := map[string][]byte{}
+	for k, v := range streams {
+		out[k] = v
+	}
+	out["WordDocument"] = word
+	return out
 }

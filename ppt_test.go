@@ -420,6 +420,37 @@ func TestSymbolsFieldsAndLinks(tt *testing.T) {
 	}
 }
 
+// An action that opens a file (Hyperlink to: Other File, the .pptx
+// ppaction://hlinkfile) is active content, on a range of text or on a
+// shape, as one that starts a program is; on text, its address is still
+// the link's. A link to an address is not counted.
+func TestOpenFileAction(tt *testing.T) {
+	text := "See the report or the site"
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"))},
+		slides: []pptSlide{{
+			shapes: [][]byte{
+				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Text: t.PPTText(4, text,
+					t.PPTLinkTo(1, 4, 0x0A, 8, 14), t.PPTLinkTo(2, 4, 0x08, 22, 26))}.Bytes(),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "A button"), Data: t.PPTClick(1, 4, 0x0A)}.Bytes(),
+			},
+			layout: 1,
+		}},
+	}
+	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true})
+	b := doc.Parts[0].Blocks[0]
+	if len(b.Spans) != 2 || b.Spans[0].Href != "report.doc" || b.Text[b.Spans[0].Start:b.Spans[0].End] != "report" || b.Spans[1].Href != "https://example.com/" {
+		tt.Errorf("spans: %+v", b.Spans)
+	}
+	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
+	if !ok || w.Message != "2 actions that start a program, open a file or run a macro; none was run" || w.Severity != gofastcore.SeverityInfo {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); ok {
+		tt.Errorf("a link counted as an external reference: %+v", doc.Warnings)
+	}
+}
+
 // What a master holds of its own is on every slide that follows it, at
 // its head or its foot; the date, the footer and the number of the slide
 // are shown where the presentation says, in the master's words.

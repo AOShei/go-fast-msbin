@@ -923,7 +923,7 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	if programs > 0 {
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo,
-			Message: strconv.Itoa(programs) + " actions on slides that start a program or run a macro; none was run"})
+			Message: strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"})
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})

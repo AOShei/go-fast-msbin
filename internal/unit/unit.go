@@ -57,7 +57,8 @@ type Tally struct {
 	// Damaged names what could not be read to its end.
 	Damaged []string
 	// External counts references to things outside the file other than
-	// hyperlinks; Programs, actions that start a program or run a macro.
+	// hyperlinks; Programs, actions that start a program, open a file or
+	// run a macro.
 	External, Programs int
 	// Macros says the part is a sheet of macros.
 	Macros bool

@@ -100,7 +100,7 @@ type slideReader struct {
 	unmapped  int               // characters of equations that Unicode has nothing for
 	sawImage  bool
 	budget    bool
-	programs  int
+	programs  int            // actions that start a program, open a file or run a macro
 	unread    map[string]int // content of kinds that are not read, by kind
 	linked    int            // pictures linked to files outside the presentation
 	onNotes   bool           // the shapes being read are a notes page's
@@ -397,9 +397,15 @@ func (s *slideReader) text(recs []byte, it *item) {
 	}
 }
 
+// linkToFile is the kind of link (hyperlinkType, [MS-PPT] 2.13.17
+// LinkToEnum) of an action that opens a file other than a presentation:
+// "Hyperlink to: Other File", ppaction://hlinkfile in a .pptx file.
+const linkToFile = 0x0A
+
 // action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
-// it counts one that runs a macro or starts a program, and returns the
-// address of one that follows a link.
+// it counts one that starts a program, opens a file or runs a macro, and
+// returns the address of one that follows a link, one that opens a file
+// among them.
 func (s *slideReader) action(r officeart.Rec) string {
 	href := ""
 	officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
@@ -409,6 +415,9 @@ func (s *slideReader) action(r officeart.Rec) string {
 				s.programs++
 			case 4:
 				href = s.d.links[le.Uint32(c.Body[4:])]
+				if len(c.Body) >= 13 && c.Body[12] == linkToFile {
+					s.programs++
+				}
 			}
 		}
 		return true

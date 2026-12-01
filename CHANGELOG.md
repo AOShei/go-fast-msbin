@@ -71,6 +71,16 @@ minor version may change the API.
   of a page change order; one held-out presentation counts an object in
   its speaker notes, now an embedded file. No date or page-number
   placeholder of a notes page in the corpus has text.
+- A click action of a presentation that opens a file ("Hyperlink to:
+  Other File", the `ppaction://hlinkfile` of a .pptx file) is counted in
+  `input.active_content` with the actions that start a program or run a
+  macro, as go-fast-core's README lists an action that opens a file and
+  as go-fast-ooxml counts `ppaction://hlinkfile`; on text its address is
+  still given as a link's. The message is go-fast-ooxml's: "N actions
+  that start a program, open a file or run a macro; none was run" (it
+  said "actions on slides that start a program or run a macro"). In the
+  corpus one presentation of the development set and one held out gain
+  the warning, and one changes only its wording.
 - go-fast-core v0.1.32.
 
 ### Fixed

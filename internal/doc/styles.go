@@ -76,7 +76,12 @@ func (c *chp) apply(grpprl []byte, base *chp) {
 			c.strike = toggle(arg, base.strike)
 		case sprmCFDStrike:
 			c.strike = arg[0] != 0
-		case sprmCFVanish:
+		case sprmCFVanish, sprmCFSpecVanish:
+			// Hidden text; the special hidden switch ([MS-DOC] 2.6.1)
+			// marks a line break that parts a paragraph's styles (a
+			// style separator), and is hidden as Word's w:specVanish is
+			// in a .docx file, which go-fast-ooxml reads as w:vanish.
+			// Both toggle what the style says.
 			c.vanish = toggle(arg, base.vanish)
 		case sprmCKul:
 			c.underline = arg[0] != 0

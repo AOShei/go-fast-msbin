@@ -27,6 +27,12 @@ minor version may change the API.
 
 ### Fixed
 
+- In a Word document of Word 97 to 2003, text the special hidden switch
+  marks (`sprmCFSpecVanish`, which Word sets on a line break that parts
+  a paragraph's styles) is declared `hidden`, toggling what its style
+  says as the hidden switch does, as go-fast-ooxml declares
+  `w:specVanish`. Before, the switch was ignored. No file of the corpus
+  has it.
 - In a Word document of Word 97 to 2003 saved with "fast save", a piece
   of the text that changes the properties of all its text with a single
   change of its own (a `Prm0`, [MS-DOC] 2.9.215) has that change read,

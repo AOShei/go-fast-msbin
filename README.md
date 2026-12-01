@@ -52,6 +52,10 @@ What is read:
   anchors; text boxes at their anchors; pictures; document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript. Declared: `hidden` for hidden text and hidden shapes,
+  hidden text being what the hidden switch or the special hidden switch
+  (`sprmCFVanish`, `sprmCFSpecVanish`) marks, as go-fast-ooxml reads
+  `w:vanish` and `w:specVanish` (the field-code hidden switch,
+  `sprmCFFldVanish`, has no counterpart in a .docx file and is not read),
   wherever the text ends up: on a span of a paragraph or a note (a
   footnote, a comment, text a tracked change removed); on the cell of a
   table that holds hidden text (the whole cell: a cell is text without

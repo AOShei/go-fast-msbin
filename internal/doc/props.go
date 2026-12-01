@@ -79,6 +79,7 @@ const (
 	sprmCFRMarkDel   = 0x0800
 	sprmCFRMarkIns   = 0x0801
 	sprmCFFldVanish  = 0x0802
+	sprmCFSpecVanish = 0x0818
 	sprmCPicLocation = 0x6A03
 	sprmCFData       = 0x0806
 	sprmCFOle2       = 0x080A

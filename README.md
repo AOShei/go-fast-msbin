@@ -50,7 +50,11 @@ What is read:
   Not read: the records of a pivot cache whose source is gone, and the text
   boxes of Excel 5/95.
 - **Word documents**: one `body` part. Headings, list items with their
-  labels, quotations and code, by go-fast-ooxml's rules; tables with merged
+  labels, quotations and code, by go-fast-ooxml's rules (a style's name
+  read by go-fast-core's `KindOfStyle`, as in every library: Title,
+  Subtitle, Heading 1 to 10, Quote, Preformatted Text and the rest; an
+  empty paragraph of the Horizontal Line style in the body is a
+  `thematic_break`); tables with merged
   cells and header rows; footnotes and endnotes with their numbers;
   comments; tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as
@@ -146,16 +150,21 @@ What is read:
 - **Properties** (`Metadata`), from the two property-set streams: title,
   subject, author, keywords, dates, application; comments, template, last
   author, revision, category, manager, company and the program's version in
-  `Extra`, under the keys go-fast-ooxml uses; the properties the author
-  defined as `custom.<name>`. Text is decoded from the code page the stream
-  names.
+  `Extra`, under the keys go-fast-ooxml uses. The properties the author or
+  a program defined are stored data, as in every library: a block of the
+  stored part each, `stored` `custom_property`, with the name as written in
+  `name` ("Checked By: Someone"). Text is decoded from the code page the
+  stream names.
 - **Macros**: a VBA project is `input.active_content`, and the source of each
   module is a `code` block in the stored part (`stored` `macro`, `language`
   `vba`). Nothing is run.
 - **Embedded files** (`Children`, through `Options.Child`): a file wrapped by
   the object packager, an Office Open XML package, the content another
   program stored, and a document held as a storage of the file (a workbook in
-  a Word document), which is written out as a compound file of its own. A
+  a Word document), which is written out as a compound file of its own, as
+  go-fast-core's `oleobject` reads them (the code moved there from this
+  library). An equation of Equation Editor or MathType that is not read as
+  text is no file: it is counted in `input.unread_content` ("1 equation"). A
   linked object is `input.external_reference`; nothing is fetched. Without
   `Options.Child` the files are listed, with their names, kinds and sizes. A
   presentation keeps its embedded files compressed, and one that is only
@@ -213,16 +222,21 @@ refused with a message that says which it is.
 ## Warnings
 
 Every warning has one of the codes all go-fast libraries share (go-fast-core's
-README, "Warnings"); this library has none of its own. Besides the ones about
-parts, limits and embedded documents it raises:
+README, "Warnings"); this library has none of its own. Each is raised once
+per part or per document, with a count, naming every kind it counts;
+`limit.exceeded` is raised once for each bound reached, its message for the
+text and decode budgets worded by go-fast-core (`TextLimitMessage`,
+`DecodeLimitMessage`: "the limit on text (Limits.MaxTextBytes) was reached;
+the sheet is cut off there"). Besides the ones about parts, limits and
+embedded documents it raises:
 
 | Code | Here |
 |---|---|
-| `input.repaired` | The compound file, or a stream of it, is damaged and was read as far as it could be; a presentation's chain of edits was found by search |
-| `input.stream_damaged` | A stream other than the main one could not be read to its end, and what was read of it is used: the properties (the message names the stream), a VBA project, an embedded object, a chart |
+| `input.repaired` | The compound file, or a stream of it, is damaged and was read as far as it could be; a presentation's chain of edits was found by search (both in one warning where both happen) |
+| `input.stream_damaged` | A stream other than the main one could not be read to its end, and what was read of it is used: the properties, a VBA project, an embedded object, a chart; one warning names them all ("2 streams could not be read to their end (the property stream SummaryInformation, Workbook)") |
 | `input.unread_content` | Content of a kind that is not read; the message is go-fast-core's `UnreadContentMessage`, as in every library (each kind with how many, in the singular or the plural, the most numerous first: "2 objects in speaker notes, 1 audio or video clip"): dialog sheets, formulas that cannot be turned back into text, the text boxes of Excel 5/95, the sounds and videos of a presentation ("audio or video clip", as go-fast-ooxml names a clip on a slide), what its notes pages show besides text and tables ("picture in speaker notes", "chart in speaker notes", "object in speaker notes", "audio or video clip in speaker notes", word for word as go-fast-ooxml names them; a sound or video that notes pages show and no slide does is counted there and not among the presentation's, as go-fast-ooxml counts a clip once where it is shown; one shown nowhere is counted once), the drop-down lists of a Word form (their entries; what is chosen is text). Not counted: a pivot cache whose source is gone, and form drop-downs in Word 6/95 documents |
 | `input.decrypted` | The file was encrypted and has been decrypted; `Metadata.Encrypted` is set. The message names the scheme and which password opened it |
-| `input.active_content` | A VBA project, macro sheets, a click action of a presentation that starts a program, opens a file or runs a macro ("Hyperlink to: Other File" and "Other PowerPoint Presentation", `ppaction://hlinkfile` and `ppaction://hlinkpres` in a .pptx file; its address is still given as the link's on text), counted once per link (a link written in several runs with the same action is one), once per shape whatever its click and mouse-over do, and once for an action of a master however many slides show it, as go-fast-ooxml counts them, a `DDE` or `DDEAUTO` field of a Word document (known as the fields of `input.external_reference` are); nothing is run |
+| `input.active_content` | A VBA project, macro sheets, a click action of a presentation that starts a program, opens a file or runs a macro ("Hyperlink to: Other File" and "Other PowerPoint Presentation", `ppaction://hlinkfile` and `ppaction://hlinkpres` in a .pptx file; its address is still given as the link's on text), counted once per link (a link written in several runs with the same action is one), once per shape whatever its click and mouse-over do, and once for an action of a master however many slides show it, as go-fast-ooxml counts them, a `DDE` or `DDEAUTO` field of a Word document (known as the fields of `input.external_reference` are); nothing is run. One warning names them all, worded by go-fast-core's `ActiveContentMessage` with the kinds go-fast-ooxml names: "1 VBA project (macros) (read as text into the stored part), 2 DDE fields, which ask another program for data; none of it is run" |
 | `input.external_reference` | A linked object or file; a picture linked to a file or an address (in a presentation, not one on a notes page: speaker's notes are text; in Word, a shape's picture that is the result of an `INCLUDEPICTURE` field is counted once, with the field); in a Word document, an `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` or `IMPORT` field (a `LINK` field whose object is itself a linked object is counted once). A field of a Word 97-2003 document is known by the type number the file stores where it begins, in any language its instruction is written in (`INCLUREIMAGE` of a French Word is `INCLUDEPICTURE`); where the file stores no known type, by the first word of its instruction, read as go-fast-core's `fieldcode` reads it. Nothing is fetched. The message is go-fast-core's `ExternalReferenceMessage`, as in every library ("3 references to files or addresses outside the document; nothing was fetched"); the number is of the places that refer outside |
 | `text.unmapped_glyphs` | Characters that Unicode, the code page or a symbol font has nothing for |
 | `text.control_characters_removed` | Control characters with no meaning as text were removed; the message says how many |

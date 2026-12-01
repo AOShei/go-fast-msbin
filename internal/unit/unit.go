@@ -58,6 +58,9 @@ type Tally struct {
 	// hyperlinks; Programs, actions that start a program, open a file or
 	// run a macro.
 	External, Programs int
+	// Active is active content the part (or the document as a whole)
+	// holds, by kind: all of it is said in one input.active_content.
+	Active []gofastcore.Active
 	// Macros says the part is a sheet of macros.
 	Macros bool
 	// Limited says a limit cut the reading short, in this part or in
@@ -127,6 +130,10 @@ const (
 	UnreadClips      = "audio or video clip"
 	UnreadTextBoxes5 = "text box of Excel 5/95"
 	UnreadDropDowns  = "drop-down list of a form field (its entries)"
+	// An embedded object that is an equation of Equation Editor or
+	// MathType ("Equation Native") and is not read as text: not a file to
+	// hand on (go-fast-core's oleobject).
+	UnreadEquations = "equation"
 	// Speaker notes are text: what a notes page shows besides its text
 	// and tables is counted and not read, by the kinds go-fast-ooxml
 	// names, word for word.
@@ -143,19 +150,42 @@ var unreadMany = map[string]string{
 	UnreadClips:         "audio or video clips",
 	UnreadTextBoxes5:    "text boxes of Excel 5/95",
 	UnreadDropDowns:     "drop-down lists of form fields (their entries)",
+	UnreadEquations:     "equations",
 	UnreadNotesPictures: "pictures in speaker notes",
 	UnreadNotesCharts:   "charts in speaker notes",
 	UnreadNotesObjects:  "objects in speaker notes",
 	UnreadNotesMedia:    "audio or video clips in speaker notes",
 }
 
+// The kinds of active content, as input.active_content names them, the
+// same in every go-fast library (go-fast-ooxml names its the same).
+var (
+	ActiveVBA        = gofastcore.Active{One: "VBA project (macros)", Many: "VBA projects (macros)", Stored: true}
+	ActiveMacroSheet = gofastcore.Active{One: "macro sheet (Excel 4.0 macros)", Many: "macro sheets (Excel 4.0 macros)", Stored: true}
+	ActiveAction     = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro", Many: "actions that start a program, open a file or run a macro"}
+	ActiveDDE        = gofastcore.Active{One: "DDE field, which asks another program for data", Many: "DDE fields, which ask another program for data"}
+)
+
+// Count returns kind with the count n.
+func Count(kind gofastcore.Active, n int) gofastcore.Active {
+	kind.N = n
+	return kind
+}
+
 // Summarize turns what the tallies hold, and the names of what else could
-// not be read, into the warnings every format gives for it: links to
+// not be read, into the warnings every format gives for it: active
+// content (one warning for every kind, each tally's Active), links to
 // files outside, content of kinds that are not read, and what could not
-// be read to its end. Actions that start a program (Programs) and macro
-// sheets (Macros) are worded by the format that has them.
+// be read to its end.
 func Summarize(tallies []*Tally, damaged []string) []gofastcore.Warning {
 	var out []gofastcore.Warning
+	var active []gofastcore.Active
+	for _, t := range tallies {
+		active = append(active, t.Active...)
+	}
+	if msg := gofastcore.ActiveContentMessage(active); msg != "" {
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
+	}
 	unread := map[string]int{}
 	damaged = append([]string(nil), damaged...)
 	for _, t := range tallies {

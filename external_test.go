@@ -134,7 +134,7 @@ func TestWordExternalFields(tt *testing.T) {
 	if got, want := externalWarning(doc), "4 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("got %q, want %q", got, want)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none was run" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none of it is run" {
 		tt.Errorf("active content: %+v", doc.Warnings)
 	}
 }
@@ -189,7 +189,7 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 	if got, want := externalWarning(doc), "5 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("by number: got %q, want %q", got, want)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none was run" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none of it is run" {
 		tt.Errorf("by number, active content: %+v", doc.Warnings)
 	}
 	// Without the field tables, the words: the French ones are not

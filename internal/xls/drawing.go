@@ -168,7 +168,7 @@ func (sh *sheet) place(b gofastcore.Block, cost int) bool {
 	if !sh.room.Take(cost) {
 		sh.shapesFull = true
 		if sh.g.Cut == "" {
-			sh.g.Cut = "the limit on the amount of text was reached"
+			sh.g.Cut = warn.TextLimit
 		}
 		return false
 	}

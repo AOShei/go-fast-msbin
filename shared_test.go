@@ -102,15 +102,24 @@ func TestMetadata(t *testing.T) {
 	for key, want := range map[string]string{
 		"description": "A comment\nin two lines", "template": "Normal.dot", "last_modified_by": "Last Person", "revision": "42",
 		"category": "Reports", "manager": "The Manager", "company": "The Company", "app_version": "9.2720",
-		"custom.checked by": "Someone", "custom.copies": "3", "custom.final": "true", "custom.due": "2001-02-03T04:05:06Z",
-		"custom.ratio": "1.5", "custom.wide": "ŁĄ",
 	} {
 		if m.Extra[key] != want {
 			t.Errorf("%s: %q, want %q", key, m.Extra[key], want)
 		}
 	}
-	if len(m.Extra) != 14 {
+	if len(m.Extra) != 8 {
 		t.Errorf("extra: %v", m.Extra)
+	}
+	// The properties the author defined are stored data, custom_property
+	// with their names as written, as every library gives them.
+	var custom []string
+	for _, b := range doc.Parts[len(doc.Parts)-1].Blocks {
+		if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredCustomProperty {
+			custom = append(custom, b.Attrs[gofastcore.AttrName]+"="+b.Text)
+		}
+	}
+	if got, want := strings.Join(custom, "|"), "Checked By=Checked By: Someone|Copies=Copies: 3|Final=Final: true|Due=Due: 2001-02-03T04:05:06Z|Ratio=Ratio: 1.5|Wide=Wide: \u0141\u0104"; got != want {
+		t.Errorf("custom properties:\n got  %s\n want %s", got, want)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnTextControlCharactersRemoved); !ok || w.Message != "1 in document properties" {
 		t.Errorf("warnings: %+v", doc.Warnings)
@@ -151,7 +160,7 @@ func TestMetadataDamaged(t *testing.T) {
 	good := msbintest.PropertyStream(msbintest.Section{Format: msbintest.FmtSummary, CodePage: 1252, Props: []msbintest.Prop{
 		{ID: 2, Value: "The title"}, {ID: 4, Value: "The author"}}})
 	doc := mustExtract(t, cfbtest.Compound(with(wordFile(), map[string][]byte{"\x05SummaryInformation": good[:len(good)-6]})), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != "the property stream SummaryInformation" || doc.Metadata.Title != "The title" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != "1 stream could not be read to its end (the property stream SummaryInformation)" || doc.Metadata.Title != "The title" {
 		t.Errorf("%+v, %+v", doc.Metadata, doc.Warnings)
 	}
 	// Every cut and every changed byte gives a valid document.
@@ -172,8 +181,14 @@ func TestMetadataDamaged(t *testing.T) {
 		msbintest.Section{Format: msbintest.FmtDocSummary, CodePage: 1252, Props: []msbintest.Prop{{ID: 15, Value: strings.Repeat("c", 70000)}}},
 		msbintest.Section{Format: msbintest.FmtUser, CodePage: 1252, Props: props})
 	doc = mustExtract(t, cfbtest.Compound(with(wordFile(), map[string][]byte{"\x05DocumentSummaryInformation": s})), nil)
-	if n := len(doc.Metadata.Extra); n != 257 || len(doc.Metadata.Extra["company"]) != 64<<10 {
-		t.Errorf("%d properties, company of %d bytes", n, len(doc.Metadata.Extra["company"]))
+	custom := 0
+	for _, b := range doc.Parts[len(doc.Parts)-1].Blocks {
+		if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredCustomProperty {
+			custom++
+		}
+	}
+	if n := len(doc.Metadata.Extra); n != 1 || custom != 256 || len(doc.Metadata.Extra["company"]) != 64<<10 {
+		t.Errorf("%d properties, %d custom, company of %d bytes", n, custom, len(doc.Metadata.Extra["company"]))
 	}
 	var said []string
 	for _, w := range doc.Warnings {
@@ -310,20 +325,26 @@ func TestEmbeddedObjects(t *testing.T) {
 		}
 		names = append(names, c.Source.Name)
 	}
-	if got := strings.Join(names, " "); got != "_1000000001 _1000000002 _1000000003.xls _1000000005 _1000000006 _1000000007" {
+	if got := strings.Join(names, " "); got != "_1000000001 _1000000002 _1000000003.xls _1000000005 _1000000006" {
 		t.Errorf("listed: %s", got)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != gofastcore.ExternalReferenceMessage(1, "") {
+		t.Errorf("%+v", doc.Warnings)
+	}
+	// An equation that is not read (its Equation Native is no equation
+	// this library can read) is no file: it is counted, as go-fast-core's
+	// oleobject says of it.
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 equation" {
 		t.Errorf("%+v", doc.Warnings)
 	}
 
 	// With one, each is handed on as a file.
 	var seen []string
 	doc = mustExtract(t, data, &gofastcore.Options{Child: self(&seen)})
-	if got := strings.Join(seen, " "); got != "notes.txt _1000000002 _1000000003.xls MBD00000001.doc _1000000005 _1000000006 _1000000007" {
+	if got := strings.Join(seen, " "); got != "notes.txt _1000000002 _1000000003.xls MBD00000001.doc _1000000005 _1000000006" {
 		t.Errorf("handed on: %s", got)
 	}
-	if len(doc.Children) != 6 {
+	if len(doc.Children) != 5 {
 		t.Fatalf("%d children", len(doc.Children))
 	}
 	text := func(d *gofastcore.Document) string {
@@ -356,11 +377,11 @@ func TestEmbeddedObjects(t *testing.T) {
 	// together: the objects past it are listed, and the document says so.
 	seen = nil
 	doc = mustExtract(t, data, &gofastcore.Options{Child: self(&seen), Limits: gofastcore.Limits{MaxDecodedBytes: 150}})
-	if len(doc.Children) != 6 || len(seen) != 2 {
+	if len(doc.Children) != 5 || len(seen) != 2 {
 		t.Errorf("limit: %d children, handed on %v", len(doc.Children), seen)
 	}
-	if _, ok := warning(doc.Children[5].Warnings, gofastcore.WarnChildNotExtracted); !ok {
-		t.Errorf("limit: %+v", doc.Children[5].Warnings)
+	if _, ok := warning(doc.Children[4].Warnings, gofastcore.WarnChildNotExtracted); !ok {
+		t.Errorf("limit: %+v", doc.Children[4].Warnings)
 	}
 	found := false
 	for _, w := range doc.Warnings {

@@ -513,7 +513,7 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, warn.TextCut("document"))
 	}
 	if r.budget {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the decompressed size limit was reached; pictures from there on are named and not read")
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("pictures from there on are named and not read"))
 	}
 	limited := r.cut || r.budget
 	r.lost.Merge(&d.lost)
@@ -582,19 +582,15 @@ func (d *Doc) linkedShapes(included map[int64]bool) int {
 // Summary turns what was found while the document was read into warnings
 // about it.
 func (d *Doc) Summary(tallies []*unit.Tally) []gofastcore.Warning {
-	var out []gofastcore.Warning
+	// The DDE fields, said with the document's other active content.
 	programs := 0
 	for _, t := range tallies {
 		programs += t.Programs
 	}
 	if programs > 0 {
-		msg := strconv.Itoa(programs) + " DDE fields, which ask another program for data; none was run"
-		if programs == 1 {
-			msg = "1 DDE field, which asks another program for data; none was run"
-		}
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveDDE, programs)}})
 	}
-	return append(out, unit.Summarize(tallies, d.damaged)...)
+	return unit.Summarize(tallies, d.damaged)
 }
 
 // OpenStreams reads the file information block and opens the document.

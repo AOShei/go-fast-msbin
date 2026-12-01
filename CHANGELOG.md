@@ -59,6 +59,58 @@ minor version may change the API.
 
 ### Changed
 
+- **Custom properties are stored data.** A property the author or a
+  program defined is a block of the stored part, `stored`
+  `custom_property`, its name as written in `name` and the text "name:
+  value", as go-fast-core v0.2.0 asks of every library (T10); it was in
+  `Metadata.Extra` as `custom.<name>`, the name in lower case. The
+  stored part comes after the document variables of a Word document and
+  before its VBA projects; a file with custom properties and nothing
+  else stored now has a stored part. In the corpus 218 development and
+  64 held-out files change (213 of them gain a stored part).
+- The names of a Word document's paragraph styles are read by
+  go-fast-core's `KindOfStyle`, the one table every library uses: as
+  before for Title, Subtitle, Heading 1 to 9, the quotation and the code
+  styles; new, LibreOffice's Heading 10 (a heading clamped to level 6,
+  its level in `Attrs["level"]`), its escaped names
+  (`Preformatted_20_Text`), and an empty paragraph of the Horizontal
+  Line style in the body, a `thematic_break`. No file of the corpus
+  changes. Word 6/95 documents keep knowing headings by their built-in
+  style numbers.
+- Embedded objects of Word documents and workbooks are read with
+  go-fast-core's `oleobject` (the code moved there from this library's
+  `internal/embed`, which keeps finding the storages and handing the
+  files on). The same files are handed on with the same names, except
+  that an object holding an equation of Equation Editor or MathType
+  ("Equation Native") that is not read as text is no longer handed on as
+  a compound file nobody reads: it is counted in `input.unread_content`
+  ("1 equation"), as core's package says of it. A packaged file whose
+  name is cut to a label's length says so (`limit.exceeded`). No file of
+  the corpus changes.
+- **One warning per shared code, worded by go-fast-core v0.2.0.** Active
+  content is one `input.active_content` for the document, worded by
+  `ActiveContentMessage` with the kinds go-fast-ooxml names ("1 VBA
+  project (macros) (read as text into the stored part), 2 DDE fields,
+  which ask another program for data; none of it is run"); a workbook
+  with a VBA project and macro sheets gave two. The property streams that
+  could not be read to their end are named in the one
+  `input.stream_damaged` with the other streams ("2 streams could not be
+  read to their end (the property stream SummaryInformation, ...)"),
+  where each gave a warning of its own; `input.repaired` for a damaged
+  compound file and for a presentation's edits found by search is one
+  warning naming both. The text and decode budgets' `limit.exceeded` is
+  worded by `TextLimitMessage` and `DecodeLimitMessage` ("the limit on
+  text (Limits.MaxTextBytes) was reached; the sheet is cut off there").
+  In the corpus 162 development and 45 held-out files change wording;
+  16 development files lose a second `input.stream_damaged` and 3 a
+  second `input.repaired`, 1 a second `input.active_content`.
+- Requires `go-fast-core` v0.2.0 (schema 0.3). The command reads
+  embedded Office Open XML files with go-fast-ooxml at the commit that
+  moved it to core v0.2.0 (a pseudo-version,
+  v0.7.7-0.20261201190836-bb27233ba9e7): v0.7.6 imports core's package
+  `hidden`, which v0.2.0 removes. The release pins go-fast-ooxml's next
+  tag in its place.
+
 - Reading a presentation takes fewer instructions and allocations, with
   the same output: the reading order works in buffers the slide's reader
   keeps and sorts indices, not copies of the shapes; the fields of a text

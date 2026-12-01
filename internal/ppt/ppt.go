@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"io"
 	"sort"
-	"strconv"
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
@@ -1030,12 +1029,7 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		programs += t.Programs
 	}
 	if programs > 0 {
-		// Worded as go-fast-ooxml words it.
-		msg := strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"
-		if programs == 1 {
-			msg = "1 action that starts a program, opens a file or runs a macro; none was run"
-		}
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveAction, programs)}})
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})

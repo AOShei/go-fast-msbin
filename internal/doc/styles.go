@@ -3,6 +3,8 @@ package doc
 import (
 	"strings"
 	"unicode/utf16"
+
+	"github.com/AOShei/go-fast-core"
 )
 
 // chp is the properties of a run of characters that are read ([MS-DOC]
@@ -165,6 +167,7 @@ const (
 	roleSubtitle
 	roleQuote
 	roleCode
+	roleBreak // a thematic break, where the paragraph is empty
 )
 
 // style is one style of the style sheet ([MS-DOC] 2.9.260).
@@ -318,25 +321,30 @@ func (st *styleSheet) resolve(s *style, depth int) {
 	}
 }
 
-// classify reads what a style's name says. Word stores the names of its
-// built-in styles in English whatever the language of the interface, so
-// "heading 2" is a second-level heading in every Word file.
+// classify reads what a style's name says, by go-fast-core's table of
+// the names that declare a kind (KindOfStyle), the same in every
+// library: Word stores the names of its built-in styles in English
+// whatever the language of the interface, so "heading 2" is a
+// second-level heading in every Word file. The outline level is from 0
+// (Heading 1) to 9 (Heading 10, which LibreOffice writes), or -1.
 func classify(name string) (role, int8) {
-	n := strings.ToLower(strings.TrimSpace(name))
-	switch n {
-	case "title":
-		return roleTitle, -1
-	case "subtitle":
-		return roleSubtitle, -1
-	case "quote", "intense quote", "quotations", "block text":
-		return roleQuote, -1
-	case "html preformatted", "preformatted text", "source code", "code", "macro text", "plain text":
-		return roleCode, -1
+	k, ok := gofastcore.KindOfStyle(name)
+	if !ok {
+		return roleNone, -1
 	}
-	if strings.HasPrefix(n, "heading ") && len(n) == len("heading ")+1 {
-		if d := n[len(n)-1]; d >= '1' && d <= '9' {
-			return roleNone, int8(d - '1')
-		}
+	switch {
+	case k.Style == gofastcore.StyleTitle:
+		return roleTitle, -1
+	case k.Style == gofastcore.StyleSubtitle:
+		return roleSubtitle, -1
+	case k.Kind == gofastcore.KindHeading:
+		return roleNone, int8(k.Level) - 1
+	case k.Kind == gofastcore.KindQuote:
+		return roleQuote, -1
+	case k.Kind == gofastcore.KindCode:
+		return roleCode, -1
+	case k.Kind == gofastcore.KindThematicBreak:
+		return roleBreak, -1
 	}
 	return roleNone, -1
 }

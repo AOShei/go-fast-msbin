@@ -297,7 +297,7 @@ func TestSheetsAndWhatTheyDeclare(tt *testing.T) {
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 dialog sheet" {
 		tt.Errorf("%+v", doc.Warnings)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || !strings.Contains(w.Message, "macro sheets") {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 macro sheet (Excel 4.0 macros) (read as text into the stored part); none of it is run" {
 		tt.Errorf("%+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Parts[6].Warnings, gofastcore.WarnPartNoText); !ok {
@@ -426,7 +426,7 @@ func TestWorkbookLimits(tt *testing.T) {
 		want string
 	}{
 		{"cells", gofastmsbin.Extractor{MaxCells: 500}, gofastcore.Options{}, "the limit on the number of cells was reached"},
-		{"text", gofastmsbin.Extractor{}, gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: 6000}}, "the limit on the amount of text was reached"},
+		{"text", gofastmsbin.Extractor{}, gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: 6000}}, "the limit on text (Limits.MaxTextBytes) was reached"},
 	} {
 		var first string
 		for _, workers := range []int{1, 2, 8} {

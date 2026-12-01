@@ -1036,6 +1036,12 @@ func (r *reader) linkHref() string {
 	return ""
 }
 
+// inBody reports whether the reader reads the body itself: not a header
+// or footer, a note, a comment, a text box or a table cell, where a
+// thematic break is no break between topics (as go-fast-ooxml and
+// go-fast-rtf give one only in the body).
+func (r *reader) inBody() bool { return r.root == nil && !r.hdr && !r.inCell }
+
 // rootReader returns the reader of the body.
 func (r *reader) rootReader() *reader {
 	if r.root != nil {
@@ -1393,9 +1399,14 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 	listed := p.ilfo > 0 && p.ilfo != 0x07FF
 	if text == "" {
 		// An empty paragraph is spacing. A numbered one still counts in
-		// its list, as it does in Word.
+		// its list, as it does in Word. One of the Horizontal Line style
+		// in the body is a thematic break, as go-fast-core reads that
+		// style.
 		if listed {
 			r.label(p, st)
+		}
+		if st != nil && st.role == roleBreak && r.inBody() && r.room.Take(gofastcore.BlockCost) {
+			return gofastcore.Block{Kind: gofastcore.KindThematicBreak, Origin: gofastcore.OriginNative, Display: display}, true
 		}
 		return gofastcore.Block{}, false
 	}
@@ -1431,11 +1442,11 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 	switch {
 	case kind == roleTitle:
 		b.Kind, b.Level = gofastcore.KindHeading, 1
-		b.Attrs = map[string]string{"style": "title"}
+		b.Attrs = map[string]string{gofastcore.AttrStyle: gofastcore.StyleTitle}
 	case kind == roleSubtitle:
 		b.Kind, b.Level = gofastcore.KindHeading, 2
-		b.Attrs = map[string]string{"style": "subtitle"}
-	case outline >= 0 && outline < 9:
+		b.Attrs = map[string]string{gofastcore.AttrStyle: gofastcore.StyleSubtitle}
+	case outline >= 0 && outline < 10:
 		b.Kind, b.Level = gofastcore.KindHeading, uint8(outline)+1
 		if b.Level > 6 {
 			// The model has six heading levels; Word has nine.

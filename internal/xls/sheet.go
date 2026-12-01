@@ -801,7 +801,7 @@ func (sh *sheet) endRow() bool {
 	// what their blocks and cells take; reading stops here once there
 	// could be no room for it.
 	if sh.pending += bytes; sh.pending > sh.room.Left() {
-		return drop("the limit on the amount of text was reached")
+		return drop(warn.TextLimit)
 	}
 	sh.rowFirst = len(sh.g.Cells)
 	return true
@@ -874,7 +874,7 @@ func (sh *sheet) finish() {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "the sheet is cut off: its records break off before their end")
 	}
 	if sh.budget {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the decompressed size limit was reached; pictures from there on are named and not read")
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("pictures from there on are named and not read"))
 	}
 	if sh.g.Cut != "" {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, sh.g.Cut+"; the sheet is cut off there")

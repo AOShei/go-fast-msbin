@@ -55,6 +55,55 @@ func pap6Size(op byte) int {
 	return -2
 }
 
+// sprm6Ttp is sprmPFTtp: the paragraph mark ends a row of a table.
+const sprm6Ttp = 25
+
+// cellText6 returns the text the paragraph whose mark is at the stream
+// offset fc gives a table cell: a paragraph of a list of bullets keeps
+// its bullet in front of its text, as a Word 97 cell's list items keep
+// their labels, and the bullet alone where the paragraph has no text.
+// The mark that ends a row has none. In a note, as in the body there,
+// no bullet is given.
+func (d *Doc6) cellText6(fc int64, text string, inNote bool) string {
+	if inNote {
+		return text
+	}
+	g := d.papx6(fc)
+	if ttp6(g) {
+		return text
+	}
+	mark, ok := d.bullet6(g)
+	switch {
+	case !ok:
+		return text
+	case text == "":
+		return mark
+	}
+	return mark + " " + text
+}
+
+// ttp6 reports whether the changes g say the paragraph mark ends a row.
+func ttp6(g []byte) bool {
+	ttp := false
+	for len(g) > 0 {
+		n := pap6Size(g[0])
+		if n == -1 {
+			if len(g) < 2 {
+				break
+			}
+			n = 1 + int(g[1])
+		}
+		if n < 0 || 1+n > len(g) {
+			break
+		}
+		if g[0] == sprm6Ttp {
+			ttp = g[1] != 0
+		}
+		g = g[1+n:]
+	}
+	return ttp
+}
+
 // papx6 returns the changes to the properties of the paragraph whose
 // last character is at the stream offset fc, or nil.
 func (d *Doc6) papx6(fc int64) []byte {

@@ -362,6 +362,17 @@ func (r *reader) inline(at uint32, include bool, href string) (gofastcore.Block,
 		}
 		return true
 	})
+	if props.HorizRule() && r.inBody() {
+		// Word's horizontal line: a thematic break in the body, as
+		// go-fast-ooxml and go-fast-rtf give it, not the picture of a
+		// line (most have none). Elsewhere (a table, a header, a note) it
+		// is a picture as before, as there.
+		if !r.room.Take(gofastcore.BlockCost) {
+			r.cut = true
+			return gofastcore.Block{}, false
+		}
+		return gofastcore.Block{Kind: gofastcore.KindThematicBreak, Origin: gofastcore.OriginNative}, true
+	}
 	if props.Linked() && !include {
 		r.external++
 	}

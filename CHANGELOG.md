@@ -9,6 +9,13 @@ minor version may change the API.
 
 ### Added
 
+- Word's horizontal line (Format, Borders and Shading, Horizontal Line: a
+  shape in the line of the text its properties mark one, `fHorizRule`)
+  is a `thematic_break` in the body, as go-fast-ooxml gives `o:hr` and
+  go-fast-rtf `fHorizRule`; it gave nothing, or the picture of the line
+  where it had one. In a table, a header, a note or a text box it stays
+  as it was. In the corpus 5 development documents gain 9 breaks and 1
+  held-out document 4.
 - A Word 6/95 document says what it has that this library does not
   read: its comments ("3 comments (Word 6/95)", counted by their
   references) and its headers and footers (the stories of them with

@@ -219,6 +219,15 @@ func (p *Props) Hidden() bool {
 	return v&0x00020000 != 0 && v&0x00000002 != 0
 }
 
+// HorizRule reports whether the properties mark the shape a horizontal
+// line, Word's "Horizontal Line" (Format, Borders and Shading): the bit
+// fHorizRule of the group's booleans, where the bit that says it is set
+// is set too ([MS-ODRAW] 2.3.4.44).
+func (p *Props) HorizRule() bool {
+	v, _ := p.Value(PropGroupBools)
+	return v&0x08000000 != 0 && v&0x00000800 != 0
+}
+
 // Linked reports whether the shape's picture is linked to a file or an
 // address outside the document: the flag msoblipflagLinkToFile of
 // pibFlags ([MS-ODRAW] 2.4.8), which says the picture is taken from the

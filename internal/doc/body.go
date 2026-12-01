@@ -118,6 +118,9 @@ type reader struct {
 	chpx bins
 	num  *numState
 	root *reader // the reader of the body, for one that reads a note
+	// hdr says it reads a story of a header or footer, whose shapes are
+	// those of the drawing of the headers.
+	hdr bool
 
 	// The paragraphs being joined into one block: the lines of a note or
 	// a comment, a run of paragraphs of code.
@@ -163,11 +166,13 @@ type reader struct {
 
 	ftnSeen, ednSeen int // notes numbered so far
 
-	pics     []inlinePic  // pictures in the line of the paragraph being read
-	hid      [][2]int64   // the runs of hidden text of the paragraph being read: from, and up to
-	boxDone  map[int]bool // the text boxes given
-	sawImage bool         // the document has pictures that were not asked for
-	budget   bool         // the limit on decoded bytes was reached
+	pics    []inlinePic  // pictures in the line of the paragraph being read
+	hid     [][2]int64   // the runs of hidden text of the paragraph being read: from, and up to
+	boxDone map[int]bool // the text boxes given
+	// hdrBoxDone, at the root, the text boxes of the headers given.
+	hdrBoxDone map[int]bool
+	sawImage   bool // the document has pictures that were not asked for
+	budget     bool // the limit on decoded bytes was reached
 }
 
 // body reads the main text, with the headers before it and the footers
@@ -179,10 +184,9 @@ func (r *reader) body() []gofastcore.Block {
 	// The text boxes that no shape anchored in the text holds: after the
 	// text.
 	if dr := r.d.drawing; dr != nil {
-		base := r.d.ednAt + r.d.f.ccpEdn
 		for i := 0; i+1 < len(dr.boxes) && !r.cut; i++ {
-			lo, hi := base+dr.boxes[i], base+dr.boxes[i+1]
-			if r.boxDone[i] || hi <= lo || hi > base+r.d.f.ccpTxbx {
+			lo, hi, ok := r.d.boxStory(i, false)
+			if r.boxDone[i] || !ok {
 				continue
 			}
 			c := r.child()
@@ -271,7 +275,9 @@ func joinLines(l *blocktext.Lines, blocks []gofastcore.Block) (text string, span
 // declared hidden, all its blocks, as go-fast-ooxml declares a header or
 // footer part that no section shows. A header or footer is given once
 // for each text it has: where the same text is in a story that is shown
-// and in one that is switched off, it is shown, and is not hidden.
+// and in one that is switched off, it is shown, and is not hidden. A
+// picture, and a note, is given each time a story has it, as
+// go-fast-ooxml and go-fast-odf give theirs.
 func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 	hdd := r.d.hdd
 	// The text blocks given, by kind and text: which list each is in,
@@ -293,9 +299,16 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 		}
 		off := r.d.switchedOff(i)
 		c := r.child()
+		c.hdr = true
 		add := func(b gofastcore.Block) {
-			if b.Kind == gofastcore.KindNote {
-				// The code of a field of a header is a note of its own.
+			if b.Kind == gofastcore.KindNote || b.Kind == gofastcore.KindImage {
+				// The code of a field of a header is a note of its own,
+				// and a picture, in the line of the text or anchored in
+				// it, a picture: where it stands among the header's
+				// blocks, with its description and what is declared of
+				// it, each time a story has it, as go-fast-ooxml gives
+				// those of a header part and go-fast-odf and go-fast-rtf
+				// those of their headers.
 				if off {
 					b.SetDisplayWhole(gofastcore.DisplayHidden)
 				}
@@ -1036,6 +1049,10 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		}
 	}
 	r.pics = r.pics[:0]
+	if r.hdr {
+		// What is anchored in a header: its pictures and text boxes.
+		return append(out, r.anchored(cp0, end)...)
+	}
 	if r.root != nil {
 		return out // notes are referred to from the main text only
 	}

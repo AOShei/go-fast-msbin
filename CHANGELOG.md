@@ -27,6 +27,16 @@ minor version may change the API.
 
 ### Fixed
 
+- In a Word document of Word 97 to 2003, a picture in a header or
+  footer is an `image` block among the header's or footer's blocks,
+  after the paragraph it is in, with its description and what the file
+  declares of it, as go-fast-ooxml, go-fast-odf and go-fast-rtf give a
+  header's pictures. Before, a picture with no description was dropped,
+  and one with a description became a line of `header` or `footer`
+  text. What is anchored in a header or footer, on the drawing of the
+  headers, is now read as what is anchored in the main text is: its
+  pictures, and the text of its text boxes as lines of the header or
+  footer. Before, none of it was read.
 - A chart of a workbook whose categories are taken from several columns
   of cells, or several rows, gives each as a level of categories, a
   column of the table each, the outermost first, as go-fast-ooxml gives

@@ -64,7 +64,11 @@ What is read:
   and even pages. A header or footer whose text is also that of one that
   is shown is given once, and shown. A table in a header or footer is
   one block of it, rows on lines and cells parted by tabs, with a span
-  over a cell declared hidden. Nothing in this format answers to
+  over a cell declared hidden. A picture in a header or footer, in the
+  line of its text or anchored in it, is an `image` block among its
+  blocks, after its paragraph, each time a header or footer has it; the
+  paragraphs of a text box anchored there are lines of the header or
+  footer; as go-fast-ooxml gives them. Nothing in this format answers to
   `no_ink`: the text fill of Word 2010 is kept only in the newer format.
 - **Presentations**: one `slide` part per slide, in the order of the show,
   with the size of a slide in points and the place of every block on it

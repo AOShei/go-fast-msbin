@@ -104,7 +104,12 @@ minor version may change the API.
   In the corpus 162 development and 45 held-out files change wording;
   16 development files lose a second `input.stream_damaged` and 3 a
   second `input.repaired`, 1 a second `input.active_content`.
-- Requires `go-fast-core` v0.2.0 (schema 0.3).
+- Requires `go-fast-core` v0.2.0 (schema 0.3). The command reads
+  embedded Office Open XML files with go-fast-ooxml at the commit that
+  moved it to core v0.2.0 (a pseudo-version,
+  v0.7.7-0.20261201190836-bb27233ba9e7): v0.7.6 imports core's package
+  `hidden`, which v0.2.0 removes. The release pins go-fast-ooxml's next
+  tag in its place.
 
 - Reading a presentation takes fewer instructions and allocations, with
   the same output: the reading order works in buffers the slide's reader

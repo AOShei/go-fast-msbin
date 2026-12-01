@@ -11,6 +11,7 @@ import (
 	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-core/fieldcode"
+	"github.com/AOShei/go-fast-core/numbering"
 	"github.com/AOShei/go-fast-core/symbol"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
@@ -128,7 +129,7 @@ type reader struct {
 	room *gofastcore.TextBudget
 	papx bins
 	chpx bins
-	num  *numState
+	num  *numbering.Counter
 	root *reader // the reader of the body, for one that reads a note
 	// hdr says it reads a story of a header or footer, whose shapes are
 	// those of the drawing of the headers.
@@ -199,7 +200,7 @@ type reader struct {
 // body reads the main text, with the headers before it and the footers
 // after.
 func (r *reader) body() []gofastcore.Block {
-	r.num = &numState{}
+	r.num = &numbering.Counter{}
 	headers, footers := r.headersFooters()
 	out := append(headers, r.story(0, r.d.f.ccpText)...)
 	// The text boxes that no shape anchored in the text holds: after the
@@ -1155,7 +1156,7 @@ func (r *reader) noteNumber(kind int, cp int64) string {
 		}
 	}
 	r.noteValue[kind]++
-	return formatNumber(r.noteValue[kind], d.effectiveNotes(kind, section).format)
+	return numbering.FormatNumber(r.noteValue[kind], d.effectiveNotes(kind, section).format)
 }
 
 // rootReader returns the reader of the body.
@@ -1654,8 +1655,8 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 // label advances the paragraph's list and returns its label.
 func (r *reader) label(p *pap, st *style) (marker string, ordered, ok bool) {
 	level := int(p.ilvl)
-	if level >= maxLevels {
-		level = maxLevels - 1
+	if level >= numbering.MaxLevels {
+		level = numbering.MaxLevels - 1
 	}
-	return r.num.next(r.d.lists, int(p.ilfo), level)
+	return r.num.Next(r.d.lists, int(p.ilfo), level)
 }

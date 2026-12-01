@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/numbering"
 	"github.com/AOShei/go-fast-msbin/internal/stored"
 )
 
@@ -136,7 +137,7 @@ func (g *glossary) hasText() bool {
 // counted (pictures outside the file, DDE fields, content of kinds not
 // read) is counted in the stored part's result as the body's is.
 func (g *glossary) read(ctx context.Context, p *stored.Part) (r *reader) {
-	r = &reader{d: g.d, ctx: ctx, room: p.Room(), num: &numState{}}
+	r = &reader{d: g.d, ctx: ctx, room: p.Room(), num: &numbering.Counter{}}
 	r.papx, r.chpx = g.d.papxBins, g.d.chpxBins
 	for i := range g.names {
 		if r.cut || p.Full() {

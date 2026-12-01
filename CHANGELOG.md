@@ -183,6 +183,15 @@ minor version may change the API.
 
 ### Fixed
 
+- In a Word document of Word 97 to 2003, a list item keeps its label
+  where its paragraph becomes text of another block: in a table cell
+  ("• Unspecified site", where it gave "Unspecified site"), and in the
+  lines of a header, a footer, a note, a comment or a text box, as
+  go-fast-ooxml keeps it. A footnote's number is not a label and is left
+  out, as there. Against the .docx twins read by go-fast-ooxml, 137 more
+  tables are the same (1,224 to 1,361 of 1,596), and the words' recall
+  rises from 0.9855 to 0.9871; 35 development and 10 held-out files
+  change.
 - The target of a link in the text of a slide, a notes page or a Word
   document counts against the text a document may hold
   (`Options.Limits.MaxTextBytes`) each time it is written, once for each

@@ -255,6 +255,16 @@ func (r *reader) lines(from, to int64) (text string, spans []gofastcore.Span, di
 	return joinLines(&r.joined, blocks)
 }
 
+// cellText is the text a paragraph gives a table cell: a list item's
+// label in front of its text, as go-fast-ooxml writes a cell's
+// paragraphs (flatten).
+func cellText(b *gofastcore.Block) string {
+	if b.Marker != "" && b.Kind != gofastcore.KindFootnote {
+		return b.Marker + " " + b.Text
+	}
+	return b.Text
+}
+
 // joinLines joins blocks into the text of one, and returns beside it
 // those that are not text of it.
 func joinLines(l *blocktext.Lines, blocks []gofastcore.Block) (text string, spans []gofastcore.Span, display gofastcore.Display, beside []gofastcore.Block) {
@@ -265,6 +275,10 @@ func joinLines(l *blocktext.Lines, blocks []gofastcore.Block) (text string, span
 			beside = append(beside, *b)
 		case b.Table != nil:
 			l.AddTable(b.Table, b.DisplayWhole())
+		case b.Marker != "" && b.Kind != gofastcore.KindFootnote:
+			// A list item's line keeps its label, as go-fast-ooxml keeps
+			// it; a note's number is its own.
+			l.Add(b.Marker, b.Text, b.Spans, b.DisplayWhole())
 		default:
 			l.Add("", b.Text, b.Spans, b.DisplayWhole())
 		}
@@ -1257,7 +1271,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 				// A table inside a cell: its text is the cell's, its cells
 				// parted by tabs and its rows by line breaks.
 				if !p.innerTtp {
-					tbl.text(b.Text, ok, b.Display)
+					tbl.text(cellText(&b), ok, b.Display)
 					if p.innerCell {
 						tbl.join = "\t"
 					}
@@ -1274,7 +1288,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 				// character has: hidden, it hides the row.
 				tbl.row(p.table, p.header, r.markHidden(end, st))
 			default:
-				tbl.text(b.Text, ok, b.Display)
+				tbl.text(cellText(&b), ok, b.Display)
 				if mark == chCell {
 					tbl.cell()
 				}

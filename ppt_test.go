@@ -421,29 +421,33 @@ func TestSymbolsFieldsAndLinks(tt *testing.T) {
 }
 
 // An action that opens a file (Hyperlink to: Other File, the .pptx
-// ppaction://hlinkfile) is active content, on a range of text or on a
-// shape, as one that starts a program is; on text, its address is still
-// the link's. A link to an address is not counted.
+// ppaction://hlinkfile; Other PowerPoint Presentation, hlinkpres) is
+// active content, on a range of text or on a shape, as one that starts a
+// program is; on text, its address is still the link's. A link to an
+// address is not counted.
 func TestOpenFileAction(tt *testing.T) {
-	text := "See the report or the site"
+	text := "See the report or the site or the deck"
 	deck := pptDeck{
-		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"))},
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"),
+			t.PPTHyperlink(3, "other.ppt"))},
 		slides: []pptSlide{{
 			shapes: [][]byte{
 				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Text: t.PPTText(4, text,
-					t.PPTLinkTo(1, 4, 0x0A, 8, 14), t.PPTLinkTo(2, 4, 0x08, 22, 26))}.Bytes(),
+					t.PPTLinkTo(1, 4, 0x0A, 8, 14), t.PPTLinkTo(2, 4, 0x08, 22, 26), t.PPTLinkTo(3, 4, 0x09, 34, 38))}.Bytes(),
 				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "A button"), Data: t.PPTClick(1, 4, 0x0A)}.Bytes(),
+				t.PPTShape{Top: 700, Left: 100, Right: 900, Bottom: 900, Text: t.PPTText(4, "Another"), Data: t.PPTClick(3, 4, 0x09)}.Bytes(),
 			},
 			layout: 1,
 		}},
 	}
 	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true})
 	b := doc.Parts[0].Blocks[0]
-	if len(b.Spans) != 2 || b.Spans[0].Href != "report.doc" || b.Text[b.Spans[0].Start:b.Spans[0].End] != "report" || b.Spans[1].Href != "https://example.com/" {
+	if len(b.Spans) != 3 || b.Spans[0].Href != "report.doc" || b.Text[b.Spans[0].Start:b.Spans[0].End] != "report" || b.Spans[1].Href != "https://example.com/" ||
+		b.Spans[2].Href != "other.ppt" || b.Text[b.Spans[2].Start:b.Spans[2].End] != "deck" {
 		tt.Errorf("spans: %+v", b.Spans)
 	}
 	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-	if !ok || w.Message != "2 actions that start a program, open a file or run a macro; none was run" || w.Severity != gofastcore.SeverityInfo {
+	if !ok || w.Message != "4 actions that start a program, open a file or run a macro; none was run" || w.Severity != gofastcore.SeverityInfo {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); ok {

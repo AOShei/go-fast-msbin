@@ -37,7 +37,7 @@ func TestPresentationPictureLinks(tt *testing.T) {
 	deck := pptDeck{
 		doc: [][]byte{group, t.PPTContainer(t.PPTExObjList, 0,
 			t.PPTHyperlink(7, "https://example.com/"), t.PPTHyperlink(8, `C:\files\report.pdf`),
-			t.PPTHyperlink(9, "Slide 2"), t.PPTHyperlink(10, "https://example.com/logo"))},
+			t.PPTHyperlink(9, "Slide 2"), t.PPTHyperlink(10, "https://example.com/logo"), t.PPTHyperlink(11, "other.ppt"))},
 		master: [][]byte{t.PPTShapes(picture(5000, "logo", t.PPTClick(10, 4, 0x08)))},
 		slides: []pptSlide{
 			{outline: t.PPTText(0, "One"), shapes: [][]byte{
@@ -48,6 +48,7 @@ func TestPresentationPictureLinks(tt *testing.T) {
 				picture(1900, "slide", t.PPTClick(9, 4, 0x07)),
 				picture(2500, "own", nil, t.ArtProp{ID: 0x0382, Bytes: t.Hyperlink("https://example.com/own", "")}),
 				picture(3100, "plain", nil),
+				picture(3700, "presentation", t.PPTClick(11, 4, 0x09)),
 			}},
 		},
 	}
@@ -58,12 +59,12 @@ func TestPresentationPictureLinks(tt *testing.T) {
 	got := strings.Join(imageHrefs(&doc.Parts[0]), "\n")
 	want := strings.Join([]string{
 		"address -> https://example.com/", "file -> ", "hover -> ", "slide -> ",
-		"own -> https://example.com/own", "plain -> ", "logo -> https://example.com/logo",
+		"own -> https://example.com/own", "plain -> ", "presentation -> ", "logo -> https://example.com/logo",
 	}, "\n")
 	if got != want {
 		tt.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || !strings.HasPrefix(w.Message, "1 ") {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || !strings.HasPrefix(w.Message, "2 ") {
 		tt.Errorf("active content: %+v", doc.Warnings)
 	}
 	// Markdown writes the link around the picture.

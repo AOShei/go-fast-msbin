@@ -439,10 +439,16 @@ func (s *slideReader) textAgain(recs []byte, it *item) {
 	s.programs = n
 }
 
-// linkToFile is the kind of link (hyperlinkType, [MS-PPT] 2.13.17
-// LinkToEnum) of an action that opens a file other than a presentation:
-// "Hyperlink to: Other File", ppaction://hlinkfile in a .pptx file.
-const linkToFile = 0x0A
+// The kinds of link (hyperlinkType, [MS-PPT] 2.13.17 LinkToEnum) of an
+// action that opens a file: another presentation ("Hyperlink to: Other
+// PowerPoint Presentation", ppaction://hlinkpres in a .pptx file) or a
+// file of another kind ("Other File", ppaction://hlinkfile). A file is
+// opened by the program that opens its kind, and so may run what it
+// holds: active content, as go-fast-ooxml counts both.
+const (
+	linkToPresentation = 0x09
+	linkToFile         = 0x0A
+)
 
 // inPresentation reports whether a kind of link leads to a place in the
 // presentation itself: the next, previous, first or last slide, a custom
@@ -475,7 +481,7 @@ func (s *slideReader) action(r officeart.Rec) (href string, active bool) {
 				case inPresentation(c.Body[12]):
 				default:
 					href = s.d.links[le.Uint32(c.Body[4:])]
-					if c.Body[12] == linkToFile {
+					if c.Body[12] == linkToFile || c.Body[12] == linkToPresentation {
 						active = true
 					}
 				}

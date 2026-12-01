@@ -108,6 +108,15 @@ minor version may change the API.
   "3 links to files outside the document; nothing was fetched"). The
   number is the same. In the corpus 88 files of the development set and
   25 held out change wording only.
+- A click action of a presentation that opens another presentation
+  ("Hyperlink to: Other PowerPoint Presentation", the
+  `ppaction://hlinkpres` of a .pptx file) is counted in
+  `input.active_content` with the actions that open a file, with the same
+  message, as go-fast-ooxml counts it: it opens a file, which may run
+  what it holds. On text its address is still given as the link's; a
+  picture it is on is not given it as `Image.Href`. In the corpus one
+  held-out presentation gains the warning; none of the development set
+  has such an action.
 - Actions of a presentation that are active content (start a program,
   run a macro, open a file) are counted once per link, as go-fast-ooxml
   counts them and as go-fast-core counts places: a link the file writes

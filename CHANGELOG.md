@@ -9,6 +9,11 @@ minor version may change the API.
 
 ### Added
 
+- A Microsoft Graph chart embedded in a Word document (`EMBED
+  MSGraph.Chart.8`) is read in place from its datasheet, as on a slide: a
+  chart table after the paragraph where its picture stands, in place of
+  the picture; it is no longer an embedded file nobody reads. In the
+  corpus 2 development documents gain 10 charts.
 - A comment of a Word document saved by Word 2002 or later says when it
   was made (`Attrs["date"]`, from the ATRDPost10 of the file's
   `AtrdExtra`), as go-fast-ooxml gives `w:date`. In the corpus 16

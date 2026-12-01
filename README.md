@@ -60,7 +60,9 @@ What is read:
   comments (with their dates where the file keeps them, Word 2002 on);
   tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as
-  anchors; text boxes at their anchors; the text of WordArt shapes (a
+  anchors; text boxes at their anchors; Microsoft Graph charts read in
+  place from their datasheets, as on a slide (a chart table after the
+  paragraph, and no embedded file); the text of WordArt shapes (a
   watermark is one), as a paragraph a line, a header's line in a header;
   pictures (one in a `HYPERLINK` field's
   result or with a hyperlink of its own is a link, `Image.Href`, with or

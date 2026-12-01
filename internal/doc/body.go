@@ -50,6 +50,7 @@ type field struct {
 	inResult bool
 	href     string
 	equation bool // the field of an embedded equation that was read: its result, a picture, is left out
+	chart    bool // the field of an embedded Microsoft Graph chart that was read: its picture is left out too
 	// flt is the type number the file stores where the field begins, if
 	// it is one [MS-DOC] lists (typed); the field is known by it in any
 	// language its instruction is written in.
@@ -134,6 +135,7 @@ type reader struct {
 	joined blocktext.Lines
 
 	equations  map[uint32]*equation // those read, by the number of their object
+	charts     []gofastcore.Block   // the blocks of charts read in the paragraph, to follow it
 	eqBytes    int                  // the bytes of equations in the paragraph being read
 	unmappedEq int                  // characters of equations that Unicode has nothing for
 
@@ -766,6 +768,11 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// of it stands.
 					if c.hasPic && !c.data && (c.ole2 || c.obj) && n <= maxFieldDepth {
 						f.equation = r.equation(a, c.pic)
+						// A Microsoft Graph chart: read in place, as a
+						// slide's is, its blocks after the paragraph.
+						if !f.equation && isGraph(f.code) {
+							f.chart = r.chart(c.pic)
+						}
 					}
 				}
 				continue
@@ -836,8 +843,8 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chSymbol && c.sym:
 				r.attr(a)
 				r.symbol(c.symFont, rune(c.symChar))
-			case u == chPicture && len(r.fields) > 0 && r.fields[len(r.fields)-1].equation:
-				// The picture of an equation that was read.
+			case u == chPicture && len(r.fields) > 0 && (r.fields[len(r.fields)-1].equation || r.fields[len(r.fields)-1].chart):
+				// The picture of an equation or a chart that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
 				r.pics = append(r.pics, inlinePic{c.pic, c.vanish, r.inInclude(), r.linkHref()})
 			case u == chShape && r.inInclude():
@@ -930,6 +937,32 @@ func (r *reader) equation(a attrs, id uint32) bool {
 	r.eqBytes += len(eq.text)
 	r.unmappedEq += eq.unmapped
 	r.removed += eq.removed
+	return true
+}
+
+// isGraph reports whether a field's code embeds a Microsoft Graph chart
+// (EMBED MSGraph.Chart.8, and the versions before it).
+func isGraph(code []byte) bool {
+	s := strings.TrimSpace(string(code))
+	if len(s) < 5 || !strings.EqualFold(s[:5], "EMBED") {
+		return false
+	}
+	return len(s) > 5 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(s[5:])), "msgraph.chart")
+}
+
+// chart reads the Microsoft Graph chart of the object with the given
+// number, keeping its blocks to follow the paragraph; it reports whether
+// it read one.
+func (r *reader) chart(id uint32) bool {
+	if r.d.cfg.Chart == nil || len(r.charts) >= maxEquations {
+		return false
+	}
+	blocks, cut, ok := r.d.cfg.Chart(r.ctx, id)
+	if !ok {
+		return false
+	}
+	r.charts = append(r.charts, blocks...)
+	r.cut = r.cut || cut
 	return true
 }
 
@@ -1204,6 +1237,10 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		}
 	}
 	r.pics = r.pics[:0]
+	// The charts read in the paragraph, after its pictures, as a slide
+	// gives a chart where its picture stands.
+	out = append(out, r.charts...)
+	r.charts = r.charts[:0]
 	if r.hdr {
 		// What is anchored in a header: its pictures and text boxes.
 		return append(out, r.anchored(cp0, end)...)

@@ -30,6 +30,10 @@ type Config struct {
 	// Unicode has nothing for. ok is false for an object that holds no
 	// equation that can be read.
 	Equation func(id uint32) (text string, unmapped int, ok bool)
+	// Chart reads the Microsoft Graph chart of the embedded object with
+	// the given number into its blocks (a table with the role chart and
+	// its captions); ok is false where it is none or cannot be read.
+	Chart func(ctx context.Context, id uint32) (blocks []gofastcore.Block, cut, ok bool)
 	// LinkedObject reports whether the embedded object with the given
 	// number is a link to a file outside, which is counted as one where
 	// the embedded objects are.

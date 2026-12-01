@@ -311,15 +311,26 @@ var hlinkClass = []byte{0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x
 // HLinkURL links the cells of a range to an address, and to a place in
 // what is there if location is not empty.
 func HLinkURL(rng [4]uint16, url, location string) []byte {
-	flags := uint32(0x03)
-	w := append(wideChars(url), 0, 0)
-	body := Cat(U16(rng[0], rng[1], rng[2], rng[3]), hlinkClass, U32(2), nil)
-	rest := Cat([]byte{0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}, U32(uint32(len(w))), w)
+	return Rec(0x01B8, Cat(U16(rng[0], rng[1], rng[2], rng[3]), Hyperlink(url, location))...)
+}
+
+// Hyperlink is a hyperlink to an address, and to a place in what is there
+// if location is not empty, as a shape's pihlShape and Excel's HLink
+// record keep it: the class identifier of a hyperlink object, then the
+// object ([MS-OSHARED] 2.3.7.1). An empty url gives one to the place only.
+func Hyperlink(url, location string) []byte {
+	var flags uint32
+	var rest []byte
+	if url != "" {
+		flags = 0x03
+		w := append(wideChars(url), 0, 0)
+		rest = Cat([]byte{0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}, U32(uint32(len(w))), w)
+	}
 	if location != "" {
 		flags |= 0x08
 		rest = append(rest, hlinkString(location)...)
 	}
-	return Rec(0x01B8, Cat(body, U32(flags), rest)...)
+	return Cat(hlinkClass, U32(2), U32(flags), rest)
 }
 
 // HLinkPlace links the cells of a range to a place in the workbook.

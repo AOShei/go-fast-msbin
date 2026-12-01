@@ -197,11 +197,12 @@ func PPTField(typ uint16, at uint32) []byte { return PPTAtom(typ, 0, U32(at)...)
 // to the link with the given number; action is 4 for a link, 2 for one
 // that starts a program, 1 for one that runs a macro.
 func PPTLink(id uint32, action byte, from, to uint32) []byte {
-	return PPTLinkTo(id, action, 0, from, to)
+	return PPTLinkTo(id, action, 0x08, from, to)
 }
 
-// PPTLinkTo is PPTLink with the kind of link (hyperlinkType): 0x08 an
-// address, 0x0A a file other than a presentation.
+// PPTLinkTo is PPTLink with the kind of link (hyperlinkType): 0x07 a
+// slide of the presentation, 0x08 an address, 0x09 another presentation,
+// 0x0A a file other than a presentation.
 func PPTLinkTo(id uint32, action, linkTo byte, from, to uint32) []byte {
 	return Cat(PPTClick(id, action, linkTo), PPTAtom(0x0FDF, 0, U32(from, to)...))
 }

@@ -4,9 +4,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/charset"
 	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-msbin/internal/grid"
+	"github.com/AOShei/go-fast-msbin/internal/officeart"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
@@ -118,16 +118,10 @@ func (sh *sheet) comments() []grid.Placed {
 	return out
 }
 
-// The class identifiers of the two kinds of target a hyperlink has
-// ([MS-OSHARED] 2.3.7.2), as they stand in the file.
-var (
-	urlMoniker  = [16]byte{0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}
-	fileMoniker = [16]byte{0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
-)
-
 // hyperlink reads an HLink record: a range of cells and where they link
 // to, an address outside the file or a place in the workbook ([MS-XLS]
-// 2.4.140, [MS-OSHARED] 2.3.7.1).
+// 2.4.140: the range, the class identifier of a hyperlink object, and the
+// object, [MS-OSHARED] 2.3.7.1).
 func (sh *sheet) hyperlink(b []byte) {
 	if len(b) < 32 {
 		return
@@ -140,110 +134,7 @@ func (sh *sheet) hyperlink(b []byte) {
 	if at.R0 > at.R1 || at.C0 > at.C1 {
 		return
 	}
-	const (
-		hasMoniker     = 0x001
-		hasLocation    = 0x008
-		hasDisplayName = 0x010
-		hasFrameName   = 0x080
-		monikerAsStr   = 0x100
-	)
-	flags := le.Uint32(b[28:])
-	p := b[32:]
-	// A string of the hyperlink: a count of 16-bit units, the terminator
-	// among them, and the units.
-	str := func() (string, bool) {
-		if len(p) < 4 {
-			return "", false
-		}
-		n := int64(le.Uint32(p))
-		if n*2 > int64(len(p)-4) {
-			return "", false
-		}
-		s := wide(p[4 : 4+n*2])
-		p = p[4+n*2:]
-		return s, true
-	}
-	if flags&hasDisplayName != 0 {
-		if _, ok := str(); !ok {
-			return
-		}
-	}
-	if flags&hasFrameName != 0 {
-		if _, ok := str(); !ok {
-			return
-		}
-	}
-	target := ""
-	switch {
-	case flags&hasMoniker != 0 && flags&monikerAsStr != 0:
-		s, ok := str()
-		if !ok {
-			return
-		}
-		target = s
-	case flags&hasMoniker != 0:
-		if len(p) < 16 {
-			return
-		}
-		var class [16]byte
-		copy(class[:], p)
-		p = p[16:]
-		switch class {
-		case urlMoniker:
-			// The length of what follows in bytes, and the address,
-			// which ends at its terminator.
-			if len(p) < 4 {
-				return
-			}
-			n := int64(le.Uint32(p))
-			if n > int64(len(p)-4) {
-				return
-			}
-			target = wide(p[4 : 4+n])
-			p = p[4+n:]
-		case fileMoniker:
-			// How many folders up, the path in a code page, and after
-			// some fixed fields the path in Unicode if it needs it.
-			if len(p) < 6 {
-				return
-			}
-			up, n := int(le.Uint16(p)), int64(le.Uint32(p[2:]))
-			if n > int64(len(p)-6) {
-				return
-			}
-			ansi := p[6 : 6+n]
-			p = p[6+n:]
-			if len(p) < 28 {
-				return
-			}
-			size := int64(le.Uint32(p[24:]))
-			p = p[28:]
-			path := ""
-			if size >= 6 && size <= int64(len(p)) {
-				path = wide(p[6:size])
-				p = p[size:]
-			} else {
-				for i, ch := range ansi {
-					if ch == 0 {
-						ansi = ansi[:i]
-						break
-					}
-				}
-				path, _ = charset.DecodeCodePage(1252, ansi)
-			}
-			for ; up > 0 && up < 64; up-- {
-				path = `..\` + path
-			}
-			target = path
-		default:
-			return // a target of a kind that is not read
-		}
-	}
-	if flags&hasLocation != 0 {
-		if loc, ok := str(); ok && loc != "" {
-			target += "#" + loc
-		}
-	}
+	target := officeart.HyperlinkTarget(b[24:])
 	href := sh.lost.Address(target)
 	if href == "" {
 		return

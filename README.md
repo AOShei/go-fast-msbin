@@ -25,7 +25,8 @@ What is read:
   with their place (`Loc.Range`), found as go-fast-ooxml finds them, so that
   a workbook saved in either format gives the same tables. Merged cells,
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
-  read; a comment or a drop-down list on a cell of a table follows that
+  read; a picture's own hyperlink is `Image.Href`, with or without
+  `Options.Spans`; a comment or a drop-down list on a cell of a table follows that
   table; with `Options.Cells` the type of each value and the stored value
   where the text does not show it in full. Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
@@ -49,7 +50,9 @@ What is read:
   cells and header rows; footnotes and endnotes with their numbers;
   comments; tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as
-  anchors; text boxes at their anchors; pictures; document variables in the
+  anchors; text boxes at their anchors; pictures (one in a `HYPERLINK` field's
+  result or with a hyperlink of its own is a link, `Image.Href`, with or
+  without `Options.Spans`); document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript. Declared: `hidden` for hidden text and hidden shapes,
   hidden text being what the hidden switch or the special hidden switch
@@ -92,12 +95,14 @@ What is read:
   as `header` and `footer`, then the notes master's header and footer
   (where the page has none of its own) and its own text, by whether it is
   in the upper or lower half of the page; a header or footer the
-  presentation does not show is declared `hidden`. Not given: the picture
+  presentation does not show is declared `hidden` (a presentation with no record of what notes pages show, which [MS-PPT] makes optional and gives no default for, shows them, as a .pptx notes master with no `p:hf` does). Not given: the picture
   of the slide, and the date and page-number placeholders, which Office
   fills in when it prints. Pictures, Microsoft Graph charts, sounds and
   videos and other embedded objects (equations among them) on a notes
-  page are not read and are counted in `input.unread_content`; a chart or
-  an equation only notes pages show is listed with the embedded files.
+  page, and on the notes master (once for it, however many pages show
+  it), are not read and are counted in `input.unread_content`; a chart or
+  an equation only notes pages or the notes master show is listed with
+  the embedded files.
   Blocks of a notes page have no place: a printed page's places are not
   the slide's. What a master puts on every slide that follows
   it (its own text and pictures, and the date, the footer and the number of
@@ -105,7 +110,12 @@ What is read:
   slide, as `header` and `footer`. The order is go-fast-ooxml's: the title,
   then from the top down and from the left across. A Microsoft Graph chart is
   read with the slide that shows it, from its datasheet, as a chart's table.
-  With `Options.Spans`, links. Declared: `hidden` for a slide left out of the
+  With `Options.Spans`, links: a link to another slide of the presentation
+  has no address and is not given, as in go-fast-ooxml. A picture a click
+  on follows a link is a link (`Image.Href`, with or without
+  `Options.Spans`), but not one whose click starts a program, runs a macro
+  or opens a file. Declared: `hidden`
+  for a slide left out of the
   show, and for a shape that is hidden or in a hidden group, with what it
   holds (in a table made of a group's shapes, the cell of a hidden shape).
   Nothing in this format answers to `no_ink`. The presentation is what its
@@ -202,10 +212,10 @@ parts, limits and embedded documents it raises:
 |---|---|
 | `input.repaired` | The compound file, or a stream of it, is damaged and was read as far as it could be; a presentation's chain of edits was found by search |
 | `input.stream_damaged` | A stream other than the main one could not be read to its end, and what was read of it is used: the properties (the message names the stream), a VBA project, an embedded object, a chart |
-| `input.unread_content` | Content of a kind that is not read; the message says what and how many: dialog sheets, formulas that cannot be turned back into text, the text boxes of Excel 5/95, the sounds and videos of a presentation, what its notes pages show besides text and tables ("picture in speaker notes", "chart in speaker notes", "object in speaker notes", "audio or video clip in speaker notes", word for word as go-fast-ooxml names them, in the singular whatever the number), the drop-down lists of a Word form (their entries; what is chosen is text). Not counted: a pivot cache whose source is gone, and form drop-downs in Word 6/95 documents |
+| `input.unread_content` | Content of a kind that is not read; the message says what and how many: dialog sheets, formulas that cannot be turned back into text, the text boxes of Excel 5/95, the sounds and videos of a presentation, what its notes pages show besides text and tables ("picture in speaker notes", "chart in speaker notes", "object in speaker notes", "audio or video clip in speaker notes", word for word as go-fast-ooxml names them, in the singular whatever the number; a sound or video that notes pages show and no slide does is counted there and not among the presentation's, as go-fast-ooxml counts a clip once where it is shown; one shown nowhere is counted once), the drop-down lists of a Word form (their entries; what is chosen is text). Not counted: a pivot cache whose source is gone, and form drop-downs in Word 6/95 documents |
 | `input.decrypted` | The file was encrypted and has been decrypted; `Metadata.Encrypted` is set. The message names the scheme and which password opened it |
-| `input.active_content` | A VBA project, macro sheets, a click action of a presentation that starts a program, opens a file or runs a macro ("Hyperlink to: Other File", `ppaction://hlinkfile` in a .pptx file; its address is still given as the link's on text), a `DDE` or `DDEAUTO` field of a Word document (known as the fields of `input.external_reference` are); nothing is run |
-| `input.external_reference` | A linked object or file; a picture linked to a file or an address (in a presentation, not one on a notes page: speaker's notes are text; in Word, a shape's picture that is the result of an `INCLUDEPICTURE` field is counted once, with the field); in a Word document, an `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` or `IMPORT` field (a `LINK` field whose object is itself a linked object is counted once). A field of a Word 97-2003 document is known by the type number the file stores where it begins, in any language its instruction is written in (`INCLUREIMAGE` of a French Word is `INCLUDEPICTURE`); where the file stores no known type, by the first word of its instruction, read as go-fast-core's `fieldcode` reads it. Nothing is fetched |
+| `input.active_content` | A VBA project, macro sheets, a click action of a presentation that starts a program, opens a file or runs a macro ("Hyperlink to: Other File" and "Other PowerPoint Presentation", `ppaction://hlinkfile` and `ppaction://hlinkpres` in a .pptx file; its address is still given as the link's on text), counted once per link (a link written in several runs with the same action is one), once per shape whatever its click and mouse-over do, and once for an action of a master however many slides show it, as go-fast-ooxml counts them, a `DDE` or `DDEAUTO` field of a Word document (known as the fields of `input.external_reference` are); nothing is run |
+| `input.external_reference` | A linked object or file; a picture linked to a file or an address (in a presentation, not one on a notes page: speaker's notes are text; in Word, a shape's picture that is the result of an `INCLUDEPICTURE` field is counted once, with the field); in a Word document, an `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` or `IMPORT` field (a `LINK` field whose object is itself a linked object is counted once). A field of a Word 97-2003 document is known by the type number the file stores where it begins, in any language its instruction is written in (`INCLUREIMAGE` of a French Word is `INCLUDEPICTURE`); where the file stores no known type, by the first word of its instruction, read as go-fast-core's `fieldcode` reads it. Nothing is fetched. The message is go-fast-core's `ExternalReferenceMessage`, as in every library ("3 references to files or addresses outside the document; nothing was fetched"); the number is of the places that refer outside |
 | `text.unmapped_glyphs` | Characters that Unicode, the code page or a symbol font has nothing for |
 | `text.control_characters_removed` | Control characters with no meaning as text were removed; the message says how many |
 | `text.tracked_changes` | A Word document has tracked changes |

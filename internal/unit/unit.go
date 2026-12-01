@@ -96,6 +96,14 @@ type Source interface {
 	Summary(tallies []*Tally) []gofastcore.Warning
 }
 
+// ImageHref reports whether an image that is itself a link is given where
+// it leads (Image.Href). It is given whatever the options say:
+// Options.Spans asks for links in Block.Spans, and Image.Href is a field
+// of the image, not a span, as go-fast-rtf gives it. The one place the
+// rule is made, for the three formats: "return opts != nil && opts.Spans"
+// would give it only with links.
+func ImageHref(opts *gofastcore.Options) bool { return true }
+
 // The kinds of content that are not read, as input.unread_content names
 // them with how many there are of each.
 const (
@@ -146,11 +154,9 @@ func Summarize(tallies []*Tally, damaged []string) []gofastcore.Warning {
 		external += t.External
 	}
 	if external > 0 {
-		msg := strconv.Itoa(external) + " links to files outside the document; nothing was fetched"
-		if external == 1 {
-			msg = "1 link to a file outside the document; nothing was fetched"
-		}
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning, Message: msg})
+		// Worded as every library words it. The places are not told
+		// apart by kind here, so the message names none.
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning, Message: gofastcore.ExternalReferenceMessage(external, "")})
 	}
 	if len(unread) > 0 {
 		kinds := make([]string, 0, len(unread))

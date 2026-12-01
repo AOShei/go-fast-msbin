@@ -112,7 +112,8 @@ func (d *deletion) close() {
 type inlinePic struct {
 	at      uint32
 	hidden  bool
-	include bool // it is in the result of an INCLUDEPICTURE field
+	include bool   // it is in the result of an INCLUDEPICTURE field
+	href    string // where the link it stands in leads (a HYPERLINK field's result)
 }
 
 // reader reads the stories of a document into blocks.
@@ -818,7 +819,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chPicture && len(r.fields) > 0 && r.fields[len(r.fields)-1].equation:
 				// The picture of an equation that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
-				r.pics = append(r.pics, inlinePic{c.pic, c.vanish, r.inInclude()})
+				r.pics = append(r.pics, inlinePic{c.pic, c.vanish, r.inInclude(), r.linkHref()})
 			case u == chShape && r.inInclude():
 				// A shape drawn over the page whose anchor is in the
 				// result of an INCLUDEPICTURE field.
@@ -1007,6 +1008,17 @@ func (r *reader) inInclude() bool {
 	return false
 }
 
+// linkHref returns where the link the character being read stands in
+// leads: the result of the innermost HYPERLINK field it is in, or "".
+func (r *reader) linkHref() string {
+	for k := len(r.fields) - 1; k >= 0; k-- {
+		if r.fields[k].href != "" {
+			return r.fields[k].href
+		}
+	}
+	return ""
+}
+
 // rootReader returns the reader of the body.
 func (r *reader) rootReader() *reader {
 	if r.root != nil {
@@ -1131,7 +1143,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 	r.codes = r.codes[:0]
 	// Pictures in the line of the text.
 	for _, pic := range r.pics {
-		if b, ok := r.inline(pic.at, pic.include); ok {
+		if b, ok := r.inline(pic.at, pic.include, pic.href); ok {
 			if pic.hidden {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
 			}

@@ -9,6 +9,27 @@ minor version may change the API.
 
 ### Added
 
+- **`Image.Href`** (go-fast-core v0.1.33): a picture that is itself a link
+  says where it leads, whether or not `Options.Spans` is set (it is a
+  field of the image, not a span, as go-fast-rtf gives it), and is charged
+  to the text budget with its description:
+  - on a slide or a master, a picture whose click follows a link
+    (InteractiveInfo, "Hyperlink to: URL" and the like), at the address
+    its text would be given; not what the mouse passing over it does,
+    nor a click that starts a program, runs a macro or opens a file
+    (active content), nor a jump to a slide of the presentation;
+  - in a Word document, a picture in the line of the text that stands in
+    the result of a `HYPERLINK` field, at the field's address; and a
+    picture (in the line or drawn over the page) with a hyperlink of its
+    own (`pihlShape`);
+  - on a sheet, a picture with a hyperlink of its own (`pihlShape`): an
+    address, or `#Sheet!A1` for a place in the workbook.
+  `Markdown()` writes the link around the picture. A hyperlink of the
+  drawing layer is read as a cell's (`HLink`) is, by one reader. In the
+  corpus 17 files of the development set gain 39 linked pictures (9
+  presentations 30, 7 Word documents 7: 6 by a `HYPERLINK` field and 1 by
+  `pihlShape` on a picture over the page, 1 workbook 2, to places in
+  it), and 5 held out gain 36.
 - `input.external_reference` counts pictures linked to a file or an
   address (the shape's `pibFlags` says the picture is linked), in the
   three formats (in a presentation, on its slides and masters and not on
@@ -81,10 +102,74 @@ minor version may change the API.
   said "actions on slides that start a program or run a macro"). In the
   corpus one presentation of the development set and one held out gain
   the warning, and one changes only its wording.
-- go-fast-core v0.1.32.
+- The message of `input.external_reference` is worded by go-fast-core's
+  `ExternalReferenceMessage`, as in every library: "3 references to
+  files or addresses outside the document; nothing was fetched" (it was
+  "3 links to files outside the document; nothing was fetched"). The
+  number is the same. In the corpus 88 files of the development set and
+  25 held out change wording only.
+- A click action of a presentation that opens another presentation
+  ("Hyperlink to: Other PowerPoint Presentation", the
+  `ppaction://hlinkpres` of a .pptx file) is counted in
+  `input.active_content` with the actions that open a file, with the same
+  message, as go-fast-ooxml counts it: it opens a file, which may run
+  what it holds. On text its address is still given as the link's; a
+  picture it is on is not given it as `Image.Href`. In the corpus one
+  held-out presentation gains the warning; none of the development set
+  has such an action.
+- Actions of a presentation that are active content (start a program,
+  run a macro, open a file) are counted once per link, as go-fast-ooxml
+  counts them and as go-fast-core counts places: a link the file writes
+  in several runs, each with its action, the runs one after the other and
+  the actions the same, is one (it was one per run); a shape whose click
+  and mouse-over both are such actions is one (it was two); an action of
+  a master or of the notes master is counted once for the presentation,
+  as their linked pictures are (it was counted for each slide where the
+  master's text has fields to fill in, and not at all otherwise). No file
+  of the corpus changes: two presentations of the development set have
+  such an action, one each.
+- Requires `go-fast-core` v0.1.33 (was v0.1.32), which brings
+  `Image.Href` and `ExternalReferenceMessage`.
 
 ### Fixed
 
+- A presentation with no record of what its notes pages show at head and
+  foot (`NotesHeadersFootersContainer`) gives the notes master's header
+  and footer as shown, where they were declared `hidden`. [MS-PPT]
+  (2.4.15.6, v10.1 of 2024-11-12) makes the record optional and says
+  nothing of what holds without it; nothing then says they are not
+  shown, and a .pptx notes master with no `p:hf` shows them (its
+  attributes are true by default), as go-fast-ooxml gives them. With the
+  record, its flags decide, as before. No file of the corpus changes.
+- Pictures, Microsoft Graph charts, sounds and videos and other embedded
+  objects on the notes master of a presentation are counted in
+  `input.unread_content` by the kinds of a notes page ("picture in
+  speaker notes" and the like), once for the notes master, as
+  go-fast-ooxml counts them; before, nowhere. Its placeholders (the
+  picture of the slide, the date, the page's number, the header and
+  footer) are not. A clip only the notes master shows is not counted
+  among the presentation's sounds and videos besides, and a chart or an
+  equation only it shows is listed with the embedded files. A picture of
+  the notes master linked to a file outside is still counted in
+  `input.external_reference` as well, as before. No file of the corpus
+  changes.
+- A sound or a video of a presentation that a notes page shows and no
+  slide or master does is counted once, as an "audio or video clip in
+  speaker notes", where it was also counted among the presentation's
+  sounds and videos, as go-fast-ooxml counts a clip once where it is
+  shown. One a slide shows is counted with the presentation's, and as
+  well on a notes page that shows it; one shown nowhere is counted with
+  the presentation's, once. Sounds the presentation keeps in its
+  collection of sounds (played by actions, transitions and embedded
+  clips) are counted as before. No file of the corpus changes.
+- In a presentation, a link to another slide of the same presentation
+  (a slide by its number, the next, previous, first or last slide, a
+  custom show) is no longer given an address: the entry of the links
+  such a link names holds only the title of the slide it leads to ("Slide
+  3"), which was given as the link's address. It has
+  none, as go-fast-ooxml gives none for a jump within a .pptx file. In the
+  corpus three presentations of the development set and one held out
+  lose such links (41 to 1, 23 to 0, 11 to 1 in the development set).
 - In a Word document of Word 97 to 2003, a field is known by the type
   number the file stores where it begins ([MS-DOC] `flt`, in the field
   tables of the main text, notes, comments, headers and text boxes),

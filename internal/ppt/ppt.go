@@ -141,23 +141,37 @@ type Deck struct {
 	damaged          []string
 	found            bool // the last edit was found by looking through the stream
 	docLost          warn.Lost
-	symbols          []symbol.Font         // of each font, if it is a symbol font
-	links            map[uint32]string     // the addresses of the links, by number
-	byRef            map[uint32]uint32     // the storage of each embedded object, by the number shapes name it by
-	graphs           map[uint32]bool       // the storages that hold a Microsoft Graph chart
-	equations        map[uint32]bool       // the storages that are said to hold an equation
-	unread           map[string]int        // content of kinds that are not read: sounds, videos
-	linked           int                   // pictures of the masters linked to files outside
-	first            int                   // the number of the first slide
-	omitTitle        bool                  // title slides show no date, footer or number
-	slideHF, notesHF headFoot              // what slides and notes pages show at head and foot
-	fonts            []string              // the names of the fonts, by number
-	masters          map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
-	outline9         map[outlineKey][]auto // the automatic numbers of the outline's texts
-	paperHeight      float64               // of a notes page, in points; 0 where not said
-	notesMaster      []item                // what the notes master puts on every notes page, in its order
-	notesOnly        map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
-	media            map[uint32]bool       // the numbers shapes name sounds and videos by
+	symbols          []symbol.Font     // of each font, if it is a symbol font
+	links            map[uint32]string // the addresses of the links, by number
+	byRef            map[uint32]uint32 // the storage of each embedded object, by the number shapes name it by
+	graphs           map[uint32]bool   // the storages that hold a Microsoft Graph chart
+	equations        map[uint32]bool   // the storages that are said to hold an equation
+	unread           map[string]int    // content of kinds that are not read: sounds, videos
+	linked           int               // pictures of the masters linked to files outside
+	programs         int               // actions of the masters and the notes master that are active content
+	first            int               // the number of the first slide
+	omitTitle        bool              // title slides show no date, footer or number
+	slideHF, notesHF headFoot          // what slides and notes pages show at head and foot
+	// notesHFSaid says the presentation has a record of what notes pages
+	// show at head and foot (NotesHeadersFootersContainer). [MS-PPT]
+	// makes the record optional and says nothing of what holds without
+	// it; then nothing says the notes master's header and footer are
+	// not shown, and they are given as shown, as go-fast-ooxml gives
+	// them where a .pptx notes master has no p:hf (whose attributes are
+	// all true by default).
+	notesHFSaid bool
+	fonts       []string              // the names of the fonts, by number
+	masters     map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
+	outline9    map[outlineKey][]auto // the automatic numbers of the outline's texts
+	paperHeight float64               // of a notes page, in points; 0 where not said
+	notesMaster []item                // what the notes master puts on every notes page, in its order
+	notesOnly   map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
+	media       map[uint32]bool       // the numbers shapes name sounds and videos by
+	// mediaKind is the kind each sound or video of the list of objects
+	// is counted as in input.unread_content (sounds, videos), by its
+	// number; one shown on notes pages and on no slide is counted there
+	// instead (findNotesOnly).
+	mediaKind map[uint32]string
 }
 
 // directory follows the edits from the last back to the first: each
@@ -362,7 +376,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			case 3:
 				d.slideHF = readHeadFoot(r)
 			case 4:
-				d.notesHF = readHeadFoot(r)
+				d.notesHF, d.notesHFSaid = readHeadFoot(r), true
 			}
 		case rtSlideListWithText:
 			d.slideList(r)
@@ -431,7 +445,19 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			d.docLost.Add(warn.CapPictures, int64(past))
 		case rtExObjList:
 			// Embedded objects: each names the storage that holds it.
+			kind := "" // what the object being read is counted as
 			officeart.Walk(r.Body, func(c officeart.Rec, depth int) bool {
+				if depth == 0 {
+					// An object of the list.
+					switch c.Type {
+					case rtExAviMovie, rtExMCIMovie:
+						kind = unit.UnreadVideos
+					case rtExMIDIAudio, rtExCDAudio, rtExWAVAudioLink:
+						kind = unit.UnreadSounds
+					default:
+						kind = ""
+					}
+				}
 				if c.Type == rtExOleObjAtom && len(c.Body) >= 24 && len(d.objects) < warn.MaxObjects {
 					// An embedded object: the number shapes name it by,
 					// what made it, and the storage that holds it. A
@@ -454,6 +480,12 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 						d.media = map[uint32]bool{}
 					}
 					d.media[le.Uint32(c.Body)] = true
+					if kind != "" {
+						if d.mediaKind == nil {
+							d.mediaKind = map[uint32]string{}
+						}
+						d.mediaKind[le.Uint32(c.Body)] = kind
+					}
 				}
 				switch c.Type {
 				case rtExAviMovie, rtExMCIMovie:
@@ -556,6 +588,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				}
 			}
 			d.linked += r.linked
+			d.programs += r.programs
 		}
 		d.masters[ref.id] = m
 		if i == 0 {
@@ -567,7 +600,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	}
 	if len(d.notes) > 0 {
 		d.readNotesMaster(notesMaster)
-		d.findNotesOnly()
+		d.findNotesOnly(notesMaster)
 	}
 	return d
 }
@@ -577,13 +610,24 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 // frames the notes pages fill in (the picture of the slide, the notes),
 // the date and the page's number, which Office works out when it prints,
 // and its pictures and objects, as go-fast-ooxml reads a notes master.
+// Those are counted in input.unread_content by the kinds of a notes page
+// ("picture in speaker notes"), once for the notes master.
 func (d *Deck) readNotesMaster(persist uint32) {
 	obj, ok := d.object(persist)
 	if persist == 0 || !ok || obj.Type != rtNotes {
 		return
 	}
-	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF}
+	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true}
 	for _, it := range r.shapes(drawingOf(obj)) {
+		switch it.placeholder {
+		case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
+			// As on a notes page: what Office fills in when it prints,
+			// the picture of the slide, the header and footer.
+		default:
+			if kind := d.unreadKind(&it); kind != "" {
+				d.unread[kind]++
+			}
+		}
 		switch {
 		case it.placeholder == phMasterHeader || it.placeholder == phMasterFooter:
 		case it.placeholder >= 0:
@@ -596,6 +640,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	// Its pictures linked to files outside are the presentation's, as
 	// those of a master are.
 	d.linked += r.linked
+	d.programs += r.programs
 }
 
 // unreadKind names what a shape of a notes page shows that is not read,
@@ -616,48 +661,98 @@ func (d *Deck) unreadKind(it *item) string {
 	return ""
 }
 
-// findNotesOnly finds the charts and equations that notes pages show and
-// no slide or master does. Those are not read anywhere, and so are listed
-// with the embedded files as any other object is.
-func (d *Deck) findNotesOnly() {
-	if len(d.graphs) == 0 && len(d.equations) == 0 {
+// findNotesOnly finds the charts and equations that notes pages or the
+// notes master (persist) show and no slide or master does. Those are not read anywhere, and so are listed
+// with the embedded files as any other object is. It finds the sounds and
+// videos of the list of objects that notes pages show and no slide or
+// master does, too: each is counted where it is shown, as an "audio or
+// video clip in speaker notes", and so is not counted again among the
+// sounds and videos of the list, as go-fast-ooxml counts a clip once
+// where it is shown. One shown nowhere is counted with the list.
+func (d *Deck) findNotesOnly(master uint32) {
+	if len(d.graphs) == 0 && len(d.equations) == 0 && len(d.mediaKind) == 0 {
 		return
 	}
-	shown := func(persist uint32, typ uint16, into map[uint32]bool) {
+	// The objects are named by their storages, the clips by their
+	// numbers: those are kept apart.
+	type key struct {
+		id    uint32
+		media bool
+	}
+	// media says the clips are looked for too: on the slides and masters,
+	// and on the notes pages of the slides (one no slide names is never
+	// read, and what it shows is counted nowhere).
+	shown := func(persist uint32, typ uint16, into map[key]bool, media bool) {
 		obj, ok := d.object(persist)
 		if !ok || obj.Type != typ {
 			return
 		}
 		officeart.Walk(drawingOf(obj), func(c officeart.Rec, _ int) bool {
 			if c.Type == rtExObjRefAtom && len(c.Body) >= 4 {
-				if at, ok := d.byRef[le.Uint32(c.Body)]; ok && (d.graphs[at] || d.equations[at]) {
-					into[at] = true
+				id := le.Uint32(c.Body)
+				if at, ok := d.byRef[id]; ok && (d.graphs[at] || d.equations[at]) {
+					into[key{at, false}] = true
+				}
+				if media && d.mediaKind[id] != "" {
+					into[key{id, true}] = true
 				}
 			}
 			return true
 		})
 	}
-	onNotes, onSlides := map[uint32]bool{}, map[uint32]bool{}
+	ofSlides := map[uint32]bool{} // the notes pages slides name, by persist number
+	for _, ref := range d.slides {
+		obj, ok := d.object(ref.persist)
+		if !ok || obj.Type != rtSlide {
+			continue
+		}
+		for b := obj.Body; ; {
+			r, rest, ok := officeart.Next(b)
+			if !ok {
+				break
+			}
+			if r.Type == rtSlideAtom {
+				if len(r.Body) >= 20 && le.Uint32(r.Body[16:]) != 0 {
+					if at, ok := d.notes[le.Uint32(r.Body[16:])]; ok {
+						ofSlides[at] = true
+					}
+				}
+				break
+			}
+			b = rest
+		}
+	}
+	onNotes, onSlides := map[key]bool{}, map[key]bool{}
 	for _, at := range d.notes {
-		shown(at, rtNotes, onNotes)
+		shown(at, rtNotes, onNotes, ofSlides[at])
+	}
+	if master != 0 {
+		shown(master, rtNotes, onNotes, true)
 	}
 	if len(onNotes) == 0 {
 		return
 	}
 	for _, ref := range d.slides {
-		shown(ref.persist, rtSlide, onSlides)
+		shown(ref.persist, rtSlide, onSlides, true)
 	}
 	for _, ref := range d.masterRefs {
 		if obj, ok := d.object(ref.persist); ok {
-			shown(ref.persist, obj.Type, onSlides)
+			shown(ref.persist, obj.Type, onSlides, true)
 		}
 	}
-	for at := range onNotes {
-		if !onSlides[at] {
+	for k := range onNotes {
+		switch {
+		case onSlides[k]:
+		case k.media:
+			kind := d.mediaKind[k.id]
+			if d.unread[kind]--; d.unread[kind] <= 0 {
+				delete(d.unread, kind)
+			}
+		default:
 			if d.notesOnly == nil {
 				d.notesOnly = map[uint32]bool{}
 			}
-			d.notesOnly[at] = true
+			d.notesOnly[k.id] = true
 		}
 	}
 }
@@ -917,7 +1012,9 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityWarning,
 			Message: "the Current User stream does not say where the last edit of the presentation is; the last edit in the PowerPoint Document stream is used"})
 	}
-	programs := 0
+	// The actions of the masters are counted once, as their linked
+	// pictures are: a master is one place, however many slides show it.
+	programs := d.programs
 	for _, t := range tallies {
 		programs += t.Programs
 	}

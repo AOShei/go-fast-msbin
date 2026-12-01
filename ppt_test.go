@@ -259,8 +259,8 @@ func TestNotesHiddenAndComments(tt *testing.T) {
 // header and footer, where the page has none of its own, and its own
 // text; a header or footer the presentation does not show is declared
 // hidden. Pictures, charts, videos and other embedded objects are counted,
-// not read; a chart or an equation only a notes page shows is an embedded
-// file.
+// not read, the notes master's too (its picture); a chart or an equation
+// only a notes page shows is an embedded file.
 func TestSpeakerNotes(tt *testing.T) {
 	eq := t.MTEF3(t.EqLine(t.EqString(t.EqVariable, "E"), t.EqString(t.EqSymbol, "="), t.EqString(t.EqVariable, "mc"),
 		t.EqTmpl(15, 0, t.EqNull(), t.EqLine(t.EqString(t.EqNumber, "2")))))
@@ -374,7 +374,7 @@ func TestSpeakerNotes(tt *testing.T) {
 		"footer Page 2",
 	})
 	wantLines(tt, "no notes page", slideLines(&doc.Parts[2]), []string{"heading1 Three"})
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 picture in speaker notes, 1 video, 2 object in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 2 object in speaker notes, 2 picture in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 	// The equation the slide shows is read there; the equation and the
@@ -421,29 +421,33 @@ func TestSymbolsFieldsAndLinks(tt *testing.T) {
 }
 
 // An action that opens a file (Hyperlink to: Other File, the .pptx
-// ppaction://hlinkfile) is active content, on a range of text or on a
-// shape, as one that starts a program is; on text, its address is still
-// the link's. A link to an address is not counted.
+// ppaction://hlinkfile; Other PowerPoint Presentation, hlinkpres) is
+// active content, on a range of text or on a shape, as one that starts a
+// program is; on text, its address is still the link's. A link to an
+// address is not counted.
 func TestOpenFileAction(tt *testing.T) {
-	text := "See the report or the site"
+	text := "See the report or the site or the deck"
 	deck := pptDeck{
-		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"))},
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"),
+			t.PPTHyperlink(3, "other.ppt"))},
 		slides: []pptSlide{{
 			shapes: [][]byte{
 				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Text: t.PPTText(4, text,
-					t.PPTLinkTo(1, 4, 0x0A, 8, 14), t.PPTLinkTo(2, 4, 0x08, 22, 26))}.Bytes(),
+					t.PPTLinkTo(1, 4, 0x0A, 8, 14), t.PPTLinkTo(2, 4, 0x08, 22, 26), t.PPTLinkTo(3, 4, 0x09, 34, 38))}.Bytes(),
 				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "A button"), Data: t.PPTClick(1, 4, 0x0A)}.Bytes(),
+				t.PPTShape{Top: 700, Left: 100, Right: 900, Bottom: 900, Text: t.PPTText(4, "Another"), Data: t.PPTClick(3, 4, 0x09)}.Bytes(),
 			},
 			layout: 1,
 		}},
 	}
 	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true})
 	b := doc.Parts[0].Blocks[0]
-	if len(b.Spans) != 2 || b.Spans[0].Href != "report.doc" || b.Text[b.Spans[0].Start:b.Spans[0].End] != "report" || b.Spans[1].Href != "https://example.com/" {
+	if len(b.Spans) != 3 || b.Spans[0].Href != "report.doc" || b.Text[b.Spans[0].Start:b.Spans[0].End] != "report" || b.Spans[1].Href != "https://example.com/" ||
+		b.Spans[2].Href != "other.ppt" || b.Text[b.Spans[2].Start:b.Spans[2].End] != "deck" {
 		tt.Errorf("spans: %+v", b.Spans)
 	}
 	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-	if !ok || w.Message != "2 actions that start a program, open a file or run a macro; none was run" || w.Severity != gofastcore.SeverityInfo {
+	if !ok || w.Message != "4 actions that start a program, open a file or run a macro; none was run" || w.Severity != gofastcore.SeverityInfo {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); ok {
@@ -981,4 +985,173 @@ func TestPresentationTableName(tt *testing.T) {
 	if !ok || !strings.Contains(w.Message, "name") {
 		tt.Errorf("the cut name: %+v", p.Warnings)
 	}
+}
+
+// A sound or a video is counted once where it is shown, as go-fast-ooxml
+// counts a clip: one a notes page shows and no slide does is an "audio or
+// video clip in speaker notes" and not one of the list's sounds and
+// videos besides; one a slide shows is one of those, and its notes page
+// counts it as well, as a place it is shown; one shown nowhere is counted
+// with the list, once. A notes page no slide names is never read.
+func TestNotesClipsCountedOnce(tt *testing.T) {
+	clip := func(typ uint16, id uint32) []byte {
+		return t.PPTContainer(typ, 0, t.PPTAtom(0x1004, 0, t.U32(id, 0)...))
+	}
+	shape := func(top int16, id uint32) []byte {
+		return t.PPTShape{Top: top, Left: 100, Right: 900, Bottom: top + 300, Data: t.PPTExObjRef(id)}.Bytes()
+	}
+	title := t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0,
+			t.PPTContainer(0x1006, 0, t.PPTContainer(0x1005, 0, t.PPTAtom(0x1004, 0, t.U32(5, 0)...))), // a video, on notes only
+			clip(0x1010, 6), // a linked sound, on a slide and its notes
+			clip(0x1007, 7), // a video, shown nowhere
+		)},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{title, shape(600, 6)},
+				notes: t.PPTShapes(shape(400, 5), shape(800, 6)), layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 sound, 1 video, 2 audio or video clip in speaker notes" {
+		tt.Errorf("unread content: %+v", doc.Warnings)
+	}
+}
+
+// What the notes master shows besides text (pictures, charts, sounds and
+// videos, other objects) is counted by the kinds of a notes page, once
+// for the notes master however many notes pages there are, as
+// go-fast-ooxml counts it; before, nowhere. A clip only the notes master
+// shows is not counted among the presentation's videos besides, and a
+// chart only it shows is listed with the embedded files, as one only a
+// notes page shows is. Its placeholders (the picture of the slide, the
+// date) are not counted.
+func TestNotesMasterContentCounted(tt *testing.T) {
+	storage := t.PPTStorage(cfbtest.Compound(map[string][]byte{"\x01CompObj": make([]byte, 40)}), false)
+	picture := []t.ArtProp{{ID: 0x0104, Value: 1}}
+	shape := func(top int16, data []byte, props []t.ArtProp) []byte {
+		return t.PPTShape{Top: top, Left: 100, Right: 900, Bottom: top + 300, Data: data, Props: props}.Bytes()
+	}
+	notes := func(text string) []byte {
+		return t.PPTShapes(t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, text)}.Bytes())
+	}
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTExObj(1, 0, 41), t.PPTExObj(3, 4, 44),
+			t.PPTContainer(0x1006, 0, t.PPTContainer(0x1005, 0, t.PPTAtom(0x1004, 0, t.U32(5, 0)...)))),
+		},
+		objects: map[uint32][]byte{41: storage, 44: storage},
+		notesMaster: t.PPTShapes(
+			// The picture of the slide, a placeholder: not counted.
+			t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 5, Props: picture}.Bytes(),
+			shape(1000, nil, picture),
+			shape(1400, t.PPTExObjRef(1), picture),
+			shape(1800, t.PPTExObjRef(3), picture),
+			shape(2200, t.PPTExObjRef(5), nil),
+		),
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+				notes: notes("First"), layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+				notes: notes("Second"), layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	want := "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 object in speaker notes, 1 picture in speaker notes"
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != want {
+		tt.Errorf("unread content: %+v", doc.Warnings)
+	}
+	var names []string
+	for _, c := range doc.Children {
+		names = append(names, c.Source.Name)
+	}
+	if got := strings.Join(names, " "); got != "object41 object44" {
+		tt.Errorf("embedded files: %s", got)
+	}
+}
+
+// An action that is active content is counted once for each link, as
+// go-fast-ooxml counts it and as core counts places: a link the file
+// writes in two runs (an InteractiveInfo and a range each, the ranges one
+// after the other, the actions the same) is one; the same action on two
+// separate ranges, or two actions on ranges one after the other, are two.
+// A shape whose click and mouse-over both start a program is one place.
+// An action on a master is counted once, however many slides show it,
+// and once when a text of the master with fields is read again for each
+// slide.
+func TestActionsCountedPerLink(tt *testing.T) {
+	text := "Open the report and the other one"
+	run := func(id uint32, from, to uint32) []byte { return t.PPTLinkTo(id, 4, 0x0A, from, to) }
+	hover := func(id uint32) []byte {
+		return t.PPTContainer(t.PPTInteractive, 1, t.PPTAtom(0x0FF3, 0, t.Cat(t.U32(0, id), []byte{2, 0, 0, 0, 0, 0, 0, 0})...))
+	}
+	title := func(n int) []byte {
+		return t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: n}.Bytes()
+	}
+	cases := []struct {
+		name  string
+		shape []byte
+		want  int
+	}{
+		{"one link in two runs", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 8), run(1, 8, 15))}.Bytes(), 1},
+		{"one action on two ranges apart", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 8), run(1, 20, 25))}.Bytes(), 2},
+		{"two actions one after the other", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 15), run(2, 15, 25))}.Bytes(), 2},
+		{"a click and a mouse-over on a shape", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "Run"),
+			Data: t.Cat(t.PPTClick(3, 2, 0), hover(3))}.Bytes(), 1},
+	}
+	for _, c := range cases {
+		deck := pptDeck{
+			doc:    [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "other.doc"), t.PPTHyperlink(3, "tool.exe"))},
+			slides: []pptSlide{{outline: t.PPTText(0, "One"), shapes: [][]byte{title(1), c.shape}, layout: 1}},
+		}
+		doc := mustExtract(tt, deck.bytes(), nil)
+		w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
+		if want := strconv.Itoa(c.want) + " actions that start a program"; !strings.HasPrefix(w.Message, want) {
+			tt.Errorf("%s: %q, want %q", c.name, w.Message, want)
+		}
+	}
+	// On a master, shown by three slides: one action for each of its two
+	// texts. The second has a field, and is read again for each slide.
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"))},
+		master: [][]byte{t.PPTShapes(
+			t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "The report", run(1, 4, 10))}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Slide * report", t.PPTField(0x0FD8, 6), run(1, 8, 14))}.Bytes(),
+		)},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{title(1)}, layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{title(1)}, layout: 1},
+			{outline: t.PPTText(0, "Three"), shapes: [][]byte{title(1)}, layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "2 actions") {
+		tt.Errorf("on a master: %q", w.Message)
+	}
+}
+
+// A presentation with no record of what notes pages show at head and foot
+// (NotesHeadersFootersContainer, optional in [MS-PPT], which says nothing
+// of what holds without it) gives the notes master's header and footer as
+// shown, as go-fast-ooxml gives them where a .pptx notes master has no
+// p:hf; with the record, they are hidden where it says so.
+func TestNotesHeaderFooterWithoutRecord(tt *testing.T) {
+	master := t.PPTShapes(
+		t.PPTShape{Top: 0, Left: 100, Right: 2000, Bottom: 200, Placeholder: 10, Text: t.PPTText(4, "Course 101")}.Bytes(),
+		t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Placeholder: 9, Text: t.PPTText(4, "Draft")}.Bytes(),
+	)
+	slide := pptSlide{outline: t.PPTText(0, "One"),
+		shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+		notes:  t.PPTShapes(t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Say this.")}.Bytes()),
+		layout: 1}
+	without := pptDeck{notesMaster: master, slides: []pptSlide{slide}}
+	doc := mustExtract(tt, without.bytes(), nil)
+	wantLines(tt, "no record", slideLines(&doc.Parts[0]), []string{
+		"heading1 One", "note Say this. type=speaker", "header Course 101", "footer Draft",
+	})
+	// The record shows neither.
+	with := pptDeck{doc: [][]byte{t.PPTContainer(t.PPTHeadFoot, 4, t.PPTHeadFootAtom(0))}, notesMaster: master, slides: []pptSlide{slide}}
+	doc = mustExtract(tt, with.bytes(), nil)
+	wantLines(tt, "a record that shows neither", slideLines(&doc.Parts[0]), []string{
+		"heading1 One", "note Say this. type=speaker", "header hidden Course 101", "footer hidden Draft",
+	})
 }

@@ -439,7 +439,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			// from slide to slide play: not read.
 			officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 				if c.Type == rtSound {
-					d.unread[unit.UnreadSounds]++
+					d.unread[unit.UnreadClips]++
 				}
 				return true
 			})
@@ -455,9 +455,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 					// An object of the list.
 					switch c.Type {
 					case rtExAviMovie, rtExMCIMovie:
-						kind = unit.UnreadVideos
+						kind = unit.UnreadClips
 					case rtExMIDIAudio, rtExCDAudio, rtExWAVAudioLink:
-						kind = unit.UnreadSounds
+						kind = unit.UnreadClips
 					default:
 						kind = ""
 					}
@@ -493,9 +493,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				}
 				switch c.Type {
 				case rtExAviMovie, rtExMCIMovie:
-					d.unread[unit.UnreadVideos]++
+					d.unread[unit.UnreadClips]++
 				case rtExMIDIAudio, rtExCDAudio, rtExWAVAudioLink:
-					d.unread[unit.UnreadSounds]++
+					d.unread[unit.UnreadClips]++
 				}
 				if c.Type == rtExHyperlink && len(d.links) < 1<<16 {
 					// A link: its number, and where it leads.
@@ -1023,8 +1023,12 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		programs += t.Programs
 	}
 	if programs > 0 {
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo,
-			Message: strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"})
+		// Worded as go-fast-ooxml words it.
+		msg := strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"
+		if programs == 1 {
+			msg = "1 action that starts a program, opens a file or runs a macro; none was run"
+		}
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})

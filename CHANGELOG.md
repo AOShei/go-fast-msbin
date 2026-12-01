@@ -59,6 +59,22 @@ minor version may change the API.
 
 ### Changed
 
+- **`input.unread_content` is worded by go-fast-core's
+  `UnreadContentMessage`**, as in every library: each kind with how many,
+  in the singular or the plural as the number asks, the most numerous
+  first ("2 objects in speaker notes, 1 chart in speaker notes"; it was
+  "1 chart in speaker notes, 2 object in speaker notes", the notes kinds
+  in the singular whatever the number and "10" sorted before "2"). The
+  kinds of speaker notes are go-fast-ooxml's, word for word, with their
+  plurals ("pictures in speaker notes", "audio or video clips in speaker
+  notes"), and the sounds and videos of a presentation are "audio or
+  video clips", as go-fast-ooxml names a clip on a slide (they were
+  "sounds" and "videos"). The numbers do not change. One action that is
+  active content is "1 action that starts a program, opens a file or runs
+  a macro; none was run" (it was "1 actions that start ..."), as in
+  go-fast-ooxml. In the corpus the wording changes in 29 files of the
+  development set and 6 held out (`input.unread_content`) and in 2 and 2
+  (`input.active_content`); no count changes.
 - **The shapes of a slide and of a notes page are read in go-fast-core's
   order** (package `order`, moved there from go-fast-ooxml), built as
   go-fast-ooxml builds it for a .pptx slide, so that a presentation reads

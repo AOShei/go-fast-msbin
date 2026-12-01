@@ -374,7 +374,7 @@ func TestSpeakerNotes(tt *testing.T) {
 		"footer Page 2",
 	})
 	wantLines(tt, "no notes page", slideLines(&doc.Parts[2]), []string{"heading1 Three"})
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 2 object in speaker notes, 2 picture in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "2 objects in speaker notes, 2 pictures in speaker notes, 1 audio or video clip in speaker notes, 1 chart in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 	// The equation the slide shows is read there; the equation and the
@@ -604,7 +604,7 @@ func TestPresentationUnreadContent(tt *testing.T) {
 			shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}}},
 	}
 	doc := mustExtract(tt, deck.bytes(), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 video, 3 sounds" || w.Severity != gofastcore.SeverityWarning {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "4 audio or video clips" || w.Severity != gofastcore.SeverityWarning {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	// A presentation with none says nothing of them.
@@ -1013,7 +1013,7 @@ func TestNotesClipsCountedOnce(tt *testing.T) {
 		},
 	}
 	doc := mustExtract(tt, deck.bytes(), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 sound, 1 video, 2 audio or video clip in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "2 audio or video clips, 2 audio or video clips in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 }
@@ -1105,7 +1105,11 @@ func TestActionsCountedPerLink(tt *testing.T) {
 		}
 		doc := mustExtract(tt, deck.bytes(), nil)
 		w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-		if want := strconv.Itoa(c.want) + " actions that start a program"; !strings.HasPrefix(w.Message, want) {
+		want := strconv.Itoa(c.want) + " actions that start a program"
+		if c.want == 1 {
+			want = "1 action that starts a program, opens a file or runs a macro; none was run"
+		}
+		if !strings.HasPrefix(w.Message, want) {
 			tt.Errorf("%s: %q, want %q", c.name, w.Message, want)
 		}
 	}

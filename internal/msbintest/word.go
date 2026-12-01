@@ -96,6 +96,24 @@ type DocFile struct {
 	// Reserve leaves so many bytes free at the start of the table
 	// stream.
 	Reserve int
+	// Pieces parts the text into pieces, as a file saved fast has it:
+	// each from the character it gives, counted over all the stories
+	// (the first from 0), with the property modifier of its Pcd. None
+	// writes one piece with none.
+	Pieces []DocPiece
+	// Prcs is the lists of changes that a piece's Prm1 names by number,
+	// written before the piece table.
+	Prcs [][]byte
+}
+
+// DocPiece is a piece of the text: the character it begins at and its
+// property modifier (a Prm, [MS-DOC] 2.9.213): a Prm0, a single change
+// (bit 0 clear, the change's number in bits 1 to 7 and its operand in
+// bits 8 to 15), or a Prm1, the number of a list of Prcs (bit 0 set, the
+// number in bits 1 to 15).
+type DocPiece struct {
+	CP  int
+	Prm uint16
 }
 
 const (
@@ -406,13 +424,27 @@ func WordStreams(d DocFile) map[string][]byte {
 	put(58, hdrTxbx)
 	put(12, bteChpx)
 	put(13, btePapx)
-	// The piece table: one piece.
-	pcd := uint32(docTextAt)
-	if d.Narrow {
-		pcd = pcd*2 | 0x40000000
+	// The piece table: one piece, or those given, after the lists of
+	// changes the pieces name.
+	pieces := d.Pieces
+	if len(pieces) == 0 {
+		pieces = []DocPiece{{}}
 	}
-	plcpcd := Cat(U32(0, uint32(len(units))), U16(0), U32(pcd), U16(0))
-	put(33, Cat([]byte{2}, U32(uint32(len(plcpcd))), plcpcd))
+	var cps, pcds []byte
+	for _, pc := range pieces {
+		cps = append(cps, U32(uint32(pc.CP))...)
+		at := uint32(docTextAt + width*pc.CP)
+		if d.Narrow {
+			at = at*2 | 0x40000000
+		}
+		pcds = append(pcds, Cat(U16(0), U32(at), U16(pc.Prm))...)
+	}
+	plcpcd := Cat(cps, U32(uint32(len(units))), pcds)
+	var clx []byte
+	for _, prc := range d.Prcs {
+		clx = append(append(append(clx, 1), U16(uint16(len(prc)))...), prc...)
+	}
+	put(33, Cat(clx, []byte{2}, U32(uint32(len(plcpcd))), plcpcd))
 
 	// The file information block.
 	fib := Cat(U16(0xA5EC, 0x00C1, 0, 0x0409, 0, 0x0200, 0x00BF, 0), make([]byte, 16), U16(14), make([]byte, 28), U16(22))

@@ -163,6 +163,7 @@ type reader struct {
 	lastLen   int
 	lastPrm   uint16
 	lastChp   chp
+	prm0      [3]byte // the single change of a piece, as modifier gives it
 
 	ftnSeen, ednSeen int // notes numbered so far
 
@@ -436,15 +437,84 @@ func (r *reader) paraProps(cp int64) (pap, *style) {
 }
 
 // modifier returns the changes a piece of a file saved fast adds to the
-// properties of its text, where it names a list of them.
+// properties of its text: a list of them the piece names (a Prm1), or a
+// single one it holds itself (a Prm0, [MS-DOC] 2.9.215), made into a
+// change of the usual form. A paragraph's properties and a run's are
+// each given the changes that are theirs, as from the list of a run or a
+// paragraph ([MS-DOC] 2.4.6.1 and 2.4.6.2).
 func (r *reader) modifier(prm uint16) []byte {
 	if prm&1 == 0 {
-		return nil // one change, in a form of its own: not read
+		isprm, val := prm>>1&0x7F, byte(prm>>8)
+		op := prm0Sprms[isprm]
+		if op == 0 || isprm == 0 && val == 0 {
+			return nil // none, or one that has no effect
+		}
+		r.prm0 = [3]byte{byte(op), byte(op >> 8), val}
+		return r.prm0[:]
 	}
 	if i := int(prm >> 1); i < len(r.d.prcs) {
 		return r.d.prcs[i]
 	}
 	return nil
+}
+
+// prm0Sprms is the change a Prm0 names by its number, isprm ([MS-DOC]
+// 2.9.215); zero where the number names none. Each takes an operand of
+// one byte, the Prm0's val.
+var prm0Sprms = [128]uint16{
+	0x00: 0x2879,          // sprmCLbcCRJ
+	0x04: 0x2602,          // sprmPIncLvl
+	0x05: 0x2461,          // sprmPJc
+	0x07: 0x2405,          // sprmPFKeep
+	0x08: 0x2406,          // sprmPFKeepFollow
+	0x09: 0x2407,          // sprmPFPageBreakBefore
+	0x0C: sprmPIlvl,       // 0x260A
+	0x0D: 0x2470,          // sprmPFMirrorIndents
+	0x0E: 0x240C,          // sprmPFNoLineNumb
+	0x0F: 0x2471,          // sprmPTtwo
+	0x18: sprmPFInTable,   // 0x2416
+	0x19: sprmPFTtp,       // 0x2417
+	0x1D: 0x261B,          // sprmPPc
+	0x25: 0x2423,          // sprmPWr
+	0x2C: 0x242A,          // sprmPFNoAutoHyph
+	0x32: 0x2430,          // sprmPFLocked
+	0x33: 0x2431,          // sprmPFWidowControl
+	0x35: 0x2433,          // sprmPFKinsoku
+	0x36: 0x2434,          // sprmPFWordWrap
+	0x37: 0x2435,          // sprmPFOverflowPunct
+	0x38: 0x2436,          // sprmPFTopLinePunct
+	0x39: 0x2437,          // sprmPFAutoSpaceDE
+	0x3A: 0x2438,          // sprmPFAutoSpaceDN
+	0x41: sprmCFRMarkDel,  // 0x0800
+	0x42: sprmCFRMarkIns,  // 0x0801
+	0x43: sprmCFFldVanish, // 0x0802
+	0x47: sprmCFData,      // 0x0806
+	0x4B: sprmCFOle2,      // 0x080A
+	0x4D: 0x2A0C,          // sprmCHighlight
+	0x4E: 0x0858,          // sprmCFEmboss
+	0x4F: 0x2859,          // sprmCSfxText
+	0x50: 0x0811,          // sprmCFWebHidden
+	0x51: 0x0818,          // sprmCFSpecVanish
+	0x53: 0x2A33,          // sprmCPlain
+	0x55: sprmCFBold,      // 0x0835
+	0x56: sprmCFItalic,    // 0x0836
+	0x57: sprmCFStrike,    // 0x0837
+	0x58: 0x0838,          // sprmCFOutline
+	0x59: 0x0839,          // sprmCFShadow
+	0x5A: 0x083A,          // sprmCFSmallCaps
+	0x5B: 0x083B,          // sprmCFCaps
+	0x5C: sprmCFVanish,    // 0x083C
+	0x5E: sprmCKul,        // 0x2A3E
+	0x62: 0x2A42,          // sprmCIco
+	0x68: sprmCIss,        // 0x2A48
+	0x73: sprmCFDStrike,   // 0x2A53
+	0x74: 0x0854,          // sprmCFImprint
+	0x75: sprmCFSpec,      // 0x0855
+	0x76: sprmCFObj,       // 0x0856
+	0x78: sprmPOutLvl,     // 0x2640
+	0x7B: 0x2A90,          // sprmCFSdtVanish
+	0x7C: 0x2A86,          // sprmCNeedFontFixup
+	0x7E: 0x2443,          // sprmPFNumRMIns
 }
 
 // charProps returns the properties of a run of characters: its paragraph

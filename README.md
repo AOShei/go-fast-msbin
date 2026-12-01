@@ -57,7 +57,8 @@ What is read:
   `thematic_break`, and so is Word's horizontal line, a shape marked one,
   as go-fast-ooxml and go-fast-rtf give it); tables with merged
   cells and header rows; footnotes and endnotes with their numbers (in the format, from the first number and restarting as the document and its sections say, as go-fast-ooxml numbers them);
-  comments; tracked deletions as notes; the results of fields as text and
+  comments (with their dates where the file keeps them, Word 2002 on);
+  tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as
   anchors; text boxes at their anchors; the text of WordArt shapes (a
   watermark is one), as a paragraph a line, a header's line in a header;

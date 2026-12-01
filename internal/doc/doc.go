@@ -64,6 +64,7 @@ type Doc struct {
 	ftn, edn  notes
 	atn       notes
 	atnAuthor []uint16 // of each comment, its author's number
+	atnDate   []string // of each comment, when it was made, where the file says (Word 2002 on)
 	authors   []string // of comments
 	revisers  []string // of tracked changes
 	hdd       []int64  // where each header and footer begins, in its story
@@ -200,6 +201,16 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 			}
 		}
 		d.atn.text, _ = plc(f.part(table, fcPlcfandTxt), 0)
+		// When each was made: Word 2002 and later keep an ATRDPost10 for
+		// each, in the same order, which begins with its DTTM.
+		if extra := f.part(table, fcAtrdExtra); len(extra) >= 18 {
+			d.atnDate = make([]string, len(d.atn.refs))
+			for i := range d.atnDate {
+				if 18*i+4 <= len(extra) {
+					d.atnDate[i] = dttm(le.Uint32(extra[18*i:]))
+				}
+			}
+		}
 	}
 	d.authors = xsts(f.part(table, fcGrpXstAtnOwner))
 	d.revisers = sttb(f.part(table, fcSttbfRMark))

@@ -1250,6 +1250,9 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 				b.Attrs[gofastcore.AttrAuthor] = author
 			}
 		}
+		if i < len(d.atnDate) && d.atnDate[i] != "" {
+			b.Attrs[gofastcore.AttrDate] = d.atnDate[i] // as go-fast-ooxml gives w:date
+		}
 		add(b)
 		out = append(out, beside...)
 	}

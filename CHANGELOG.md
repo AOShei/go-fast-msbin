@@ -9,6 +9,10 @@ minor version may change the API.
 
 ### Added
 
+- A comment of a Word document saved by Word 2002 or later says when it
+  was made (`Attrs["date"]`, from the ATRDPost10 of the file's
+  `AtrdExtra`), as go-fast-ooxml gives `w:date`. In the corpus 16
+  development and 2 held-out documents gain dates.
 - The text of a WordArt shape in a Word document (`gtextUNICODE`: a
   watermark is one, in a header) is the shape's text, a paragraph a line
   after the paragraph it is anchored in, a line of the header in a

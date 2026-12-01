@@ -1300,6 +1300,11 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 			part.Blocks = append(part.Blocks, c)
 		}
 	}
+	// What the handout master puts on every handout: once, with the
+	// first slide, as go-fast-ooxml gives it.
+	if index == 0 && !s.cut {
+		s.paperItems(&part, d.handout, [2]bool{})
+	}
 	if s.cut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, warn.TextCut("slide"))
 	}
@@ -1393,11 +1398,22 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 		s.paper(part, it, kind, false)
 	}
 	// What the notes master puts on the page.
-	for i := range d.notesMaster {
+	s.paperItems(part, d.notesMaster, own)
+}
+
+// paperItems adds what the notes master or the handout master puts on a
+// page (items): its header and footer, but one the page has of its own
+// (own), and its own text, as headers and footers by where it is; a
+// header or footer the presentation does not show is declared hidden.
+// The handout master shares the notes' record of what is shown
+// ([MS-PPT] 2.4.15.6).
+func (s *slideReader) paperItems(part *gofastcore.Part, items []item, own [2]bool) {
+	d := s.d
+	for i := range items {
 		if s.cut {
 			return
 		}
-		it := &d.notesMaster[i]
+		it := &items[i]
 		kind, hidden := gofastcore.KindFooter, false
 		switch {
 		case it.placeholder == phMasterHeader:

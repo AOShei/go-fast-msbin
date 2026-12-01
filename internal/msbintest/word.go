@@ -110,6 +110,18 @@ type DocFile struct {
 	// Prcs is the lists of changes that a piece's Prm1 names by number,
 	// written before the piece table.
 	Prcs [][]byte
+	// Comments are the comments, each referred to by a character 0x05 in
+	// the main text, in order; CommentDates writes their dates (the
+	// AtrdExtra of Word 2002 and later).
+	Comments     []DocComment
+	CommentDates bool
+}
+
+// DocComment is a comment: its author, its date as a DTTM, its text.
+type DocComment struct {
+	Author string
+	Date   uint32
+	Text   []DocPara
 }
 
 // DocPiece is a piece of the text: the character it begins at and its
@@ -178,7 +190,7 @@ func WordStreams(d DocFile) map[string][]byte {
 			at := start
 			for _, run := range given {
 				for k := 0; k < run.Len; {
-					special := func(u uint16) bool { return u == 0x02 || u == 0x13 || u == 0x14 || u == 0x15 }
+					special := func(u uint16) bool { return u == 0x02 || u == 0x05 || u == 0x13 || u == 0x14 || u == 0x15 }
 					j := k
 					if special(text[at-start+k]) {
 						j = k + 1
@@ -233,6 +245,18 @@ func WordStreams(d DocFile) map[string][]byte {
 		ccpHdd = len(units) - start
 		hdd = U32(append(at, uint32(ccpHdd-1), uint32(ccpHdd))...)
 	}
+	// The comments, each a story, referred to by a character 0x05 of the
+	// main text each, in order.
+	var atnStarts []int
+	atnFrom := len(units)
+	for _, c := range d.Comments {
+		atnStarts = append(atnStarts, len(units)-atnFrom)
+		story(c.Text)
+	}
+	ccpAtn := len(units) - atnFrom
+	if ccpAtn > 0 {
+		atnStarts = append(atnStarts, ccpAtn, ccpAtn+1)
+	}
 	// The text boxes, of the main text and then of the headers: each a
 	// story, and one character after the last.
 	boxes := func(list [][]DocPara) (ccp int, plc []byte) {
@@ -254,11 +278,14 @@ func WordStreams(d DocFile) map[string][]byte {
 	}
 	ccpTxbx, txbx := boxes(d.TextBoxes)
 	ccpHdrTxbx, hdrTxbx := boxes(d.HdrTextBoxes)
-	// Where the footnotes are referred to.
-	var refs []int
+	// Where the footnotes and the comments are referred to.
+	var refs, atnRefs []int
 	for i := 0; i < ccpText; i++ {
-		if units[i] == 0x02 {
+		switch units[i] {
+		case 0x02:
 			refs = append(refs, i)
+		case 0x05:
+			atnRefs = append(atnRefs, i)
 		}
 	}
 
@@ -355,7 +382,11 @@ func WordStreams(d DocFile) map[string][]byte {
 	// What an encrypted document says of its encryption is at the start
 	// of the table stream; room is left for it.
 	table := make([]byte, d.Reserve)
-	fc, lcb := make([]uint32, 93), make([]uint32, 93)
+	pairs := 93
+	if len(d.Comments) > 0 {
+		pairs = 113 // up to FibRgFcLcb2002's fcAtrdExtra
+	}
+	fc, lcb := make([]uint32, pairs), make([]uint32, pairs)
 	put := func(index int, data []byte) {
 		if len(data) == 0 {
 			return
@@ -411,6 +442,42 @@ func WordStreams(d DocFile) map[string][]byte {
 	}
 	put(6, plcfSed)
 	put(11, hdd)
+	if len(d.Comments) > 0 {
+		// Their references, each with an ATRDPre10 of 30 bytes whose
+		// ibst (bytes 20-21) names its author; their texts; the authors;
+		// and an ATRDPost10 of 18 bytes each, whose DTTM is the date.
+		ref := U32()
+		for _, r := range atnRefs {
+			ref = append(ref, U32(uint32(r))...)
+		}
+		ref = append(ref, U32(uint32(ccpText))...)
+		var authors []string
+		var extra []byte
+		for i := range atnRefs {
+			atrd := make([]byte, 30)
+			if i < len(d.Comments) {
+				authors = append(authors, d.Comments[i].Author)
+				le.PutUint16(atrd[20:], uint16(i))
+				extra = append(extra, Cat(U32(d.Comments[i].Date), make([]byte, 14))...)
+			}
+			ref = append(ref, atrd...)
+		}
+		put(4, ref)
+		var txt []byte
+		for _, s := range atnStarts {
+			txt = append(txt, U32(uint32(s))...)
+		}
+		put(5, txt)
+		var xsts []byte
+		for _, a := range authors {
+			w := utf16.Encode([]rune(a))
+			xsts = append(xsts, Cat(U16(uint16(len(w))), U16(w...))...)
+		}
+		put(36, xsts)
+		if d.CommentDates {
+			put(112, extra)
+		}
+	}
 	// A field table: the place of each field character in its story,
 	// then a Fld of two bytes for each, its character and, for 0x13, the
 	// field's type.
@@ -483,9 +550,9 @@ func WordStreams(d DocFile) map[string][]byte {
 	// The file information block.
 	fib := Cat(U16(0xA5EC, 0x00C1, 0, 0x0409, 0, 0x0200, 0x00BF, 0), make([]byte, 16), U16(14), make([]byte, 28), U16(22))
 	lw := make([]uint32, 22)
-	lw[3], lw[4], lw[5], lw[9], lw[10] = uint32(ccpText), uint32(ccpFtn), uint32(ccpHdd), uint32(ccpTxbx), uint32(ccpHdrTxbx)
+	lw[3], lw[4], lw[5], lw[7], lw[9], lw[10] = uint32(ccpText), uint32(ccpFtn), uint32(ccpHdd), uint32(ccpAtn), uint32(ccpTxbx), uint32(ccpHdrTxbx)
 	fib = append(fib, U32(lw...)...)
-	fib = append(fib, U16(93)...)
+	fib = append(fib, U16(uint16(pairs))...)
 	for i := range fc {
 		fib = append(fib, U32(fc[i], lcb[i])...)
 	}
@@ -517,6 +584,11 @@ type Word6Doc struct {
 	Lid       uint16
 	Text      string
 	Footnotes []string
+	// Headers are the stories of the headers and footers, each a
+	// paragraph; Comments, how many comments the document has (their
+	// references only).
+	Headers  []string
+	Comments int
 	// Runs are the runs of the text and of the footnotes after it, each
 	// footnote with the mark that ends it. Text they do not cover has no
 	// changes.
@@ -574,7 +646,36 @@ func (d Word6Doc) Stream() []byte {
 		notes += len(f) + 1
 	}
 	le.PutUint32(b[0x38:], uint32(notes))
+	// The stories of the headers and footers, after the notes, each with
+	// its paragraph mark.
+	var hdd []uint32
+	headers := 0
+	for _, h := range d.Headers {
+		hdd = append(hdd, uint32(headers))
+		body = append(body, h...)
+		body = append(body, 0x0D)
+		headers += len(h) + 1
+	}
+	le.PutUint32(b[0x3C:], uint32(headers))
 	b = append(b, body...)
+	if len(hdd) > 0 {
+		plc := U32(append(hdd, uint32(headers))...)
+		le.PutUint32(b[0xB0:], uint32(len(b)))
+		le.PutUint32(b[0xB4:], uint32(len(plc)))
+		b = append(b, plc...)
+	}
+	if d.Comments > 0 {
+		// The comments' references: a CP each and the end, then an ATRD
+		// of 20 bytes each (their text is not written).
+		var cps []uint32
+		for i := 0; i < d.Comments; i++ {
+			cps = append(cps, uint32(i))
+		}
+		plc := append(U32(append(cps, uint32(len(text)))...), make([]byte, 20*d.Comments)...)
+		le.PutUint32(b[0x78:], uint32(len(b)))
+		le.PutUint32(b[0x7C:], uint32(len(plc)))
+		b = append(b, plc...)
+	}
 	if len(refs) > 0 {
 		ref := append(U32(refs...), U32(uint32(len(text)))...)
 		for range refs {

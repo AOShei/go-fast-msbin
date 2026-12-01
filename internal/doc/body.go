@@ -50,6 +50,7 @@ type field struct {
 	inResult bool
 	href     string
 	equation bool // the field of an embedded equation that was read: its result, a picture, is left out
+	chart    bool // the field of an embedded Microsoft Graph chart that was read: its picture is left out too
 	// flt is the type number the file stores where the field begins, if
 	// it is one [MS-DOC] lists (typed); the field is known by it in any
 	// language its instruction is written in.
@@ -61,6 +62,10 @@ type field struct {
 	// linkedObject says the mark before its result names an embedded
 	// object that is a link to a file outside, which is counted as such.
 	linkedObject bool
+	// ffdata is where the data of a form field is in the Data stream
+	// (hasFF), named by a character 0x01 of its code.
+	ffdata uint32
+	hasFF  bool
 }
 
 // Bounds on fields.
@@ -134,6 +139,7 @@ type reader struct {
 	joined blocktext.Lines
 
 	equations  map[uint32]*equation // those read, by the number of their object
+	charts     []gofastcore.Block   // the blocks of charts read in the paragraph, to follow it
 	eqBytes    int                  // the bytes of equations in the paragraph being read
 	unmappedEq int                  // characters of equations that Unicode has nothing for
 
@@ -161,8 +167,9 @@ type reader struct {
 	high     rune // the first half of a surrogate pair
 	dels     []deletion
 	fields   []field
-	codes    []string // the codes of the fields that ended in it
-	inCell   bool     // it is in a table cell: its text is charged with the table
+	codes    []string           // the codes of the fields that ended in it
+	choices  []gofastcore.Block // the entries of drop-down form fields that ended in it
+	inCell   bool               // it is in a table cell: its text is charged with the table
 
 	// The properties of the run read last, by what they were made from.
 	lastStyle *style
@@ -172,7 +179,10 @@ type reader struct {
 	lastChp   chp
 	prm0      [3]byte // the single change of a piece, as modifier gives it
 
-	ftnSeen, ednSeen int // notes numbered so far
+	// The numbering of notes (noteNumber): the last number given of each
+	// kind, the section it was in, and whether the count has begun.
+	noteValue, noteSect [2]int
+	noteInit            [2]bool
 
 	pics    []inlinePic  // pictures in the line of the paragraph being read
 	hid     [][2]int64   // the runs of hidden text of the paragraph being read: from, and up to
@@ -763,6 +773,11 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// of it stands.
 					if c.hasPic && !c.data && (c.ole2 || c.obj) && n <= maxFieldDepth {
 						f.equation = r.equation(a, c.pic)
+						// A Microsoft Graph chart: read in place, as a
+						// slide's is, its blocks after the paragraph.
+						if !f.equation && isGraph(f.code) {
+							f.chart = r.chart(c.pic)
+						}
 					}
 				}
 				continue
@@ -775,16 +790,17 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// shows carries as a link: it is no note. An .docx
 					// file keeps a link as an element, not as a field.
 					if code := strings.TrimSpace(string(f.code)); code != "" && n <= maxFieldDepth && hyperlink(f.code) == "" {
+						r.codes = append(r.codes, code)
 						// A drop-down list of a form: what is chosen is
 						// the field's result, and so is text; the entries
-						// to choose from are in the Data stream, not read.
+						// to choose from, in the form field's data, are a
+						// choices note after the field's code, with the
+						// field's name, as go-fast-rtf and go-fast-odf
+						// give theirs. Where its data cannot be read, the
+						// list is counted.
 						if strings.HasPrefix(code, "FORMDROPDOWN") {
-							if r.unread == nil {
-								r.unread = map[string]int{}
-							}
-							r.unread[unit.UnreadDropDowns]++
+							r.dropDown(&f)
 						}
-						r.codes = append(r.codes, code)
 					}
 				}
 				continue
@@ -807,6 +823,11 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 						f = &r.fields[k]
 						break
 					}
+				}
+				if u == chPicture && c.spec && c.data && c.hasPic {
+					// The data of a form field: where it is in the Data
+					// stream.
+					f.ffdata, f.hasFF = c.pic, true
 				}
 				if u >= 0x20 && !c.spec && u < 0xD800 {
 					if len(f.code) < maxFieldCode {
@@ -833,8 +854,8 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chSymbol && c.sym:
 				r.attr(a)
 				r.symbol(c.symFont, rune(c.symChar))
-			case u == chPicture && len(r.fields) > 0 && r.fields[len(r.fields)-1].equation:
-				// The picture of an equation that was read.
+			case u == chPicture && len(r.fields) > 0 && (r.fields[len(r.fields)-1].equation || r.fields[len(r.fields)-1].chart):
+				// The picture of an equation or a chart that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
 				r.pics = append(r.pics, inlinePic{c.pic, c.vanish, r.inInclude(), r.linkHref()})
 			case u == chShape && r.inInclude():
@@ -927,6 +948,61 @@ func (r *reader) equation(a attrs, id uint32) bool {
 	r.eqBytes += len(eq.text)
 	r.unmappedEq += eq.unmapped
 	r.removed += eq.removed
+	return true
+}
+
+// dropDown gives the entries of a drop-down form field as a choices note
+// with the field's name, or counts the list where its data cannot be read.
+func (r *reader) dropDown(f *field) {
+	if f.hasFF {
+		if ff, ok := readFormField(r.d.dataStream(), f.ffdata); ok && ff.kind == 2 {
+			var lines []string
+			for _, e := range ff.entries {
+				if e, _ = clean.String([]byte(e), clean.Prose); e != "" {
+					lines = append(lines, e)
+				}
+			}
+			if len(lines) == 0 {
+				return
+			}
+			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: strings.Join(lines, "\n"),
+				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteChoices}}
+			if name, _ := clean.String([]byte(ff.name), clean.Prose); name != "" {
+				b.Attrs[gofastcore.AttrField] = r.lost.Name(name)
+			}
+			r.choices = append(r.choices, b)
+			return
+		}
+	}
+	if r.unread == nil {
+		r.unread = map[string]int{}
+	}
+	r.unread[unit.UnreadDropDowns]++
+}
+
+// isGraph reports whether a field's code embeds a Microsoft Graph chart
+// (EMBED MSGraph.Chart.8, and the versions before it).
+func isGraph(code []byte) bool {
+	s := strings.TrimSpace(string(code))
+	if len(s) < 5 || !strings.EqualFold(s[:5], "EMBED") {
+		return false
+	}
+	return len(s) > 5 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(s[5:])), "msgraph.chart")
+}
+
+// chart reads the Microsoft Graph chart of the object with the given
+// number, keeping its blocks to follow the paragraph; it reports whether
+// it read one.
+func (r *reader) chart(id uint32) bool {
+	if r.d.cfg.Chart == nil || len(r.charts) >= maxEquations {
+		return false
+	}
+	blocks, cut, ok := r.d.cfg.Chart(r.ctx, id)
+	if !ok {
+		return false
+	}
+	r.charts = append(r.charts, blocks...)
+	r.cut = r.cut || cut
 	return true
 }
 
@@ -1041,6 +1117,33 @@ func (r *reader) linkHref() string {
 // thematic break is no break between topics (as go-fast-ooxml and
 // go-fast-rtf give one only in the body).
 func (r *reader) inBody() bool { return r.root == nil && !r.hdr && !r.inCell }
+
+// noteNumber gives the number of the next note of a kind (0 footnotes, 1
+// endnotes) the program numbers, whose reference is at cp in the main
+// text. The count runs through the document in the order the notes are
+// referred to, from the first section's first number, and begins again
+// at a section that restarts it or names a first number of its own, as
+// go-fast-ooxml counts notes; a restart on each page goes on (there are
+// no pages here).
+func (r *reader) noteNumber(kind int, cp int64) string {
+	d := r.d
+	if !r.noteInit[kind] {
+		r.noteInit[kind] = true
+		r.noteValue[kind] = d.effectiveNotes(kind, 0).start - 1
+	}
+	section := d.sectionOf(cp)
+	for r.noteSect[kind] < section {
+		r.noteSect[kind]++
+		next := r.noteSect[kind]
+		if next < len(d.sectNotes) {
+			if pr := d.effectiveNotes(kind, next); d.sectNotes[next][kind].start != 0 || pr.restart == rncRstSect {
+				r.noteValue[kind] = pr.start - 1
+			}
+		}
+	}
+	r.noteValue[kind]++
+	return formatNumber(r.noteValue[kind], d.effectiveNotes(kind, section).format)
+}
 
 // rootReader returns the reader of the body.
 func (r *reader) rootReader() *reader {
@@ -1164,6 +1267,10 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode}})
 	}
 	r.codes = r.codes[:0]
+	for _, b := range r.choices {
+		add(b)
+	}
+	r.choices = r.choices[:0]
 	// Pictures in the line of the text.
 	for _, pic := range r.pics {
 		if b, ok := r.inline(pic.at, pic.include, pic.href); ok {
@@ -1174,6 +1281,10 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		}
 	}
 	r.pics = r.pics[:0]
+	// The charts read in the paragraph, after its pictures, as a slide
+	// gives a chart where its picture stands.
+	out = append(out, r.charts...)
+	r.charts = r.charts[:0]
 	if r.hdr {
 		// What is anchored in a header: its pictures and text boxes.
 		return append(out, r.anchored(cp0, end)...)
@@ -1185,30 +1296,28 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 	d := r.d
 	// Footnotes and endnotes: numbered in the order they are referred to,
 	// those the program numbers.
-	note := func(n *notes, base, length int64, seen *int, roman bool) {
+	note := func(n *notes, base, length int64, kind int) {
 		from, to := n.between(cp0, end+1)
 		for i := from; i < to && i+1 < len(n.text); i++ {
 			lo, hi := base+n.text[i], base+n.text[i+1]
 			if hi > base+length || hi <= lo {
 				continue
 			}
-			// A note the program numbers has its number; one with a mark
-			// of its author's begins with that mark, in its own text.
+			// A note the program numbers has its number, counted as the
+			// document and its sections say (format, first number,
+			// restart), as go-fast-ooxml counts them; one with a mark of
+			// its author's begins with that mark, in its own text.
 			marker := ""
 			if n.auto[i] {
-				*seen++
-				marker = strconv.Itoa(*seen)
-				if roman {
-					marker = strings.ToLower(formatNumber(*seen, "lowerRoman"))
-				}
+				marker = r.rootReader().noteNumber(kind, n.refs[i])
 			}
 			text, spans, display, beside := r.lines(lo, hi)
 			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
 			out = append(out, beside...)
 		}
 	}
-	note(&d.ftn, d.ftnAt, d.f.ccpFtn, &r.ftnSeen, false)
-	note(&d.edn, d.ednAt, d.f.ccpEdn, &r.ednSeen, true)
+	note(&d.ftn, d.ftnAt, d.f.ccpFtn, 0)
+	note(&d.edn, d.ednAt, d.f.ccpEdn, 1)
 	from, to := d.atn.between(cp0, end+1)
 	for i := from; i < to && i+1 < len(d.atn.text); i++ {
 		lo, hi := d.atnAt+d.atn.text[i], d.atnAt+d.atn.text[i+1]
@@ -1221,6 +1330,9 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			if author := name(d.authors[who]); author != "" {
 				b.Attrs[gofastcore.AttrAuthor] = author
 			}
+		}
+		if i < len(d.atnDate) && d.atnDate[i] != "" {
+			b.Attrs[gofastcore.AttrDate] = d.atnDate[i] // as go-fast-ooxml gives w:date
 		}
 		add(b)
 		out = append(out, beside...)

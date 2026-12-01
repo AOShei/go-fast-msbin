@@ -65,6 +65,11 @@ const (
 	fcPlcfFldEdn     = 48
 	fcDggInfo        = 50
 	fcSttbfRMark     = 51
+	// fcAtrdExtra (FibRgFcLcb2002, the 113th pair: after FibRgFcLcb2000's
+	// 108, fcUnused1, fcPlcfPgp, fcPlcfuim and fcPlfguidUim): an
+	// ATRDPost10 of 18 bytes for each comment, in the order of PlcfandRef,
+	// with its date ([MS-DOC] 2.5.8, 2.9.6).
+	fcAtrdExtra      = 112
 	fcPlcftxbxTxt    = 56
 	fcPlcfFldTxbx    = 57
 	fcPlcfHdrtxbxTxt = 58

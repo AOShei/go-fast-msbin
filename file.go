@@ -58,6 +58,7 @@ type File struct {
 	projects    [][]string           // the storages that hold a VBA project
 	vba         int                  // VBA projects, said as active content
 	metaDamaged []string             // the property streams that could not be read to their end
+	wordCharts  map[string]bool      // the objects of a Word document read as charts, by their storages' names
 	custom      []customProp         // the properties the author or a program defined
 	objects     []embed.Object       // the embedded objects
 	wordData    []byte               // a Word document's data stream, where it had to be decrypted
@@ -274,7 +275,7 @@ func (f *File) reader() (*session, error) {
 			b, _, _ := unit.ReadAll(s, s.Size())
 			return b
 		}
-		cfg := doc.Config{HasStored: f.hasStored(), Data: data, Equation: f.wordEquation, LinkedObject: f.wordLinked(),
+		cfg := doc.Config{HasStored: f.hasStored(), Data: data, Equation: f.wordEquation, Chart: f.wordChart, LinkedObject: f.wordLinked(),
 			Stored: f.readStored}
 		// The table stream the document names, read once.
 		table := func(name string) []byte {
@@ -319,9 +320,32 @@ func (f *File) graph(ctx context.Context, storage []byte) (blocks []gofastcore.B
 	if err != nil {
 		return nil, false, false
 	}
-	s, err := cf.Open("Workbook")
+	return f.graphIn(ctx, cf)
+}
+
+// wordChart reads the Microsoft Graph chart of the object of a Word
+// document with the given number, in place, as a slide's is read; one it
+// reads is no embedded file (wordCharts).
+func (f *File) wordChart(ctx context.Context, id uint32) (blocks []gofastcore.Block, cut, ok bool) {
+	blocks, cut, ok = f.graphIn(ctx, f.cf, "ObjectPool", "_"+strconv.FormatUint(uint64(id), 10))
+	if ok {
+		f.mu.Lock()
+		if f.wordCharts == nil {
+			f.wordCharts = map[string]bool{}
+		}
+		f.wordCharts["_"+strconv.FormatUint(uint64(id), 10)] = true
+		f.mu.Unlock()
+	}
+	return blocks, cut, ok
+}
+
+// graphIn reads the chart in the storage of a compound file at path (its
+// root for none).
+func (f *File) graphIn(ctx context.Context, cf *cfb.File, path ...string) (blocks []gofastcore.Block, cut, ok bool) {
+	in := func(name string) []string { return append(append([]string(nil), path...), name) }
+	s, err := cf.Open(in("Workbook")...)
 	if err != nil {
-		if s, err = cf.Open("Book"); err != nil {
+		if s, err = cf.Open(in("Book")...); err != nil {
 			return nil, false, false
 		}
 	}
@@ -642,7 +666,10 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 		// An equation that is read is in its paragraph, and no file.
 		objects = make([]embed.Object, 0, len(f.objects))
 		for _, o := range f.objects {
-			if _, _, ok := equationIn(f.cf, o.Path...); !ok {
+			f.mu.Lock()
+			chart := len(o.Path) == 2 && f.wordCharts[o.Path[1]]
+			f.mu.Unlock()
+			if _, _, ok := equationIn(f.cf, o.Path...); !ok && !chart {
 				objects = append(objects, o)
 			}
 		}

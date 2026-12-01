@@ -30,6 +30,10 @@ type Config struct {
 	// Unicode has nothing for. ok is false for an object that holds no
 	// equation that can be read.
 	Equation func(id uint32) (text string, unmapped int, ok bool)
+	// Chart reads the Microsoft Graph chart of the embedded object with
+	// the given number into its blocks (a table with the role chart and
+	// its captions); ok is false where it is none or cannot be read.
+	Chart func(ctx context.Context, id uint32) (blocks []gofastcore.Block, cut, ok bool)
 	// LinkedObject reports whether the embedded object with the given
 	// number is a link to a file outside, which is counted as one where
 	// the embedded objects are.
@@ -64,6 +68,7 @@ type Doc struct {
 	ftn, edn  notes
 	atn       notes
 	atnAuthor []uint16 // of each comment, its author's number
+	atnDate   []string // of each comment, when it was made, where the file says (Word 2002 on)
 	authors   []string // of comments
 	revisers  []string // of tracked changes
 	hdd       []int64  // where each header and footer begins, in its story
@@ -82,6 +87,12 @@ type Doc struct {
 	// and even pages (the Dop's fFacingPages); facingKnown, that the Dop
 	// could be read.
 	facing, facingKnown bool
+	// notePr is how the document numbers its footnotes and endnotes;
+	// sectStarts, where each section begins in the main text, and
+	// sectNotes, what each says of it.
+	notePr     [2]notePr
+	sectStarts []int64
+	sectNotes  [][2]notePr
 
 	damaged []string
 }
@@ -194,15 +205,26 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 			}
 		}
 		d.atn.text, _ = plc(f.part(table, fcPlcfandTxt), 0)
+		// When each was made: Word 2002 and later keep an ATRDPost10 for
+		// each, in the same order, which begins with its DTTM.
+		if extra := f.part(table, fcAtrdExtra); len(extra) >= 18 {
+			d.atnDate = make([]string, len(d.atn.refs))
+			for i := range d.atnDate {
+				if 18*i+4 <= len(extra) {
+					d.atnDate[i] = dttm(le.Uint32(extra[18*i:]))
+				}
+			}
+		}
 	}
 	d.authors = xsts(f.part(table, fcGrpXstAtnOwner))
 	d.revisers = sttb(f.part(table, fcSttbfRMark))
 	d.hdd, _ = plc(f.part(table, fcPlcfHdd), 0)
 	d.fields = d.readFieldTypes()
-	d.titlePage = readSections(f.part(table, fcPlcfSed), stream)
+	d.titlePage, d.sectStarts, d.sectNotes = readSections(f.part(table, fcPlcfSed), stream)
 	if dop := f.part(table, fcDop); len(dop) > 0 {
 		d.facing, d.facingKnown = dop[0]&1 != 0, true
 	}
+	d.notePr = readNotePr(f.part(table, fcDop), f.nFib)
 
 	d.drawing = d.readDrawing()
 	var past int
@@ -281,21 +303,84 @@ func (d *Doc) fieldType(cp int64) (byte, bool) {
 	return 0, false
 }
 
-// sprmSFTitlePage says a section has a different first page.
-const sprmSFTitlePage = 0x300A
+// The changes to a section that are read ([MS-DOC] 2.6.4).
+const (
+	sprmSFTitlePage = 0x300A // the section has a different first page
+	sprmSRncFtn     = 0x303C // when footnote numbering restarts (Rnc)
+	sprmSRncEdn     = 0x303E // when endnote numbering restarts
+	sprmSNFtn       = 0x503F // the first footnote number
+	sprmSNfcFtnRef  = 0x5040 // the number format of footnotes (MSONFC)
+	sprmSNEdn       = 0x5041 // the first endnote number
+	sprmSNfcEdnRef  = 0x5042 // the number format of endnotes
+)
+
+// Rnc: when the numbering of notes restarts ([MS-DOC] 2.9.229).
+const (
+	rncUnset   int8 = -1 // the section does not say
+	rncCont    int8 = 0  // it goes on from the section before
+	rncRstSect int8 = 1  // it restarts in each section
+	rncRstPage int8 = 2  // on each page: there are no pages here, so the count goes on
+)
+
+// notePr is how the notes of one kind (footnotes, endnotes) are
+// numbered: their format, the first number, when the count restarts. A
+// zero format or start, or rncUnset, says nothing.
+type notePr struct {
+	format  string
+	start   int
+	restart int8
+}
+
+// readNotePr reads how the document numbers its footnotes [0] and
+// endnotes [1]: for files of Word 97 and 2000 (nFib up to 0x00D9), from
+// the Dop's rncFtn and nFtn (in its third and fourth bytes), rncEdn and
+// nEdn (at byte 52) and Dop97's nfcFtnRef and nfcEdnRef (at bytes 492
+// and 494; [MS-DOC] 2.7.2, 2.7.4); later versions keep them in the
+// sections, and the defaults hold here: footnotes in Arabic numerals,
+// endnotes in lower-case Roman, from 1, continuously, as go-fast-ooxml's
+// defaults.
+func readNotePr(dop []byte, nFib uint16) (pr [2]notePr) {
+	pr[0] = notePr{format: "decimal", start: 1, restart: rncCont}
+	pr[1] = notePr{format: "lowerRoman", start: 1, restart: rncCont}
+	if nFib > 0x00D9 {
+		return pr
+	}
+	read := func(k int, at int) {
+		if at+2 <= len(dop) {
+			v := le.Uint16(dop[at:])
+			pr[k].restart = int8(v & 3)
+			if n := int(v >> 2); n > 0 {
+				pr[k].start = n
+			}
+		}
+	}
+	read(0, 2)
+	read(1, 52)
+	if len(dop) >= 496 {
+		pr[0].format = nfcFormat(byte(le.Uint16(dop[492:])))
+		pr[1].format = nfcFormat(byte(le.Uint16(dop[494:])))
+	}
+	return pr
+}
 
 // readSections reads the section table (PlcfSed, [MS-DOC] 2.8.26): for
 // each section, a Sed of twelve bytes whose fcSepx says where its
 // properties are in the WordDocument stream (a Sepx: their length in two
 // bytes, then the properties), or is -1 where it has none. It returns
-// whether each section has a different first page.
-func readSections(b, stream []byte) []bool {
+// whether each section has a different first page, where each begins,
+// and how each numbers its footnotes [0] and endnotes [1], where it says.
+func readSections(b, stream []byte) (title []bool, starts []int64, notes [][2]notePr) {
 	cps, data := plc(b, 12)
 	if len(cps) < 2 {
-		return nil
+		return nil, nil, nil
 	}
 	n := min(len(cps)-1, len(data)/12, maxNotes)
 	out := make([]bool, n)
+	starts = cps[:n]
+	notes = make([][2]notePr, n)
+	for i := range notes {
+		notes[i] = [2]notePr{{restart: rncUnset}, {restart: rncUnset}}
+	}
 	for i := range out {
 		at := int64(int32(le.Uint32(data[12*i+2:])))
 		if at < 0 || at+2 > int64(len(stream)) {
@@ -307,13 +392,51 @@ func readSections(b, stream []byte) []bool {
 		}
 		end := min(at+2+size, int64(len(stream)))
 		eachSprm(stream[at+2:end], func(op uint16, arg []byte) bool {
-			if op == sprmSFTitlePage && len(arg) > 0 {
+			switch {
+			case op == sprmSFTitlePage && len(arg) > 0:
 				out[i] = arg[0] != 0
+			case op == sprmSRncFtn && len(arg) > 0:
+				notes[i][0].restart = int8(arg[0] & 3)
+			case op == sprmSRncEdn && len(arg) > 0:
+				notes[i][1].restart = int8(arg[0] & 3)
+			case op == sprmSNFtn && len(arg) >= 2:
+				notes[i][0].start = int(le.Uint16(arg))
+			case op == sprmSNEdn && len(arg) >= 2:
+				notes[i][1].start = int(le.Uint16(arg))
+			case op == sprmSNfcFtnRef && len(arg) >= 2:
+				notes[i][0].format = nfcFormat(byte(le.Uint16(arg)))
+			case op == sprmSNfcEdnRef && len(arg) >= 2:
+				notes[i][1].format = nfcFormat(byte(le.Uint16(arg)))
 			}
 			return true
 		})
 	}
-	return out
+	return out, starts, notes
+}
+
+// effectiveNotes returns how notes of a kind (0 footnotes, 1 endnotes)
+// are numbered in a section: what it says over what the document says.
+func (d *Doc) effectiveNotes(kind, section int) notePr {
+	pr := d.notePr[kind]
+	if section < len(d.sectNotes) {
+		own := d.sectNotes[section][kind]
+		if own.format != "" {
+			pr.format = own.format
+		}
+		if own.start != 0 {
+			pr.start = own.start
+		}
+		if own.restart != rncUnset {
+			pr.restart = own.restart
+		}
+	}
+	return pr
+}
+
+// sectionOf returns the section a character of the main text is in.
+func (d *Doc) sectionOf(cp int64) int {
+	i := sort.Search(len(d.sectStarts), func(i int) bool { return d.sectStarts[i] > cp }) - 1
+	return max(i, 0)
 }
 
 // switchedOff reports whether the header or footer story with the given

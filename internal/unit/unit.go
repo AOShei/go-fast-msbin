@@ -134,6 +134,10 @@ const (
 	// MathType ("Equation Native") and is not read as text: not a file to
 	// hand on (go-fast-core's oleobject).
 	UnreadEquations = "equation"
+	// The comments and the headers and footers of a Word 6/95 document,
+	// which this library does not read.
+	UnreadComments6 = "comment (Word 6/95)"
+	UnreadHeaders6  = "header or footer (Word 6/95)"
 	// Speaker notes are text: what a notes page shows besides its text
 	// and tables is counted and not read, by the kinds go-fast-ooxml
 	// names, word for word.
@@ -151,6 +155,8 @@ var unreadMany = map[string]string{
 	UnreadTextBoxes5:    "text boxes of Excel 5/95",
 	UnreadDropDowns:     "drop-down lists of form fields (their entries)",
 	UnreadEquations:     "equations",
+	UnreadComments6:     "comments (Word 6/95)",
+	UnreadHeaders6:      "headers or footers (Word 6/95)",
 	UnreadNotesPictures: "pictures in speaker notes",
 	UnreadNotesCharts:   "charts in speaker notes",
 	UnreadNotesObjects:  "objects in speaker notes",

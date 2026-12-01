@@ -34,13 +34,19 @@ type pptDeck struct {
 	slides  []pptSlide        // in order
 	objects map[uint32][]byte // other objects, by persist number
 	omit    bool              // title slides show no date, footer or number
-	// notesMaster is the drawing of the notes master, or nil for none.
+	// notesMaster is the drawing of the notes master, or nil for none;
+	// handout, of the handout master.
 	notesMaster []byte
+	handout     []byte
 }
 
 // pptNotesMaster is the persist number of a test presentation's notes
 // master.
 const pptNotesMaster = 3
+
+// pptHandout is the persist number of a test presentation's handout
+// master.
+const pptHandout = 4
 
 // pptSlide is a slide of a test presentation.
 type pptSlide struct {
@@ -92,6 +98,12 @@ func (d pptDeck) all() map[uint32][]byte {
 		objects[pptNotesMaster] = t.PPTContainer(t.PPTNotes, 0, t.PPTAtom(0x03F1, 0, t.U32(0, 0)...), d.notesMaster)
 		atom = append([]byte(nil), atom...)
 		copy(atom[8+24:], t.U32(pptNotesMaster))
+	}
+	if d.handout != nil {
+		// The document names its handout master (handoutMasterPersistIdRef).
+		objects[pptHandout] = t.PPTContainer(0x0FC9, 0, d.handout)
+		atom = append([]byte(nil), atom...)
+		copy(atom[8+28:], t.U32(pptHandout))
 	}
 	doc := [][]byte{atom}
 	doc = append(doc, d.doc...)
@@ -1222,4 +1234,25 @@ func TestEmptyTitleInOutline(tt *testing.T) {
 		texts = append(texts, b.Text)
 	}
 	wantLines(tt, "blocks", texts, []string{"First point", "Second point"})
+}
+
+// The handout master's header, footer and own text are given once, with
+// the first slide, as go-fast-ooxml gives a .pptx handout master; its
+// date and page number placeholders are not given. A footer the notes
+// record (which handouts share) does not show is declared hidden.
+func TestHandoutMaster(tt *testing.T) {
+	handout := t.PPTShapes(
+		t.PPTShape{Top: 0, Left: 100, Right: 2000, Bottom: 200, Placeholder: 10, Text: t.PPTText(4, "Course handout")}.Bytes(),
+		t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Placeholder: 9, Text: t.PPTText(4, "Author name")}.Bytes(),
+		t.PPTShape{Top: 4000, Left: 3000, Right: 4000, Bottom: 4200, Placeholder: 7, Text: t.PPTText(4, "1 May")}.Bytes(),
+	)
+	slide := func(title string) pptSlide {
+		return pptSlide{outline: t.PPTText(0, title), layout: 1,
+			shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}}
+	}
+	deck := pptDeck{handout: handout, slides: []pptSlide{slide("One"), slide("Two")},
+		doc: [][]byte{t.PPTContainer(t.PPTHeadFoot, 4, t.PPTHeadFootAtom(0x10))}}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	wantLines(tt, "first slide", slideLines(&doc.Parts[0]), []string{"heading1 One", "header Course handout", "footer hidden Author name"})
+	wantLines(tt, "second slide", slideLines(&doc.Parts[1]), []string{"heading1 Two"})
 }

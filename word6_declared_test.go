@@ -250,3 +250,19 @@ func TestWord6Bullets(tt *testing.T) {
 		}
 	}
 }
+
+// A document of Word 6 or 95 says it has comments and headers or footers,
+// which this library does not read (input.unread_content), until the
+// Word 6 specification is to hand: its comments by their references, its
+// headers and footers by the stories of them that have text.
+func TestWord6UnreadCommentsAndHeaders(tt *testing.T) {
+	text := "Body text.\r"
+	doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409, Text: text,
+		Headers: []string{"", "The header", "", "Page footer"}, Comments: 2}.Stream()}), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "2 comments (Word 6/95), 2 headers or footers (Word 6/95)" {
+		tt.Errorf("%+v", doc.Warnings)
+	}
+	if doc.Parts[0].Blocks[0].Text != "Body text." || len(doc.Parts[0].Blocks) != 1 {
+		tt.Errorf("%+v", doc.Parts[0].Blocks)
+	}
+}

@@ -9,6 +9,51 @@ minor version may change the API.
 
 ### Added
 
+- The handout master of a presentation gives its header, footer and text
+  of its own once, with the first slide, as `header` and `footer`
+  (declared `hidden` where the record of what notes pages and handouts
+  show says so), as go-fast-ooxml gives a .pptx handout master (O10). It
+  was not read. In the corpus 40 development presentations gain 49
+  headers and footers (most the author's name in the footer) and 11 held
+  out 16.
+- A drop-down form field of a Word document gives its entries as a
+  `choices` note after its paragraph, one per line, with the field's name
+  in `field`, from its form field data, as go-fast-rtf and go-fast-odf
+  give theirs; what was chosen is the field's result, text, as before.
+  They were counted in `input.unread_content`, as they still are where
+  the data cannot be read. In the corpus 7 development documents gain 17
+  lists.
+- A Microsoft Graph chart embedded in a Word document (`EMBED
+  MSGraph.Chart.8`) is read in place from its datasheet, as on a slide: a
+  chart table after the paragraph where its picture stands, in place of
+  the picture; it is no longer an embedded file nobody reads. In the
+  corpus 2 development documents gain 10 charts.
+- A comment of a Word document saved by Word 2002 or later says when it
+  was made (`Attrs["date"]`, from the ATRDPost10 of the file's
+  `AtrdExtra`), as go-fast-ooxml gives `w:date`. In the corpus 16
+  development and 2 held-out documents gain dates.
+- The text of a WordArt shape in a Word document (`gtextUNICODE`: a
+  watermark is one, in a header) is the shape's text, a paragraph a line
+  after the paragraph it is anchored in, a line of the header in a
+  header, as the readers of workbooks and presentations give it and as
+  go-fast-ooxml and go-fast-rtf give theirs. It was left out without a
+  word. In the corpus 12 development documents gain it (11 header or
+  footer lines, 3 paragraphs; a watermark repeated in each section's
+  header is given once, as every header text is) and 2 held out.
+- Word's horizontal line (Format, Borders and Shading, Horizontal Line: a
+  shape in the line of the text its properties mark one, `fHorizRule`)
+  is a `thematic_break` in the body, as go-fast-ooxml gives `o:hr` and
+  go-fast-rtf `fHorizRule`; it gave nothing, or the picture of the line
+  where it had one. In a table, a header, a note or a text box it stays
+  as it was. In the corpus 5 development documents gain 9 breaks and 1
+  held-out document 4.
+- A Word 6/95 document says what it has that this library does not
+  read: its comments ("3 comments (Word 6/95)", counted by their
+  references) and its headers and footers (the stories of them with
+  text, "2 headers or footers (Word 6/95)"), in `input.unread_content`.
+  They were lost without a word; reading them waits for the Word 6
+  specification. In the corpus 17 development and 5 held-out documents
+  gain the warning.
 - **`Image.Href`** (go-fast-core v0.1.33): a picture that is itself a link
   says where it leads, whether or not `Options.Spans` is set (it is a
   field of the image, not a span, as go-fast-rtf gives it), and is charged
@@ -246,6 +291,16 @@ minor version may change the API.
 
 ### Fixed
 
+- In a Word document of Word 97 to 2003, footnotes and endnotes are
+  numbered as the document says: in its format (Arabic, Roman, letters,
+  Chicago's *, †, ‡, §), from its first number, restarting in each
+  section where it says so, as go-fast-ooxml reads `numFmt`, `numStart`
+  and `numRestart`: from the Dop for files of Word 97 and 2000, from the
+  sections for later ones. They were always 1, 2, 3 and i, ii, iii, one
+  count for the whole document. Against the .docx twins read by
+  go-fast-ooxml, 113 more footnotes are the same (1,916 to 2,029); in the
+  corpus 4 development documents and 1 held out change. Word 6/95
+  documents keep 1, 2, 3.
 - Fixed bounds that left content out without a word now say so
   (`limit.exceeded`), as the others do: in a Word document the store of
   pictures (65,536), the shapes of the drawings (65,536), the footnotes,

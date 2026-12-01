@@ -181,6 +181,12 @@ func FuzzWord(f *testing.F) {
 	f.Add(streams["WordDocument"], streams["1Table"])
 	narrow := msbintest.WordStreams(msbintest.DocFile{Styles: docStyles, Narrow: true, Main: []msbintest.DocPara{{Text: "one byte each", Style: 2}}})
 	f.Add(narrow["WordDocument"], narrow["1Table"])
+	// Saved fast: pieces with a single change of their own (a Prm0) and
+	// with a list of changes (a Prm1).
+	fast := msbintest.WordStreams(msbintest.DocFile{Styles: docStyles, Main: []msbintest.DocPara{{Text: "Kept gone italic kept."}, {Text: "A heading"}},
+		Prcs:   [][]byte{msbintest.Sprm(0x0835, 1)},
+		Pieces: []msbintest.DocPiece{{CP: 0, Prm: 1}, {CP: 5, Prm: 0x5C<<1 | 1<<8}, {CP: 10, Prm: 0x56<<1 | 1<<8}, {CP: 17}, {CP: 23, Prm: 0x78<<1 | 1<<8}}})
+	f.Add(fast["WordDocument"], fast["1Table"])
 	f.Fuzz(func(t *testing.T, word, table []byte) {
 		if len(word)+len(table) > 1<<20 {
 			return

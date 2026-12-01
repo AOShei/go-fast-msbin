@@ -27,6 +27,15 @@ minor version may change the API.
 
 ### Fixed
 
+- In a Word document of Word 97 to 2003 saved with "fast save", a piece
+  of the text that changes the properties of all its text with a single
+  change of its own (a `Prm0`, [MS-DOC] 2.9.215) has that change read,
+  as the same change in the text's own properties is: text it hides is
+  declared `hidden`, text it marks deleted is given as a deletion note,
+  a paragraph it gives an outline level is a heading, and its bold,
+  italic and the like are spans with `Options.Spans`. Before, such a
+  change was ignored; a piece that names a list of changes (a `Prm1`)
+  was already read.
 - In a Word document of Word 97 to 2003, a picture in a header or
   footer is an `image` block among the header's or footer's blocks,
   after the paragraph it is in, with its description and what the file

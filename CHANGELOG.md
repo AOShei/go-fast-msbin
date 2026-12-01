@@ -11,7 +11,10 @@ minor version may change the API.
 
 - `input.external_reference` counts pictures linked to a file or an
   address (the shape's `pibFlags` says the picture is linked), in the
-  three formats, and in Word documents the fields that bring in a file:
+  three formats (in a presentation, on its slides and masters and not on
+  its notes pages: speaker's notes are text with their formatting, as
+  current PowerPoint lets them be, in a .ppt file as in a .pptx one),
+  and in Word documents the fields that bring in a file:
   `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` and `IMPORT`, as
   go-fast-rtf counts them. A linked picture that is the result of an
   `INCLUDEPICTURE` field, and a `LINK` field whose object is a linked

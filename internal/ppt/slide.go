@@ -98,6 +98,7 @@ type slideReader struct {
 	budget    bool
 	programs  int
 	linked    int      // pictures linked to files outside the presentation
+	onNotes   bool     // the shapes being read are a notes page's
 	damaged   []string // what could not be read
 	texts     []int    // where each text of the slide begins in the outline
 	indexed   bool
@@ -756,9 +757,12 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				if v, ok := props.Value(officeart.PropBlip); ok {
 					it.blip = int(v)
 				}
-				if props.Linked() {
+				if props.Linked() && !s.onNotes {
 					// A picture linked to a file outside the
 					// presentation: counted, and nothing is fetched.
+					// Speaker's notes are text, as PowerPoint lets
+					// them be: what a notes page links to is not
+					// counted.
 					s.linked++
 				}
 				it.hidden = props.Hidden() || len(groups) > 0 && groups[len(groups)-1].hidden
@@ -1041,7 +1045,10 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		if page, ok := d.object(at); ok && page.Type == rtNotes {
 			was := s.hf
 			s.hf = d.notesHF
-			for _, it := range s.shapes(drawingOf(page)) {
+			s.onNotes = true
+			items := s.shapes(drawingOf(page))
+			s.onNotes = false
+			for _, it := range items {
 				// The header, the footer, the date and the number of the
 				// printed page are not notes.
 				kind := gofastcore.KindNote

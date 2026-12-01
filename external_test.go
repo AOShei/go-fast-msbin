@@ -48,9 +48,10 @@ func TestWorkbookLinkedPicture(tt *testing.T) {
 	}
 }
 
-// A picture of a slide, of a notes page or of a master linked to a file
-// outside the presentation is counted as a link, once however many
-// slides show the master's.
+// A picture of a slide or of a master linked to a file outside the
+// presentation is counted as a link, once however many slides show the
+// master's. Speaker's notes are text: a picture a notes page links to is
+// not counted.
 func TestPresentationLinkedPictures(tt *testing.T) {
 	group, pictures := t.PPTPictures(t.PNG(4, 3))
 	picture := func(props ...t.ArtProp) []byte {
@@ -73,13 +74,19 @@ func TestPresentationLinkedPictures(tt *testing.T) {
 	streams := deck.file().Streams()
 	streams["Pictures"] = pictures
 	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
-	if got, want := externalWarning(doc), "3 links to files outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "2 links to files outside the document; nothing was fetched"; got != want {
 		tt.Errorf("got %q, want %q", got, want)
 	}
 	// With the first slide only, the master's picture and the slide's.
 	doc = mustExtract(tt, cfbtest.Compound(streams), &gofastcore.Options{Parts: gofastcore.PartRange{First: 1, Last: 1}})
 	if got, want := externalWarning(doc), "2 links to files outside the document; nothing was fetched"; got != want {
 		tt.Errorf("the first slide: got %q, want %q", got, want)
+	}
+	// With the second slide only, the master's picture: its notes
+	// page's is not counted.
+	doc = mustExtract(tt, cfbtest.Compound(streams), &gofastcore.Options{Parts: gofastcore.PartRange{First: 2, Last: 2}})
+	if got, want := externalWarning(doc), "1 link to a file outside the document; nothing was fetched"; got != want {
+		tt.Errorf("the second slide: got %q, want %q", got, want)
 	}
 }
 

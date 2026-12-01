@@ -125,3 +125,32 @@ func TestWordFootnoteLinesKeepSpansAndHiddenText(tt *testing.T) {
 		tt.Errorf("spans %+v, want %+v", b.Spans, want)
 	}
 }
+
+// Spans give the formatting a run or its character style sets, as
+// go-fast-ooxml gives a .docx file's: what a paragraph's style gives
+// every run (bold, italic, underline, strike-through, super- and
+// subscript) is no span. Hidden text is declared whatever sets it.
+func TestWordParagraphStyleFormattingIsNoSpan(tt *testing.T) {
+	bold := func(v byte) []byte { return t.Sprm(0x0835, v) }
+	styles := append(append([]t.DocStyle{}, docStyles...),
+		t.DocStyle{Name: "Bold Italic", Base: 0, Chpx: t.Cat(bold(1), t.Sprm(0x0836, 1), t.Sprm(0x2A48, 1))},
+		t.DocStyle{Name: "Hidden", Base: 0, Chpx: t.Sprm(0x083C, 1)})
+	data := wordFileOf(t.DocFile{Styles: styles, Main: []t.DocPara{
+		// Nothing of its own; bold the opposite of the style's; bold as
+		// the style has it; bold on; the character style Strong.
+		{Text: "aaaa bbbb cccc dddd eeee", Style: 8, Runs: []t.DocRun{
+			{Len: 5}, {Len: 5, Chpx: bold(0x81)}, {Len: 5, Chpx: bold(0x80)}, {Len: 5, Chpx: bold(1)}, {Len: 4, Chpx: t.Sprm(0x4A30, 6, 0)}}},
+		{Text: "Hidden by its style.", Style: 9},
+	}})
+	b := mustExtract(tt, data, &gofastcore.Options{Spans: true}).Parts[0].Blocks
+	if len(b) != 2 {
+		tt.Fatalf("blocks: %+v", b)
+	}
+	if want := []gofastcore.Span{{Start: 15, End: 24, Style: gofastcore.StyleBold}}; !reflect.DeepEqual(b[0].Spans, want) {
+		tt.Errorf("%q: spans %+v, want %+v", b[0].Text, b[0].Spans, want)
+	}
+	const h = gofastcore.DisplayHidden
+	if b[1].Display != h || b[1].DisplayedText(h) != "" {
+		tt.Errorf("%q: display %v, spans %+v", b[1].Text, b[1].Display, b[1].Spans)
+	}
+}

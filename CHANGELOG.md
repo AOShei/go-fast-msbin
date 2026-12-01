@@ -104,6 +104,29 @@ minor version may change the API.
 
 ### Changed
 
+- **Spans give only the formatting of the run and its character
+  style** (Andrew's decision), as go-fast-ooxml gives a .docx file's:
+  bold, italic, underline, strike-through, super- and subscript that a
+  paragraph's style gives every run of the paragraph are no longer
+  spans, in Word 97 to 2003 and in Word 6/95 documents. A run that sets
+  one of them itself (on, or the opposite of its paragraph's style), or
+  whose character style does, is a span as before. Hidden text is
+  declared whatever sets it, its paragraph's style included, as before.
+  - **In the corpus** (spans on): 234 of 714 development Word documents
+    and 62 of 193 held out change. Styled spans: bold 23,685 to 18,163,
+    italic 12,854 to 11,642, underline 6,549 to 6,195, superscript
+    1,895 to 1,756; strike-through and subscript unchanged.
+  - **Against the .docx twins** (857 documents, the 13.9 million
+    characters of the blocks both libraries give with the same text):
+    the characters whose styles agree with go-fast-ooxml's rise from
+    98.22% to 99.60% (development 98.26% to 99.58%, held out 98.09% to
+    99.63%). Bold that only this library gave falls from 163,311
+    characters to 7,628, italic from 55,192 to 9,382, superscript from
+    12,847 to 7. Bold that only go-fast-ooxml gives rises from 1,174 to
+    1,488 characters, in two documents: there LibreOffice wrote a
+    caption style's bold as the run's own and left the paragraph with
+    no style.
+
 - **Custom properties are stored data.** A property the author or a
   program defined is a block of the stored part, `stored`
   `custom_property`, its name as written in `name` and the text "name:

@@ -14,7 +14,7 @@ limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
 |---|---|---|---|
 | Excel 97-2003 (BIFF8), Excel 5/95 (BIFF5) | `.xls`, `.xlt`, `.xla` | `xls` | read |
 | Word 97-2003 | `.doc`, `.dot` | `doc` | read |
-| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes, lists of bullets; hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans`. Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes, comments, headers and footers (comments and headers or footers with text are counted in `input.unread_content`, until the Word 6 specification is to hand) |
+| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes, lists of bullets; hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans` (a run's and its character style's, not its paragraph style's). Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes, comments, headers and footers (comments and headers or footers with text are counted in `input.unread_content`, until the Word 6 specification is to hand) |
 | PowerPoint 97-2003 | `.ppt`, `.pps`, `.pot` | `ppt` | read |
 
 What is read:
@@ -69,7 +69,9 @@ What is read:
   result or with a hyperlink of its own is a link, `Image.Href`, with or
   without `Options.Spans`); document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,
-  super- and subscript. Declared: `hidden` for hidden text and hidden shapes,
+  super- and subscript, as a run or its character style sets them (what
+  a paragraph's style gives every run is no span, as go-fast-ooxml reads
+  a .docx file). Declared: `hidden` for hidden text and hidden shapes,
   hidden text being what the hidden switch or the special hidden switch
   (`sprmCFVanish`, `sprmCFSpecVanish`) marks, as go-fast-ooxml reads
   `w:vanish` and `w:specVanish` (the field-code hidden switch,

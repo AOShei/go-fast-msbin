@@ -50,6 +50,10 @@ func symbol6(g []byte) (font uint16, char byte, ok bool) {
 type props6 struct {
 	bold, italic, strike, underline, vanish bool
 	raised                                  byte // 1 superscript, 2 subscript
+	// own says which formatting (fmtBold and the others) the run's own
+	// changes or its character style set: only that is given as spans,
+	// not what its paragraph's style gives every run.
+	own uint8
 }
 
 // apply changes p as one change says, over what the style says.
@@ -57,23 +61,31 @@ func (p *props6) apply(op byte, arg []byte, style *props6) {
 	switch op {
 	case sprm6Bold:
 		p.bold = toggle(arg, style.bold)
+		setOwn(&p.own, fmtBold, arg)
 	case sprm6Italic:
 		p.italic = toggle(arg, style.italic)
+		setOwn(&p.own, fmtItalic, arg)
 	case sprm6Strike:
 		p.strike = toggle(arg, style.strike)
+		setOwn(&p.own, fmtStrike, arg)
 	case sprm6Vanish:
 		p.vanish = toggle(arg, style.vanish)
 	case sprm6Underline:
 		p.underline = arg[0] != 0
+		p.own |= fmtUnderline
 	case sprm6Raised:
 		p.raised = arg[0]
+		p.own |= fmtRaised
 	case sprm6Plain:
 		*p = *style
+		p.own = 0
 	}
 }
 
 // attrs gives the properties as a span says them. Formatting is said
-// only where spans are asked for; hidden text always.
+// only where spans are asked for, and only what the run or its
+// character style sets, as go-fast-ooxml reads a .docx file's; hidden
+// text always, whatever sets it.
 func (p *props6) attrs(spans bool) (a attrs) {
 	if p.vanish {
 		a.display = gofastcore.DisplayHidden
@@ -81,17 +93,20 @@ func (p *props6) attrs(spans bool) (a attrs) {
 	if !spans {
 		return a
 	}
-	if p.bold {
+	if p.bold && p.own&fmtBold != 0 {
 		a.style |= gofastcore.StyleBold
 	}
-	if p.italic {
+	if p.italic && p.own&fmtItalic != 0 {
 		a.style |= gofastcore.StyleItalic
 	}
-	if p.underline {
+	if p.underline && p.own&fmtUnderline != 0 {
 		a.style |= gofastcore.StyleUnderline
 	}
-	if p.strike {
+	if p.strike && p.own&fmtStrike != 0 {
 		a.style |= gofastcore.StyleStrike
+	}
+	if p.own&fmtRaised == 0 {
+		return a
 	}
 	switch p.raised {
 	case 1:
@@ -179,6 +194,7 @@ func (d *Doc6) style6(istd, depth int) props6 {
 	base := d.style6(s.base, depth+1)
 	p := base
 	walk6(s.chpx, func(op byte, arg []byte) { p.apply(op, arg, &base) })
+	p.own = 0 // a run in the style sets none of it
 	s.props = p
 	return p
 }

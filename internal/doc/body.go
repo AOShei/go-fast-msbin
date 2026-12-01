@@ -549,7 +549,8 @@ var prm0Sprms = [128]uint16{
 }
 
 // charProps returns the properties of a run of characters: its paragraph
-// style's, then its character style's, then its own changes.
+// style's, then its character style's, then its own changes. Its own
+// says which formatting the last two set.
 func (r *reader) charProps(st *style, grpprl []byte, prm uint16) chp {
 	var first *byte
 	if len(grpprl) > 0 {
@@ -562,6 +563,7 @@ func (r *reader) charProps(st *style, grpprl []byte, prm uint16) chp {
 	if st != nil {
 		base = st.chp
 	}
+	base.own = 0 // what the paragraph's style sets is not the run's own
 	c := base
 	c.apply(grpprl, &base)
 	if c.istd != 0 {
@@ -673,23 +675,28 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 	stream := r.d.txt.stream
 	var a attrs
 	if r.d.opts != nil && r.d.opts.Spans {
-		if c.bold {
+		// Only the formatting the run or its character style sets: what
+		// its paragraph's style gives every run is not inline, as
+		// go-fast-ooxml reads a .docx file's.
+		if c.bold && c.own&fmtBold != 0 {
 			a.style |= gofastcore.StyleBold
 		}
-		if c.italic {
+		if c.italic && c.own&fmtItalic != 0 {
 			a.style |= gofastcore.StyleItalic
 		}
-		if c.underline {
+		if c.underline && c.own&fmtUnderline != 0 {
 			a.style |= gofastcore.StyleUnderline
 		}
-		if c.strike {
+		if c.strike && c.own&fmtStrike != 0 {
 			a.style |= gofastcore.StyleStrike
 		}
-		if c.super {
-			a.style |= gofastcore.StyleSuper
-		}
-		if c.sub {
-			a.style |= gofastcore.StyleSub
+		if c.own&fmtRaised != 0 {
+			if c.super {
+				a.style |= gofastcore.StyleSuper
+			}
+			if c.sub {
+				a.style |= gofastcore.StyleSub
+			}
 		}
 	}
 	if c.vanish {

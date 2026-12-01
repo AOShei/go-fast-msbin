@@ -155,7 +155,10 @@ What is read:
 - **Embedded files** (`Children`, through `Options.Child`): a file wrapped by
   the object packager, an Office Open XML package, the content another
   program stored, and a document held as a storage of the file (a workbook in
-  a Word document), which is written out as a compound file of its own. A
+  a Word document), which is written out as a compound file of its own, as
+  go-fast-core's `oleobject` reads them (the code moved there from this
+  library). An equation of Equation Editor or MathType that is not read as
+  text is no file: it is counted in `input.unread_content` ("1 equation"). A
   linked object is `input.external_reference`; nothing is fetched. Without
   `Options.Child` the files are listed, with their names, kinds and sizes. A
   presentation keeps its embedded files compressed, and one that is only

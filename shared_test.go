@@ -310,20 +310,26 @@ func TestEmbeddedObjects(t *testing.T) {
 		}
 		names = append(names, c.Source.Name)
 	}
-	if got := strings.Join(names, " "); got != "_1000000001 _1000000002 _1000000003.xls _1000000005 _1000000006 _1000000007" {
+	if got := strings.Join(names, " "); got != "_1000000001 _1000000002 _1000000003.xls _1000000005 _1000000006" {
 		t.Errorf("listed: %s", got)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != gofastcore.ExternalReferenceMessage(1, "") {
+		t.Errorf("%+v", doc.Warnings)
+	}
+	// An equation that is not read (its Equation Native is no equation
+	// this library can read) is no file: it is counted, as go-fast-core's
+	// oleobject says of it.
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 equation" {
 		t.Errorf("%+v", doc.Warnings)
 	}
 
 	// With one, each is handed on as a file.
 	var seen []string
 	doc = mustExtract(t, data, &gofastcore.Options{Child: self(&seen)})
-	if got := strings.Join(seen, " "); got != "notes.txt _1000000002 _1000000003.xls MBD00000001.doc _1000000005 _1000000006 _1000000007" {
+	if got := strings.Join(seen, " "); got != "notes.txt _1000000002 _1000000003.xls MBD00000001.doc _1000000005 _1000000006" {
 		t.Errorf("handed on: %s", got)
 	}
-	if len(doc.Children) != 6 {
+	if len(doc.Children) != 5 {
 		t.Fatalf("%d children", len(doc.Children))
 	}
 	text := func(d *gofastcore.Document) string {
@@ -356,11 +362,11 @@ func TestEmbeddedObjects(t *testing.T) {
 	// together: the objects past it are listed, and the document says so.
 	seen = nil
 	doc = mustExtract(t, data, &gofastcore.Options{Child: self(&seen), Limits: gofastcore.Limits{MaxDecodedBytes: 150}})
-	if len(doc.Children) != 6 || len(seen) != 2 {
+	if len(doc.Children) != 5 || len(seen) != 2 {
 		t.Errorf("limit: %d children, handed on %v", len(doc.Children), seen)
 	}
-	if _, ok := warning(doc.Children[5].Warnings, gofastcore.WarnChildNotExtracted); !ok {
-		t.Errorf("limit: %+v", doc.Children[5].Warnings)
+	if _, ok := warning(doc.Children[4].Warnings, gofastcore.WarnChildNotExtracted); !ok {
+		t.Errorf("limit: %+v", doc.Children[4].Warnings)
 	}
 	found := false
 	for _, w := range doc.Warnings {

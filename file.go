@@ -665,8 +665,12 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 		}
 	}
 	tally := &unit.Tally{External: res.Links, Damaged: res.Damaged, Limited: res.Limited}
+	if res.Equations > 0 {
+		tally.Unread = map[string]int{unit.UnreadEquations: res.Equations}
+	}
 	var lost warn.Lost
 	lost.Add(warn.CapObjectDepth, res.Deep)
+	lost.Add(warn.CapName, res.NamesCut)
 	tally.Warnings = lost.Warnings()
 	if res.Limited {
 		tally.Warnings = append(tally.Warnings, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,

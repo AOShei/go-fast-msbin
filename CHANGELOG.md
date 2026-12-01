@@ -59,6 +59,16 @@ minor version may change the API.
 
 ### Changed
 
+- Embedded objects of Word documents and workbooks are read with
+  go-fast-core's `oleobject` (the code moved there from this library's
+  `internal/embed`, which keeps finding the storages and handing the
+  files on). The same files are handed on with the same names, except
+  that an object holding an equation of Equation Editor or MathType
+  ("Equation Native") that is not read as text is no longer handed on as
+  a compound file nobody reads: it is counted in `input.unread_content`
+  ("1 equation"), as core's package says of it. A packaged file whose
+  name is cut to a label's length says so (`limit.exceeded`). No file of
+  the corpus changes.
 - **One warning per shared code, worded by go-fast-core v0.2.0.** Active
   content is one `input.active_content` for the document, worded by
   `ActiveContentMessage` with the kinds go-fast-ooxml names ("1 VBA

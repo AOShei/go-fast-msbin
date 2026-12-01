@@ -9,6 +9,7 @@ import (
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
+	"github.com/AOShei/go-fast-core/numbering"
 	"github.com/AOShei/go-fast-core/symbol"
 	"github.com/AOShei/go-fast-msbin/internal/stored"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
@@ -60,7 +61,7 @@ type Doc struct {
 	styles   *styleSheet
 	fonts    []string
 	symbols  []symbol.Font // of each font, if it is a symbol font
-	lists    *numbering
+	lists    *numbering.Lists
 
 	// The stories after the main text begin where the one before ends.
 	ftnAt, hddAt, atnAt, ednAt int64

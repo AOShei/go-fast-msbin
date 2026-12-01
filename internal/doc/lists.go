@@ -5,13 +5,15 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/AOShei/go-fast-core/numbering"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
 // The definitions of lists ([MS-DOC] 2.9.131 and after): the list table
 // (PlfLst), each list with one level or nine, and the overrides (PlfLfo),
 // which paragraphs name by number and which say which list they use and
-// what they change of it.
+// what they change of it. They are read into go-fast-core's numbering,
+// which counts the labels as go-fast-ooxml and go-fast-rtf count them.
 
 // Bounds on the lists of a document.
 const (
@@ -19,7 +21,7 @@ const (
 	maxLabelLen = 64 // characters of a label's template
 )
 
-// nfcFormat names a number format code as the numbering engine knows it
+// nfcFormat names a number format code as go-fast-core's numbering knows it
 // ([MS-OSHARED] 2.2.1.3, MSONFC); one it does not know is decimal.
 func nfcFormat(nfc byte) string {
 	switch nfc {
@@ -55,19 +57,19 @@ func nfcFormat(nfc byte) string {
 
 // readLevel reads one level of a list (LVL) at the start of b, and
 // returns what follows it; ok is false where the level breaks off.
-func (d *Doc) readLevel(b []byte, l *level) (rest []byte, ok bool) {
+func (d *Doc) readLevel(b []byte, l *numbering.Level) (rest []byte, ok bool) {
 	if len(b) < 28 {
 		return nil, false
 	}
-	l.set = true
-	l.start = int(int32(le.Uint32(b)))
-	l.format = nfcFormat(b[4])
-	l.legal = b[5]&0x04 != 0
-	l.restart = -1
+	l.Set = true
+	l.Start = int(int32(le.Uint32(b)))
+	l.Format = nfcFormat(b[4])
+	l.Legal = b[5]&0x04 != 0
+	l.Restart = -1
 	if b[5]&0x08 != 0 { // the level says after which level it starts again
-		l.restart = int(b[26])
+		l.Restart = int(b[26])
 	}
-	l.style = -1
+	l.Style = ""
 	chpx, papx := int(b[24]), int(b[25])
 	b = b[28:]
 	if papx+chpx+2 > len(b) {
@@ -76,7 +78,7 @@ func (d *Doc) readLevel(b []byte, l *level) (rest []byte, ok bool) {
 	// The font of the label decides what a bullet is.
 	var c chp
 	c.apply(b[papx:papx+chpx], &c)
-	l.font = d.fontName(c.font)
+	l.Font = d.fontName(c.font)
 	b = b[papx+chpx:]
 	// The label's template: a count and that many characters; one below
 	// nine stands for the number of that level.
@@ -93,26 +95,26 @@ func (d *Doc) readLevel(b []byte, l *level) (rest []byte, ok bool) {
 	}
 	for i := 0; i < n && i < maxLabelLen; i++ {
 		ch := le.Uint16(b[2*i:])
-		if ch < 9 && l.format != "bullet" {
+		if ch < 9 && l.Format != "bullet" {
 			flush()
 			sb.WriteString("%" + strconv.Itoa(int(ch)+1))
 			continue
 		}
-		if ch == '%' && l.format != "bullet" {
+		if ch == '%' && l.Format != "bullet" {
 			continue // would read as a level's number
 		}
 		u = append(u, ch)
 	}
 	flush()
-	l.text = sb.String()
+	l.Text = sb.String()
 	return b[2*n:], true
 }
 
 // readLists reads the list table and the overrides into the numbering.
 // The levels of the lists are not part of the list table: they follow it
 // in the table stream, and after is what follows it.
-func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
-	n := &numbering{abstracts: map[int]*abstractNum{}, nums: map[int]*num{}}
+func (d *Doc) readLists(lst, after, lfo []byte) *numbering.Lists {
+	n := numbering.New()
 	if len(lst) < 2 {
 		return n
 	}
@@ -129,8 +131,8 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 	byID := map[uint32]int{} // the place of each list, by its identifier
 	for i := 0; i < count; i++ {
 		h := heads[28*i:]
-		a := &abstractNum{}
-		n.abstracts[i] = a
+		a := &numbering.Definition{}
+		n.Definitions[i] = a
 		byID[le.Uint32(h)] = i
 		depth := 9
 		if h[26]&0x01 != 0 {
@@ -138,13 +140,14 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 		}
 		ok := true
 		for k := 0; k < depth && ok; k++ {
-			levels, ok = d.readLevel(levels, &a.levels[k])
+			levels, ok = d.readLevel(levels, &a.Levels[k])
 			if !ok {
-				a.levels[k] = level{}
+				a.Levels[k] = numbering.Level{}
 			}
-			// The paragraph style the level belongs to, if any.
+			// The paragraph style the level belongs to, if any, by its
+			// number.
 			if istd := le.Uint16(h[8+2*k:]); ok && istd != noBase {
-				a.levels[k].style = int(istd)
+				a.Levels[k].Style = strconv.Itoa(int(istd))
 			}
 		}
 		if !ok {
@@ -162,11 +165,11 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 	heads, data := lfo[4:4+16*count], lfo[4+16*count:]
 	for i := 0; i < count; i++ {
 		h := heads[16*i:]
-		inst := &num{abstract: -1}
+		inst := &numbering.Instance{Definition: -1}
 		if a, ok := byID[le.Uint32(h)]; ok {
-			inst.abstract = a
+			inst.Definition = a
 		}
-		n.nums[i+1] = inst // a paragraph names its override from 1
+		n.Instances[i+1] = inst // a paragraph names its override from 1
 		overrides := int(h[12])
 		// What the override changes: four bytes, then for each level it
 		// changes its number, flags, and the level's new definition where
@@ -176,7 +179,7 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 			continue
 		}
 		data = data[4:]
-		for k := 0; k < overrides && k < maxLevels; k++ {
+		for k := 0; k < overrides && k < numbering.MaxLevels; k++ {
 			if len(data) < 8 {
 				data = nil
 				break
@@ -184,21 +187,23 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 			start, flags := int(int32(le.Uint32(data))), le.Uint32(data[4:])
 			data = data[8:]
 			lvl := int(flags & 0xF)
-			if lvl >= maxLevels {
+			if lvl >= numbering.MaxLevels {
 				data = nil
 				break
 			}
-			o := &inst.override[lvl]
+			o := &inst.Override[lvl]
 			if flags&0x10 != 0 {
-				o.start, o.hasStart = start, true
+				o.Start, o.HasStart = start, true
 			}
 			if flags&0x20 != 0 {
+				lv := &numbering.Level{}
 				var ok bool
-				if data, ok = d.readLevel(data, &o.level); !ok {
-					o.level = level{}
+				if data, ok = d.readLevel(data, lv); !ok {
+					o.Level = nil
 					data = nil
 					break
 				}
+				o.Level = lv
 			}
 		}
 	}

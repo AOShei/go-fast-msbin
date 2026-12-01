@@ -231,6 +231,13 @@ minor version may change the API.
   v0.7.7-0.20261201190836-bb27233ba9e7): v0.7.6 imports core's package
   `hidden`, which v0.2.0 removes. The release pins go-fast-ooxml's next
   tag in its place.
+- **Word list numbering is go-fast-core's `numbering`** (core v0.2.1),
+  the engine go-fast-ooxml and go-fast-rtf count lists with too. This
+  library still reads the list table and its overrides (PlfLst, PlfLfo)
+  into `numbering.Lists` (a level's paragraph style by its number, as
+  text); its own copy of the engine is gone. Requires `go-fast-core`
+  v0.2.1. Over the 907 Word documents of the corpus the output is byte
+  for byte the same.
 
 - Reading a presentation takes fewer instructions and allocations, with
   the same output: the reading order works in buffers the slide's reader

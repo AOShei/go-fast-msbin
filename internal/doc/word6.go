@@ -9,6 +9,7 @@ import (
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/charset"
+	"github.com/AOShei/go-fast-core/numbering"
 	"github.com/AOShei/go-fast-msbin/internal/stored"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
@@ -640,7 +641,7 @@ func (r *reader6) notes(cp0, end int64) []gofastcore.Block {
 				*seen++
 				marker = strconv.Itoa(*seen)
 				if roman {
-					marker = strings.ToLower(formatNumber(*seen, "lowerRoman"))
+					marker = strings.ToLower(numbering.FormatNumber(*seen, "lowerRoman"))
 				}
 			}
 			c := &reader6{d: d, ctx: r.ctx, room: r.room, inNote: true}

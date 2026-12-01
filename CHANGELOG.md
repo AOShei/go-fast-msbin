@@ -59,6 +59,36 @@ minor version may change the API.
 
 ### Changed
 
+- **`input.unread_content` is worded by go-fast-core's
+  `UnreadContentMessage`**, as in every library: each kind with how many,
+  in the singular or the plural as the number asks, the most numerous
+  first ("2 objects in speaker notes, 1 chart in speaker notes"; it was
+  "1 chart in speaker notes, 2 object in speaker notes", the notes kinds
+  in the singular whatever the number and "10" sorted before "2"). The
+  kinds of speaker notes are go-fast-ooxml's, word for word, with their
+  plurals ("pictures in speaker notes", "audio or video clips in speaker
+  notes"), and the sounds and videos of a presentation are "audio or
+  video clips", as go-fast-ooxml names a clip on a slide (they were
+  "sounds" and "videos"). The numbers do not change. One action that is
+  active content is "1 action that starts a program, opens a file or runs
+  a macro; none was run" (it was "1 actions that start ..."), as in
+  go-fast-ooxml. In the corpus the wording changes in 29 files of the
+  development set and 6 held out (`input.unread_content`) and in 2 and 2
+  (`input.active_content`); no count changes.
+- **The shapes of a slide and of a notes page are read in go-fast-core's
+  order** (package `order`, moved there from go-fast-ooxml), built as
+  go-fast-ooxml builds it for a .pptx slide, so that a presentation reads
+  in the same order in either format: the title first; then each
+  top-level shape or group as one unit, at the box around what in it is
+  read, from the top down and left to right among units that start above
+  the middle of the first of them; what lies wholly outside the slide (or
+  the notes page) after what is on it; what has no place last; and the
+  shapes of a group in the same order among themselves. Before, every
+  shape was sorted by its top, then its left, groups or not. In the
+  corpus 972 of the 6,103 slides of 193 of the 409 presentations of the
+  development set change order (and 45 slides of presentations embedded
+  in other files), and 205 of 1,282 slides of 45 of 101 presentations
+  held out (and 16 embedded); the text of no slide changes.
 - **A region of a sheet is one table, however large.** go-fast is not a
   text splitter or chunker (go-fast-core's series convention): a region
   of more than 1,048,576 cells was written as several tables, each a run
@@ -144,11 +174,22 @@ minor version may change the API.
   master's text has fields to fill in, and not at all otherwise). No file
   of the corpus changes: two presentations of the development set have
   such an action, one each.
-- Requires `go-fast-core` v0.1.33 (was v0.1.32), which brings
-  `Image.Href` and `ExternalReferenceMessage`.
+- Requires `go-fast-core` v0.1.34 (was v0.1.32), which brings
+  `Image.Href`, `ExternalReferenceMessage` (v0.1.33),
+  `UnreadContentMessage` and the shared reading order of drawn pages,
+  `order` (v0.1.34). v0.1.34 also decodes the DOS code pages 437 and 850
+  and corrects 20 two-byte pairs of GB18030; no text of the corpus is in
+  them (no file changes with the pin alone).
 
 ### Fixed
 
+- The target of a link in the text of a slide, a notes page or a Word
+  document counts against the text a document may hold
+  (`Options.Limits.MaxTextBytes`) each time it is written, once for each
+  span, as go-fast-core asks of link targets and as go-fast-ooxml counts
+  them; a cell's link and an image's `Href` already did. One long address
+  linked from many places could make a document hold far more than its
+  limit. No file of the corpus changes under the default limit.
 - A presentation with no record of what its notes pages show at head and
   foot (`NotesHeadersFootersContainer`) gives the notes master's header
   and footer as shown, where they were declared `hidden`. [MS-PPT]

@@ -374,7 +374,7 @@ func TestSpeakerNotes(tt *testing.T) {
 		"footer Page 2",
 	})
 	wantLines(tt, "no notes page", slideLines(&doc.Parts[2]), []string{"heading1 Three"})
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 2 object in speaker notes, 2 picture in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "2 objects in speaker notes, 2 pictures in speaker notes, 1 audio or video clip in speaker notes, 1 chart in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 	// The equation the slide shows is read there; the equation and the
@@ -604,7 +604,7 @@ func TestPresentationUnreadContent(tt *testing.T) {
 			shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}}},
 	}
 	doc := mustExtract(tt, deck.bytes(), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 video, 3 sounds" || w.Severity != gofastcore.SeverityWarning {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "4 audio or video clips" || w.Severity != gofastcore.SeverityWarning {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	// A presentation with none says nothing of them.
@@ -1013,7 +1013,7 @@ func TestNotesClipsCountedOnce(tt *testing.T) {
 		},
 	}
 	doc := mustExtract(tt, deck.bytes(), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 sound, 1 video, 2 audio or video clip in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "2 audio or video clips, 2 audio or video clips in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 }
@@ -1105,7 +1105,11 @@ func TestActionsCountedPerLink(tt *testing.T) {
 		}
 		doc := mustExtract(tt, deck.bytes(), nil)
 		w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-		if want := strconv.Itoa(c.want) + " actions that start a program"; !strings.HasPrefix(w.Message, want) {
+		want := strconv.Itoa(c.want) + " actions that start a program"
+		if c.want == 1 {
+			want = "1 action that starts a program, opens a file or runs a macro; none was run"
+		}
+		if !strings.HasPrefix(w.Message, want) {
 			tt.Errorf("%s: %q, want %q", c.name, w.Message, want)
 		}
 	}
@@ -1154,4 +1158,37 @@ func TestNotesHeaderFooterWithoutRecord(tt *testing.T) {
 	wantLines(tt, "a record that shows neither", slideLines(&doc.Parts[0]), []string{
 		"heading1 One", "note Say this. type=speaker", "header hidden Course 101", "footer hidden Draft",
 	})
+}
+
+// The shapes of a slide are read in go-fast-core's order, as go-fast-ooxml
+// reads a slide: the title first; then a top-level shape or group as one
+// unit, from the top down, and left to right among units that start
+// beside each other (above the middle of the first); what lies outside
+// the slide after what is on it. A group's shapes are read together, in
+// the same order. Before, every shape was sorted by its top, then its
+// left: title, off, right, left, group top, beside, group bottom.
+func TestSlideReadingOrder(tt *testing.T) {
+	text := func(s string) []byte { return t.PPTText(4, s) }
+	deck := pptDeck{slides: []pptSlide{{
+		outline: t.PPTText(0, "Title"),
+		shapes: [][]byte{
+			t.PPTShape{Top: 50, Left: 6000, Right: 6500, Bottom: 300, Text: text("off")}.Bytes(),
+			t.PPTShape{Top: 1000, Left: 100, Right: 2000, Bottom: 1600, Text: text("left")}.Bytes(),
+			t.PPTShape{Top: 900, Left: 3000, Right: 5000, Bottom: 1300, Text: text("right")}.Bytes(),
+			t.PPTGroup(
+				t.PPTShape{Group: &[4]int32{0, 0, 1000, 1000}, Top: 2000, Left: 100, Right: 1100, Bottom: 3000},
+				t.PPTShape{Child: &[4]int32{0, 900, 1000, 1000}, Text: text("group bottom")},
+				t.PPTShape{Child: &[4]int32{0, 0, 1000, 100}, Text: text("group top")},
+			),
+			t.PPTShape{Top: 2400, Left: 3000, Right: 5000, Bottom: 2600, Text: text("beside")}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 900, Bottom: 4300, Placeholder: 13, OutlineRef: 1}.Bytes(),
+		},
+		layout: 1,
+	}}}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		got = append(got, b.Text)
+	}
+	wantLines(tt, "order", got, []string{"Title", "left", "right", "group top", "group bottom", "beside", "off"})
 }

@@ -7,8 +7,6 @@ import (
 	"context"
 	"io"
 	"sort"
-	"strconv"
-	"strings"
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
@@ -96,6 +94,18 @@ type Source interface {
 	Summary(tallies []*Tally) []gofastcore.Warning
 }
 
+// HrefBytes is what the link targets of a block's spans take from the text
+// budget, as go-fast-core asks of link targets: one address may be linked to
+// any number of times, and counts each time it is written, once for each
+// span, as go-fast-ooxml counts it.
+func HrefBytes(spans []gofastcore.Span) int {
+	n := 0
+	for _, sp := range spans {
+		n += len(sp.Href)
+	}
+	return n
+}
+
 // ImageHref reports whether an image that is itself a link is given where
 // it leads (Image.Href). It is given whatever the options say:
 // Options.Spans asks for links in Block.Spans, and Image.Href is a field
@@ -105,32 +115,38 @@ type Source interface {
 func ImageHref(opts *gofastcore.Options) bool { return true }
 
 // The kinds of content that are not read, as input.unread_content names
-// them with how many there are of each.
+// them, each by its name for one (the key of Tally.Unread); unreadMany
+// gives the name for any other number. The message is go-fast-core's
+// UnreadContentMessage, as in every library.
 const (
-	UnreadDialogSheets = "dialog sheets"
-	UnreadFormulas     = "formulas not read back"
-	UnreadSounds       = "sounds"
-	UnreadVideos       = "videos"
-	UnreadTextBoxes5   = "text boxes of Excel 5/95"
-	UnreadDropDowns    = "drop-down lists of form fields (their entries)"
+	UnreadDialogSheets = "dialog sheet"
+	UnreadFormulas     = "formula not read back"
+	// A sound or a video of a presentation, of its list of objects or of
+	// its collection of sounds: named as go-fast-ooxml names a clip on a
+	// slide.
+	UnreadClips      = "audio or video clip"
+	UnreadTextBoxes5 = "text box of Excel 5/95"
+	UnreadDropDowns  = "drop-down list of a form field (its entries)"
 	// Speaker notes are text: what a notes page shows besides its text
 	// and tables is counted and not read, by the kinds go-fast-ooxml
-	// names, word for word: in the singular, whatever the number, as
-	// go-fast-ooxml writes them.
+	// names, word for word.
 	UnreadNotesPictures = "picture in speaker notes"
 	UnreadNotesCharts   = "chart in speaker notes"
 	UnreadNotesObjects  = "object in speaker notes"
 	UnreadNotesMedia    = "audio or video clip in speaker notes"
 )
 
-// unreadOne names one of a kind.
-var unreadOne = map[string]string{
-	UnreadDialogSheets: "dialog sheet",
-	UnreadFormulas:     "formula not read back",
-	UnreadSounds:       "sound",
-	UnreadVideos:       "video",
-	UnreadTextBoxes5:   "text box of Excel 5/95",
-	UnreadDropDowns:    "drop-down list of a form field (its entries)",
+// unreadMany names each kind for a number other than one.
+var unreadMany = map[string]string{
+	UnreadDialogSheets:  "dialog sheets",
+	UnreadFormulas:      "formulas not read back",
+	UnreadClips:         "audio or video clips",
+	UnreadTextBoxes5:    "text boxes of Excel 5/95",
+	UnreadDropDowns:     "drop-down lists of form fields (their entries)",
+	UnreadNotesPictures: "pictures in speaker notes",
+	UnreadNotesCharts:   "charts in speaker notes",
+	UnreadNotesObjects:  "objects in speaker notes",
+	UnreadNotesMedia:    "audio or video clips in speaker notes",
 }
 
 // Summarize turns what the tallies hold, and the names of what else could
@@ -158,16 +174,12 @@ func Summarize(tallies []*Tally, damaged []string) []gofastcore.Warning {
 		// apart by kind here, so the message names none.
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning, Message: gofastcore.ExternalReferenceMessage(external, "")})
 	}
-	if len(unread) > 0 {
-		kinds := make([]string, 0, len(unread))
-		for kind, n := range unread {
-			if one, ok := unreadOne[kind]; ok && n == 1 {
-				kind = one
-			}
-			kinds = append(kinds, strconv.Itoa(n)+" "+kind)
-		}
-		sort.Strings(kinds)
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputUnreadContent, Severity: gofastcore.SeverityWarning, Message: strings.Join(kinds, ", ")})
+	items := make([]gofastcore.Unread, 0, len(unread))
+	for kind, n := range unread {
+		items = append(items, gofastcore.Unread{N: n, One: kind, Many: unreadMany[kind]})
+	}
+	if msg := gofastcore.UnreadContentMessage(items); msg != "" {
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputUnreadContent, Severity: gofastcore.SeverityWarning, Message: msg})
 	}
 	sort.Strings(damaged)
 	var names warn.Names

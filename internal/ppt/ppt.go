@@ -164,6 +164,7 @@ type Deck struct {
 	masters     map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
 	outline9    map[outlineKey][]auto // the automatic numbers of the outline's texts
 	paperHeight float64               // of a notes page, in points; 0 where not said
+	paperWidth  float64               // of a notes page, in points; 0 where not said
 	notesMaster []item                // what the notes master puts on every notes page, in its order
 	notesOnly   map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
 	media       map[uint32]bool       // the numbers shapes name sounds and videos by
@@ -364,6 +365,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				if h := float64(int32(le.Uint32(r.Body[12:]))) / 8; h > 0 {
 					d.paperHeight = h
 				}
+				if w := float64(int32(le.Uint32(r.Body[8:]))) / 8; w > 0 && d.paperHeight > 0 {
+					d.paperWidth = w
+				}
 			}
 			if len(r.Body) >= 28 {
 				notesMaster = le.Uint32(r.Body[24:])
@@ -435,7 +439,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			// from slide to slide play: not read.
 			officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 				if c.Type == rtSound {
-					d.unread[unit.UnreadSounds]++
+					d.unread[unit.UnreadClips]++
 				}
 				return true
 			})
@@ -451,9 +455,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 					// An object of the list.
 					switch c.Type {
 					case rtExAviMovie, rtExMCIMovie:
-						kind = unit.UnreadVideos
+						kind = unit.UnreadClips
 					case rtExMIDIAudio, rtExCDAudio, rtExWAVAudioLink:
-						kind = unit.UnreadSounds
+						kind = unit.UnreadClips
 					default:
 						kind = ""
 					}
@@ -489,9 +493,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				}
 				switch c.Type {
 				case rtExAviMovie, rtExMCIMovie:
-					d.unread[unit.UnreadVideos]++
+					d.unread[unit.UnreadClips]++
 				case rtExMIDIAudio, rtExCDAudio, rtExWAVAudioLink:
-					d.unread[unit.UnreadSounds]++
+					d.unread[unit.UnreadClips]++
 				}
 				if c.Type == rtExHyperlink && len(d.links) < 1<<16 {
 					// A link: its number, and where it leads.
@@ -1019,8 +1023,12 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		programs += t.Programs
 	}
 	if programs > 0 {
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo,
-			Message: strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"})
+		// Worded as go-fast-ooxml words it.
+		msg := strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"
+		if programs == 1 {
+			msg = "1 action that starts a program, opens a file or runs a macro; none was run"
+		}
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})

@@ -1111,7 +1111,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		if b.Text == "" {
 			return
 		}
-		if !r.room.Take(gofastcore.BlockCost + len(b.Text)) {
+		if !r.room.Take(gofastcore.BlockCost + len(b.Text) + unit.HrefBytes(b.Spans)) {
 			r.cut = true
 			return
 		}
@@ -1384,7 +1384,7 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 	}
 	// Every paragraph is counted, wherever it stands. A paragraph the
 	// document has no room for ends the reading; what was read is kept.
-	cost := len(text)
+	cost := len(text) + unit.HrefBytes(spans) // link targets too, each time written
 	if !r.inCell {
 		cost += gofastcore.BlockCost // a cell's paragraphs are charged with its table
 	}

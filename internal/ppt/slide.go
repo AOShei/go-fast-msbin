@@ -3,6 +3,7 @@ package ppt
 import (
 	"bytes"
 	"context"
+	"github.com/AOShei/go-fast-core/order"
 	"math"
 	"sort"
 	"strconv"
@@ -85,6 +86,9 @@ type item struct {
 	raw         []byte                    // the records of its text
 	fields      bool                      // its text has fields, which each slide fills in
 	autos       []auto                    // the automatic numbers of its paragraphs, by the run that names them
+	// unit is the top-level shape or group of the drawing it is, or is
+	// in, from 1: what is read as one thing in the order of reading.
+	unit int
 }
 
 // slideReader reads one slide.
@@ -717,8 +721,10 @@ func (s *slideReader) shapes(drawing []byte) []item {
 		name         string // of a table: the name the file gives the group
 		hidden       bool   // the group, or one it is in, is hidden
 		first        int    // the index of its first item
+		unit         int    // the top-level group it is, or is in
 	}
 	var groups []group
+	units := 0 // the top-level shapes and groups met
 	var walk func(b []byte, depth int)
 	walk = func(b []byte, depth int) {
 		for {
@@ -734,14 +740,23 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				if depth >= officeart.MaxDepth {
 					continue
 				}
-				groups = append(groups, group{first: len(items)})
+				ng := group{first: len(items)}
+				if len(groups) <= 1 {
+					// The drawing's group, or a group in it and in no
+					// other: a top-level group is a unit of its own.
+					units++
+					ng.unit = units
+				} else {
+					ng.unit = groups[len(groups)-1].unit
+				}
+				groups = append(groups, ng)
 				walk(r.Body, depth+1)
 				g := groups[len(groups)-1]
 				groups = groups[:len(groups)-1]
 				if g.table && len(items) > g.first {
 					// A table: the texts of its cells, by where they are.
 					t := tableOf(items[g.first:])
-					t.name = g.name
+					t.name, t.unit = g.name, g.unit
 					if t.rows != nil {
 						items = append(items[:g.first], t)
 					}
@@ -752,6 +767,12 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					continue
 				}
 				it := item{placeholder: -1, textKind: -1}
+				if len(groups) <= 1 {
+					units++
+					it.unit = units
+				} else {
+					it.unit = groups[len(groups)-1].unit
+				}
 				var props officeart.Props
 				isGroup := false
 				var own []auto // the automatic numbers of the shape's own text
@@ -898,6 +919,66 @@ func (s *slideReader) shapes(drawing []byte) []item {
 	}
 	walk(drawing, 0)
 	return items
+}
+
+// arrange returns the items of a slide or a notes page (in the order of
+// the drawing) in the order of reading, as go-fast-ooxml arranges the
+// shapes of a slide, with go-fast-core's order: a top-level shape or
+// group is one unit, at the box around what in it is read; the unit that
+// holds the title (isTitle, nil for none) comes first, then the units in
+// order.Sort's order (from the top down, left to right among those that
+// start beside each other; what lies outside the page of size w by h
+// after what is on it; what has no place last), and within a unit its
+// items in the same order.
+func arrange(items []item, w, h float64, isTitle func(*item) bool) []item {
+	if len(items) < 2 {
+		return items
+	}
+	var units, members []order.Item
+	title := -1
+	for i := 0; i < len(items); {
+		j := i
+		u := order.Item{First: len(members)}
+		boxed := false
+		for ; j < len(items) && items[j].unit == items[i].unit; j++ {
+			it := &items[j]
+			b := box(it.at)
+			r := order.Rect{X0: b.X0, Y0: b.Y0, X1: b.X1, Y1: b.Y1}
+			members = append(members, order.Item{Box: r, Rank: order.Rank(r, it.placed, w, h), First: j, End: j + 1})
+			if it.placed {
+				if !boxed {
+					u.Box, boxed = r, true
+				} else {
+					u.Box = order.Rect{X0: min(u.Box.X0, r.X0), Y0: min(u.Box.Y0, r.Y0), X1: max(u.Box.X1, r.X1), Y1: max(u.Box.Y1, r.Y1)}
+				}
+			}
+			if title < 0 && isTitle != nil && isTitle(it) {
+				title = len(units)
+			}
+		}
+		u.End, u.Rank = len(members), order.Rank(u.Box, boxed, w, h)
+		units = append(units, u)
+		i = j
+	}
+	out := make([]item, 0, len(items))
+	emit := func(u order.Item) {
+		inside := members[u.First:u.End]
+		if len(inside) > 1 {
+			order.Sort(inside)
+		}
+		for _, m := range inside {
+			out = append(out, items[m.First:m.End]...)
+		}
+	}
+	if title >= 0 {
+		emit(units[title])
+		units = append(units[:title], units[title+1:]...)
+	}
+	order.Sort(units)
+	for _, u := range units {
+		emit(u)
+	}
+	return out
 }
 
 // mapRect puts a rectangle given in a group's coordinates on the slide.
@@ -1073,22 +1154,12 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		m = d.masters[0] // the first master
 	}
 	s.styles = m.styles
-	items := s.shapes(drawingOf(container))
-	// The order of reading: the title, then from the top down, and from
-	// the left across.
+	// The order of reading: the title, then the rest as go-fast-ooxml
+	// reads a slide (arrange).
 	isTitle := func(it *item) bool {
 		return it.placeholder == phTitle || it.placeholder == phCenterTitle || it.placeholder == phVertTitle
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := &items[i], &items[j]
-		if ta, tb := isTitle(a), isTitle(b); ta != tb {
-			return ta
-		}
-		if a.at.y0 != b.at.y0 {
-			return a.at.y0 < b.at.y0
-		}
-		return a.at.x0 < b.at.x0
-	})
+	items := arrange(s.shapes(drawingOf(container)), d.width, d.height, isTitle)
 	for i := range items {
 		it := &items[i]
 		if s.cut || ctx.Err() != nil {
@@ -1226,24 +1297,21 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 			hf = append(hf, &items[i])
 		}
 	}
-	notes := make([]*item, 0, len(items))
+	notes := make([]item, 0, len(items))
 	for i := range items {
 		switch items[i].placeholder {
 		case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
 			// The date, the page's number, the picture of the slide; the
 			// header and footer.
 		default:
-			notes = append(notes, &items[i])
+			notes = append(notes, items[i])
 		}
 	}
-	sort.SliceStable(notes, func(i, j int) bool {
-		a, b := &notes[i].at, &notes[j].at
-		if a.y0 != b.y0 {
-			return a.y0 < b.y0
-		}
-		return a.x0 < b.x0
-	})
-	for _, it := range notes {
+	// In the order go-fast-ooxml reads a notes page in, on the page's
+	// size.
+	notes = arrange(notes, d.paperWidth, d.paperHeight, nil)
+	for i := range notes {
+		it := &notes[i]
 		if s.cut {
 			return
 		}
@@ -1317,7 +1385,7 @@ func (s *slideReader) paper(part *gofastcore.Part, it *item, kind gofastcore.Kin
 		return
 	}
 	for _, p := range it.paras {
-		if !s.take(gofastcore.BlockCost + len(p.text)) {
+		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}
@@ -1406,7 +1474,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		}
 	}
 	for i, p := range it.paras {
-		if !s.take(gofastcore.BlockCost + len(p.text)) {
+		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			joinTitle()
 			return
 		}
@@ -1642,7 +1710,7 @@ func (s *slideReader) static(part *gofastcore.Part, it *item) {
 		kind = gofastcore.KindHeader
 	}
 	for _, p := range it.paras {
-		if !s.take(gofastcore.BlockCost + len(p.text)) {
+		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}

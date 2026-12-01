@@ -2,9 +2,11 @@ package ppt
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"github.com/AOShei/go-fast-core/order"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -113,13 +115,20 @@ type slideReader struct {
 	// The working space of arrange, kept from one call to the next.
 	units, members []order.Item
 	order          []int
-	damaged        []string // what could not be read
-	texts          []int    // where each text of the slide begins in the outline
+	meta           []fieldAt // the working space of text
+	damaged        []string  // what could not be read
+	texts          []int     // where each text of the slide begins in the outline
 	indexed        bool
 	inOutline      bool // the text being read is one of the outline's
 	number         int  // the slide's number, as the presentation counts
 	hf             headFoot
 	styles         map[int][]paraStyle // of the slide's master, by kind of text
+}
+
+// fieldAt is what a field of a text shows, at the character it stands at.
+type fieldAt struct {
+	at int
+	v  string
 }
 
 // link is a range of a text that leads somewhere.
@@ -178,7 +187,9 @@ type charRun struct {
 func (s *slideReader) text(recs []byte, it *item) {
 	var units []uint16
 	var style []byte
-	var meta map[int]string
+	// What the fields of the text show, by the character each stands at:
+	// few, kept in the reader's slice and looked up in order.
+	meta := s.meta[:0]
 	var links []link
 	href := ""
 	have := false
@@ -207,10 +218,15 @@ func (s *slideReader) text(recs []byte, it *item) {
 	defer count(-1, -1)
 	field := func(r officeart.Rec, v string) {
 		if len(r.Body) >= 4 {
-			if meta == nil {
-				meta = map[int]string{}
+			at := int(int32(le.Uint32(r.Body)))
+			// A second field at one character takes the first's place.
+			for k := range meta {
+				if meta[k].at == at {
+					meta[k].v = v
+					return
+				}
 			}
-			meta[int(int32(le.Uint32(r.Body)))] = v
+			meta = append(meta, fieldAt{at, v})
 		}
 	}
 	for {
@@ -286,10 +302,13 @@ func (s *slideReader) text(recs []byte, it *item) {
 			break
 		}
 	}
+	s.meta = meta
 	if !have {
 		return
 	}
 	it.fields = it.fields || len(meta) > 0
+	slices.SortFunc(meta, func(a, b fieldAt) int { return cmp.Compare(a.at, b.at) })
+	next := 0 // the field of meta at or after the character being read
 	if s.d.opts == nil || !s.d.opts.Spans {
 		links = nil
 	}
@@ -361,8 +380,11 @@ func (s *slideReader) text(recs []byte, it *item) {
 			if len(open) > 0 {
 				buf = s.linksAt(buf, open, j)
 			}
-			if v, ok := meta[j]; ok {
-				buf = append(buf, v...)
+			for next < len(meta) && meta[next].at < j {
+				next++
+			}
+			if next < len(meta) && meta[next].at == j {
+				buf = append(buf, meta[next].v...)
 				high = 0
 				continue
 			}

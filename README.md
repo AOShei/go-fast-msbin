@@ -23,7 +23,11 @@ What is read:
   as the sheet is. Cells are given as they are shown, through their number
   formats, with dates in ISO 8601; the cells of a sheet make `table` blocks
   with their place (`Loc.Range`), found as go-fast-ooxml finds them, so that
-  a workbook saved in either format gives the same tables. Merged cells,
+  a workbook saved in either format gives the same tables. Each region is
+  one table, however large: go-fast is not a chunker, and nothing is cut by
+  size. The cells a workbook may hold (`Extractor.MaxCells`, 20 million)
+  and the text budget bound it; past either, the table keeps the rows that
+  fit, the sheet ends there, and `limit.exceeded` says so. Merged cells,
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
   read; a picture's own hyperlink is `Image.Href`, with or without
   `Options.Spans`; a comment or a drop-down list on a cell of a table follows that

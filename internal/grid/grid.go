@@ -125,10 +125,6 @@ const (
 	// need two or three; the bound keeps a contrived one from costing
 	// more than a fixed number of passes over the cells.
 	maxCuts = 8
-	// maxTableCells is the largest table written as one block. A larger
-	// region is written as several, each a run of its rows, the later ones
-	// marked as continuing the one before.
-	maxTableCells = 1 << 20
 )
 
 // Placed is a block with the cell it sits at, by which the blocks of a
@@ -138,10 +134,7 @@ type Placed struct {
 	// A table's last row and column: the cells it covers, from Row, Col.
 	R1, C1 int32
 	Seq    int
-	// Piece marks a later run of rows of a table too large for one
-	// block: it continues the block Placed just before it.
-	Piece bool
-	Block gofastcore.Block
+	Block  gofastcore.Block
 }
 
 // builder turns the cells of a sheet into table blocks.
@@ -308,11 +301,16 @@ func (b *builder) cut(g group, out []group) (pieces []group, changed bool) {
 	return out, changed
 }
 
-// table writes a group of cells as a table block, or as several if it is
-// very large. at is the rectangle of a declared table; nil takes the
-// rectangle the cells span, and marks the table as inferred. It reports
-// false, having written nothing, if the rectangle is so much larger than
-// the cells in it that filling it would cost memory out of proportion.
+// table writes a group of cells as one table block, however large: a
+// region is never cut into pieces by its size (go-fast is not a chunker).
+// What bounds it is the number of cells a workbook may hold, counted as
+// they are read, and the text budget: where the budget has no room for
+// all of its rows, the rows that fit are kept, the sheet is cut off
+// there, and the cut is reported (limit.exceeded). at is the rectangle of
+// a declared table; nil takes the rectangle the cells span, and marks the
+// table as inferred. It reports false, having written nothing, if the
+// rectangle is so much larger than the cells in it that filling it would
+// cost memory out of proportion.
 func (b *builder) table(g group, at *Rect, headerRows int, name, role string) bool {
 	if b.full {
 		return true // the cells stay out: the sheet is cut off
@@ -333,107 +331,94 @@ func (b *builder) table(g group, at *Rect, headerRows int, name, role string) bo
 	if rows*cols > 16*int64(n)+4096 {
 		return false
 	}
-	perBlock := rows
-	if rows*cols > maxTableCells {
-		perBlock = max(maxTableCells/cols, 1)
-	}
-	next := 0 // the next cell of g to place
 	// Most sheets have no cell with an entry of its own, and asking for
 	// each cell's costs more than placing it.
 	detailed := b.sh.Details != nil
-	for top := int64(0); top < rows; top += perBlock {
-		height := min(perBlock, rows-top)
-		// What the block takes from the text budget: BlockCost, then row
-		// by row CellCost for each of its cells, filled or not, and the
-		// text of its cells. Where there is no room for all of its rows,
-		// the rows that fit are kept and the sheet is cut off there.
-		fit, details := int64(0), 0
-		if b.sh.Room.Take(gofastcore.BlockCost) {
-			first := r.R0 + int32(top)
-			for j := next; fit < height; fit++ {
-				row := first + int32(fit)
-				cost := gofastcore.CellCost * cols
-				for ; j < n && cells[g.index(j)].Row <= row; j++ {
-					if c := &cells[g.index(j)]; c.Row == row && c.Col >= r.C0 && c.Col <= r.C1 {
-						cost += int64(len(c.Text))
-						if detailed {
-							if n, ok := b.sh.detailBytes(c); ok {
-								cost += n
-								details++
-							}
+	// What the block takes from the text budget: BlockCost, then row by
+	// row CellCost for each of its cells, filled or not, and the text of
+	// its cells. Where there is no room for all of its rows, the rows that
+	// fit are kept and the sheet is cut off there.
+	height, details := int64(0), 0
+	if b.sh.Room.Take(gofastcore.BlockCost) {
+		for j := 0; height < rows; height++ {
+			row := r.R0 + int32(height)
+			cost := gofastcore.CellCost * cols
+			for ; j < n && cells[g.index(j)].Row <= row; j++ {
+				if c := &cells[g.index(j)]; c.Row == row && c.Col >= r.C0 && c.Col <= r.C1 {
+					cost += int64(len(c.Text))
+					if detailed {
+						if n, ok := b.sh.detailBytes(c); ok {
+							cost += n
+							details++
 						}
 					}
 				}
-				if !b.sh.Room.Take(int(min(cost, math.MaxInt32))) {
-					break
-				}
 			}
-		}
-		if fit < height {
-			b.full = true
-			if b.sh.Cut == "" {
-				b.sh.Cut = "the limit on the amount of text was reached"
-			}
-			if fit == 0 {
-				return true
-			}
-			height, rows = fit, top+fit
-		}
-		part := Rect{R0: r.R0 + int32(top), R1: r.R0 + int32(top+height) - 1, C0: r.C0, C1: r.C1}
-		flat := make([]string, height*cols)
-		t := &gofastcore.Table{Rows: make([][]string, height)}
-		if details > 0 {
-			t.Cells = make([]gofastcore.CellDetail, 0, details)
-		}
-		for i := range t.Rows {
-			t.Rows[i] = flat[int64(i)*cols : int64(i+1)*cols : int64(i+1)*cols]
-		}
-		if top == 0 {
-			t.HeaderRows = int(min(int64(headerRows), height))
-		}
-		id := int32(len(b.rects) + 1)
-		b.rects = append(b.rects, part)
-		var marks hiddenMarks
-		for ; next < n; next++ {
-			i := g.index(next)
-			c := &cells[i]
-			if c.Row > part.R1 {
+			if !b.sh.Room.Take(int(min(cost, math.MaxInt32))) {
 				break
 			}
-			if c.Row < part.R0 || c.Col < part.C0 || c.Col > part.C1 {
-				continue
-			}
-			t.Rows[c.Row-part.R0][c.Col-part.C0] = c.Text
-			if detailed {
-				if d, ok := b.sh.cellDetail(c, int(c.Row-part.R0), int(c.Col-part.C0)); ok {
-					t.Cells = append(t.Cells, d)
-				}
-			}
-			if b.owner != nil {
-				b.owner[i] = id
-			}
-			if c.Hidden != 0 {
-				marks.add(t, int(c.Row-part.R0), int(c.Col-part.C0), c.Hidden)
-			}
 		}
-		block := gofastcore.Block{Kind: gofastcore.KindTable, Table: t}
-		block.Loc.Range = RangeName(part)
-		if name != "" || role != "" {
-			// On every piece, so that each says what it is a piece of.
-			block.Attrs = map[string]string{}
-			if name != "" {
-				block.Attrs[gofastcore.AttrName] = name
-			}
-			if role != "" {
-				block.Attrs[gofastcore.AttrRole] = role
-			}
-		}
-		if at == nil {
-			block.Origin = gofastcore.OriginInferred
-		}
-		b.hide(&block, part)
-		b.out = append(b.out, Placed{Row: part.R0, Col: part.C0, R1: part.R1, C1: part.C1, Seq: len(b.out), Piece: top > 0, Block: block})
 	}
+	if height < rows {
+		b.full = true
+		if b.sh.Cut == "" {
+			b.sh.Cut = "the limit on the amount of text was reached"
+		}
+		if height == 0 {
+			return true
+		}
+	}
+	part := Rect{R0: r.R0, R1: r.R0 + int32(height) - 1, C0: r.C0, C1: r.C1}
+	flat := make([]string, height*cols)
+	t := &gofastcore.Table{Rows: make([][]string, height)}
+	if details > 0 {
+		t.Cells = make([]gofastcore.CellDetail, 0, details)
+	}
+	for i := range t.Rows {
+		t.Rows[i] = flat[int64(i)*cols : int64(i+1)*cols : int64(i+1)*cols]
+	}
+	t.HeaderRows = int(min(int64(headerRows), height))
+	id := int32(len(b.rects) + 1)
+	b.rects = append(b.rects, part)
+	var marks hiddenMarks
+	for next := 0; next < n; next++ {
+		i := g.index(next)
+		c := &cells[i]
+		if c.Row > part.R1 {
+			break
+		}
+		if c.Row < part.R0 || c.Col < part.C0 || c.Col > part.C1 {
+			continue
+		}
+		t.Rows[c.Row-part.R0][c.Col-part.C0] = c.Text
+		if detailed {
+			if d, ok := b.sh.cellDetail(c, int(c.Row-part.R0), int(c.Col-part.C0)); ok {
+				t.Cells = append(t.Cells, d)
+			}
+		}
+		if b.owner != nil {
+			b.owner[i] = id
+		}
+		if c.Hidden != 0 {
+			marks.add(t, int(c.Row-part.R0), int(c.Col-part.C0), c.Hidden)
+		}
+	}
+	block := gofastcore.Block{Kind: gofastcore.KindTable, Table: t}
+	block.Loc.Range = RangeName(part)
+	if name != "" || role != "" {
+		block.Attrs = map[string]string{}
+		if name != "" {
+			block.Attrs[gofastcore.AttrName] = name
+		}
+		if role != "" {
+			block.Attrs[gofastcore.AttrRole] = role
+		}
+	}
+	if at == nil {
+		block.Origin = gofastcore.OriginInferred
+	}
+	b.hide(&block, part)
+	b.out = append(b.out, Placed{Row: part.R0, Col: part.C0, R1: part.R1, C1: part.C1, Seq: len(b.out), Block: block})
 	return true
 }
 
@@ -644,8 +629,7 @@ func CellName(row, col int32) string {
 // gives the same order. The notes of a table follow it in the order of
 // their cells; at one cell, comments come before drop-down lists, as
 // they are given. A note on a cell outside every table stays at its
-// cell. A table split by rows has a piece for each run of rows: a note
-// follows the piece that holds its cell.
+// cell.
 func Follow(tables, notes []Placed) {
 	if len(tables) == 0 || len(notes) == 0 {
 		return
@@ -725,12 +709,6 @@ func Arrange(blocks []Placed) []gofastcore.Block {
 	out := make([]gofastcore.Block, len(blocks))
 	for i := range blocks {
 		out[i] = blocks[i].Block
-		// A later piece of a table split by rows continues the piece
-		// before it, and says so if that is still the block before it:
-		// another block may lie beside the table and come between.
-		if blocks[i].Piece && i > 0 && blocks[i-1].Seq == blocks[i].Seq-1 {
-			out[i].Continued = true
-		}
 	}
 	return out
 }

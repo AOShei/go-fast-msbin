@@ -3,16 +3,16 @@ package grid
 import "testing"
 
 // Follow gives a note the place of the table whose cells hold it: the
-// inner one where a table's rectangle holds another's, the piece that
-// holds its row where a table is split by rows, and none where it is
+// inner one where a table's rectangle holds another's, the one that holds
+// its row where two tables lie one under the other, and none where it is
 // outside every table, even between tables side by side. The cases are
 // go-fast-ooxml's, whose function this is.
 func TestFollow(t *testing.T) {
 	tables := []Placed{
 		{Row: 0, Col: 0, R1: 9, C1: 9},       // 0: a frame round table 1
 		{Row: 2, Col: 2, R1: 4, C1: 4},       // 1: inside the frame
-		{Row: 20, Col: 0, R1: 29, C1: 1},     // 2: a piece of a table split by rows
-		{Row: 30, Col: 0, R1: 39, C1: 1},     // 3: its next piece
+		{Row: 20, Col: 0, R1: 29, C1: 1},     // 2: a table
+		{Row: 30, Col: 0, R1: 39, C1: 1},     // 3: another right under it
 		{Row: 20, Col: 3, R1: 20, C1: 3},     // 4: one cell beside it
 		{Row: 20, Col: 6, R1: 20, C1: 8},     // 5: further along the row
 		{Row: 50, Col: 100, R1: 60, C1: 200}, // 6: far off

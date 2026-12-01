@@ -144,8 +144,12 @@ minor version may change the API.
   master's text has fields to fill in, and not at all otherwise). No file
   of the corpus changes: two presentations of the development set have
   such an action, one each.
-- Requires `go-fast-core` v0.1.33 (was v0.1.32), which brings
-  `Image.Href` and `ExternalReferenceMessage`.
+- Requires `go-fast-core` v0.1.34 (was v0.1.32), which brings
+  `Image.Href`, `ExternalReferenceMessage` (v0.1.33),
+  `UnreadContentMessage` and the shared reading order of drawn pages,
+  `order` (v0.1.34). v0.1.34 also decodes the DOS code pages 437 and 850
+  and corrects 20 two-byte pairs of GB18030; no text of the corpus is in
+  them (no file changes with the pin alone).
 
 ### Fixed
 

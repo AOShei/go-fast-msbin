@@ -1192,3 +1192,34 @@ func TestSlideReadingOrder(tt *testing.T) {
 	}
 	wantLines(tt, "order", got, []string{"Title", "left", "right", "group top", "group bottom", "beside", "off"})
 }
+
+// A text of the outline ends at the header of the next ([MS-PPT]
+// 2.9.78: the index counts TextHeaderAtom records after the slide's
+// SlidePersistAtom). An empty title, a header with no characters, is
+// empty: it does not take the body's text that follows it, which gave
+// the body twice, once as the slide's title.
+func TestEmptyTitleInOutline(tt *testing.T) {
+	deck := pptDeck{slides: []pptSlide{{
+		outline: t.Cat(t.PPTAtom(0x0F9F, 0, t.U32(0)...), t.PPTText(1, "First point\rSecond point")),
+		shapes: [][]byte{
+			t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes(),
+			t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 14, OutlineRef: 2}.Bytes(),
+		},
+		layout: 1,
+	}}}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	p := &doc.Parts[0]
+	for _, b := range p.Blocks {
+		if b.Kind == gofastcore.KindHeading {
+			tt.Errorf("a title: %q", b.Text)
+		}
+	}
+	if p.Name == "First point Second point" {
+		tt.Errorf("the slide is named after its body: %q", p.Name)
+	}
+	var texts []string
+	for _, b := range p.Blocks {
+		texts = append(texts, b.Text)
+	}
+	wantLines(tt, "blocks", texts, []string{"First point", "Second point"})
+}

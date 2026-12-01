@@ -193,7 +193,8 @@ func (s *slideReader) text(recs []byte, it *item) {
 	meta := s.meta[:0]
 	var links []link
 	href := ""
-	have := false
+	have := false   // the text's characters were read
+	headed := false // its header was read
 	// An action that is active content is counted once for each link:
 	// a link the file writes in several runs, each with an InteractiveInfo
 	// and its range, the ranges one after the other and the actions the
@@ -238,10 +239,14 @@ func (s *slideReader) text(recs []byte, it *item) {
 		recs = rest
 		switch r.Type {
 		case rtTextHeaderAtom:
-			if have {
+			// A text begins with its header and ends at the next: a text
+			// with no characters (an empty title in the outline) ends
+			// there too, and does not take the next text's.
+			if headed {
 				recs = nil // the next text
 				break
 			}
+			headed = true
 			if len(r.Body) >= 4 {
 				it.textKind = int(le.Uint32(r.Body))
 			}

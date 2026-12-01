@@ -183,6 +183,14 @@ minor version may change the API.
 
 ### Fixed
 
+- In a presentation, a slide whose title is empty (a text of the outline
+  with no characters) gave its body twice: once as the title, a heading
+  that also named the slide, and once as its body. A text of the outline
+  now ends at the next one's header, as [MS-PPT] counts them
+  (OutlineTextRefAtom, 2.9.78), so an empty title is empty. In the
+  corpus 6 development and 2 held-out presentations change; against the
+  .pptx twins read by go-fast-ooxml, headings only here fall from 103 to
+  41 and the words' precision rises from 0.9911 to 0.9972.
 - A symbol inserted in a Word document (Insert, Symbol: `sprmCSymbol`)
   that Word did not mark as a special character (`sprmCFSpec`) was read
   as the character it stands at, "(": "better (( 90%)", "21( C", "(2(

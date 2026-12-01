@@ -34,6 +34,21 @@ minor version may change the API.
     and 18 are of chart sheets, which LibreOffice turns into worksheets:
     a chart sheet's are not read, as go-fast-ooxml reads none of a
     `chartsheet`.
+- **Excel: the messages of data validations** (O6), as go-fast-ooxml
+  gives a .xlsx file's: the title and text of the input message and of
+  the error message, of any kind of validation, are `note` blocks of type
+  `attribute` at the cells it is for, the attribute's name (`promptTitle`,
+  `prompt`, `errorTitle`, `error`) in `attribute`, the ranges in
+  `Loc.Range` as the file writes them, following the table those cells
+  are in. Before, they were lost with no warning.
+  - **In the corpus:** 27 development workbooks gain 810 notes (116
+    prompt titles, 143 prompts, 215 error titles, 336 errors); 8 held out
+    gain 88.
+  - **Against the .xlsx twins:** 808 of the 810 development notes and
+    all 88 held out have a note of the twin with the same attribute and
+    text. Their ranges differ where LibreOffice cuts a whole column down
+    to the rows in use and orders the ranges anew (B1:B65536 here,
+    B1:B1030 in the twin).
 - The handout master of a presentation gives its header, footer and text
   of its own once, with the first slide, as `header` and `footer`
   (declared `hidden` where the record of what notes pages and handouts

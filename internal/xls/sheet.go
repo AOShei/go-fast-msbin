@@ -146,8 +146,9 @@ type sheet struct {
 	// The pivot tables the sheet declares.
 	declared []grid.Declared
 
-	// Drop-down lists (validation.go).
+	// Drop-down lists and the messages of validations (validation.go).
 	lists      []choiceList
+	messages   []validationMessage
 	listRanges int // the ranges of all of them
 
 	// Page headers and footers (headers.go).

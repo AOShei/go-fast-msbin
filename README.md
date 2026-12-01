@@ -30,8 +30,8 @@ What is read:
   fit, the sheet ends there, and `limit.exceeded` says so. Merged cells,
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
   read; a picture's own hyperlink is `Image.Href`, with or without
-  `Options.Spans`; a comment or a drop-down list on a cell of a table follows that
-  table; with `Options.Cells` the type of each value and the stored value
+  `Options.Spans`; a comment, a drop-down list or a validation's message
+  on a cell of a table follows that table; with `Options.Cells` the type of each value and the stored value
   where the text does not show it in full. Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
   and columns, and a value its format shows as nothing; for a shape that is
@@ -41,7 +41,11 @@ What is read:
   no fill of its own. Sheets are read in parallel; the result does not
   depend on how many at a time.
   Beyond cells: formulas as text (`Options.Cells`), drop-down lists (`note`,
-  `choices`), page headers and
+  `choices`), the messages of data validations of any kind (a `note` of
+  type `attribute` for each of the input message's title and text and the
+  error message's title and text, the attribute's name, `promptTitle`,
+  `prompt`, `errorTitle` or `error`, in `attribute`, the cells it is for
+  in `Loc.Range`, as go-fast-ooxml gives a .xlsx file's), page headers and
   footers (`header` and `footer` blocks, the headers before the sheet's
   cells and the footers after them, from the Header and Footer records and
   the HeaderFooter record's even and first pages: the left, centre and

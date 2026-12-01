@@ -655,6 +655,27 @@ func Workbook5(globals [][]byte, sheets ...Sheet) []byte {
 	return append(out, Cat(bodies...)...)
 }
 
+// DV is a data validation of the given type (1 whole numbers, 3 a list)
+// with the texts of its messages in the record's order: the prompt's
+// title, the error's title, the prompt, the error ("" for none, which
+// is written as a single zero character, as Excel writes it); its
+// formulas are empty.
+func DV(typ uint32, texts [4]string, ranges ...[4]uint16) []byte {
+	body := U32(typ | 0x00040000 | 0x00080000)
+	for _, s := range texts {
+		if s == "" {
+			body = Cat(body, U16(1), []byte{0, 0})
+			continue
+		}
+		body = Cat(body, Str(s))
+	}
+	body = Cat(body, U16(0, 0), U16(0, 0), U16(uint16(len(ranges))))
+	for _, r := range ranges {
+		body = append(body, U16(r[0], r[1], r[2], r[3])...)
+	}
+	return Rec(0x01BE, body...)
+}
+
 // HeaderRec and FooterRec are a sheet's Header and Footer records: the
 // code of the text for every page; an empty record for none.
 func HeaderRec(code string) []byte {

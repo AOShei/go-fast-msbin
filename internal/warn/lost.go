@@ -46,6 +46,9 @@ const (
 	CapChoiceLists
 	CapChoiceRanges
 	CapValidationMessages
+	CapPivotCaches
+	CapPivotFields
+	CapPivotItems
 	CapChartSeries
 	CapChartPoints
 	CapChartTitle
@@ -108,6 +111,9 @@ var caps = [numCaps]capInfo{
 	CapSheetRefs:          {"references of the workbook's formulas to other sheets past " + itoa(MaxSheetRefs) + " were not read; formulas that use them are not read back", "reference", "references"},
 	CapChoiceLists:        {"drop-down lists of a sheet past " + itoa(MaxChoiceLists) + " were not read", "list", "lists"},
 	CapChoiceRanges:       {"ranges of a sheet's drop-down lists past " + itoa(MaxChoiceRanges) + " were not read", "range", "ranges"},
+	CapPivotCaches:        {"pivot caches past " + itoa(MaxPivotCaches) + " were not read", "cache", "caches"},
+	CapPivotFields:        {"fields of a pivot cache past " + itoa(MaxPivotFields) + " were not read", "field", "fields"},
+	CapPivotItems:         {"values of a pivot cache field past " + itoa(MaxPivotItems) + " were not read", "value", "values"},
 	CapValidationMessages: {"validations with messages past " + itoa(MaxChoiceLists) + " on a sheet were not read", "validation", "validations"},
 	CapChartSeries:        {"chart series past " + itoa(MaxChartSeries) + " were not read", "series", "series"},
 	CapChartPoints:        {"chart points at an index past " + itoa(MaxChartPoints) + " were not read", "point", "points"},
@@ -174,6 +180,9 @@ const (
 	MaxFieldDepth     = 64
 	MaxTableCells     = 1 << 22
 	MaxPivotTables    = 1 << 10
+	MaxPivotCaches    = 1 << 10
+	MaxPivotFields    = 1 << 14
+	MaxPivotItems     = 1 << 20
 	MaxChartLookup    = 256 << 20
 	MaxShapes         = 1 << 16
 	MaxPictures       = 1 << 16

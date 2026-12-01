@@ -302,7 +302,7 @@ func (f *File) reader() (*session, error) {
 	}
 	if f.book != nil || f.bookStream != nil {
 		cfg := xls.Config{MaxCells: gofastcore.ResolveLimit(f.e.MaxCells, DefaultMaxCells), HasStored: f.hasStored(),
-			Stored: f.readStored}
+			Stored: f.readStored, PivotCache: f.pivotCache}
 		if f.bookStream != nil {
 			return &session{src: xls.OpenStream(f.bookStream, f.bookStream.Size(), &f.opts, cfg)}, nil
 		}
@@ -310,6 +310,32 @@ func (f *File) reader() (*session, error) {
 	}
 	// Every format that is opened has loaded its stream by now.
 	return nil, fmt.Errorf("gofastmsbin: a %s file with no stream to read: %w", f.info.Format, gofastcore.ErrMalformed)
+}
+
+// pivotCache returns the stream of a workbook's pivot cache with the
+// given number ([MS-XLS] 2.1.7.12): named by its number in four
+// hexadecimal digits, in the _SX_DB_CUR storage, or _SX_DB in a workbook
+// of Excel 5 or 95. It is nil where there is none.
+func (f *File) pivotCache(id uint16, biff5 bool) []byte {
+	storage := "_SX_DB_CUR"
+	if biff5 {
+		storage = "_SX_DB"
+	}
+	for _, name := range []string{fmt.Sprintf("%04X", id), fmt.Sprintf("%04x", id)} {
+		if !f.cf.Has(storage, name) || f.cf.IsStorage(storage, name) {
+			continue
+		}
+		s, err := f.cf.Open(storage, name)
+		if err != nil {
+			return nil
+		}
+		data, _, err := unit.ReadAll(s, s.Size())
+		if err != nil {
+			return nil
+		}
+		return data
+	}
+	return nil
 }
 
 // graph reads the compound file of a Microsoft Graph chart, which keeps

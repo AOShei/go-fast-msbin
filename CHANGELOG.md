@@ -62,6 +62,32 @@ minor version may change the API.
   held out, have none); the reading is tested on a template written by
   the test harness.
 
+- **Excel: pivot caches whose source is gone** (B3), as go-fast-ooxml
+  reads a .xlsx file's: where a cache's source ([MS-XLS] SXVS and its
+  DConRef, DConName or DConBin, or the ranges of a consolidation) is
+  another workbook, a database, scenarios, or a sheet or name the
+  workbook no longer has, its stream in the `_SX_DB_CUR` storage is read
+  into the stored part, after the properties and the macros: a `table`
+  with `stored` `pivot_cache`, its fields' names as the header row and a
+  row for each record (values named by number in SXDBB, or given in
+  place), or, for a cache that keeps no records, the values each field
+  takes, a column each. Values are written as go-fast-ooxml writes a
+  .xlsx cache's (numbers to fifteen digits, TRUE and FALSE, dates in ISO
+  8601, a time alone on 1899-12-31). A cache fed from outside the file
+  counts once in `input.external_reference`. Before, the records were
+  not read, and not counted.
+  - **In the corpus:** 3 development workbooks and 1 held out each gain
+    one cache, all fed from another workbook (9,613, 1,197 and 768
+    records, each as many as the cache says it holds), and one more
+    reference outside the file; nothing else changes. The other 18
+    development and 3 held-out caches are drawn from a sheet of their
+    workbook. LibreOffice leaves out of the .xlsx twins the caches whose
+    source is another workbook, so the twins cannot be compared.
+  - **Not read:** the formulas of calculated fields (SxFmla, whose
+    field names are PtgSxName tokens the formula reader does not know
+    yet), which go-fast-ooxml gives for a .xlsx file as "Name:
+    =formula"; one development and one held-out cache have one.
+
 - The handout master of a presentation gives its header, footer and text
   of its own once, with the first slide, as `header` and `footer`
   (declared `hidden` where the record of what notes pages and handouts

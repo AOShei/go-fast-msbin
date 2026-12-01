@@ -263,6 +263,9 @@ func (b *Book) readStored(ctx context.Context, index int) *unit.Result {
 	if b.cfg.Stored != nil {
 		b.cfg.Stored(ctx, p)
 	}
+	// The records of pivot caches whose source is gone, after the
+	// properties and the macros, as go-fast-ooxml gives them.
+	b.readCaches(p)
 	limited := p.Finish()
 	res := &unit.Result{Part: p.Part, Tally: unit.Tally{Damaged: p.Damaged, Limited: limited}}
 	if unread > 0 {

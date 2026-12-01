@@ -43,6 +43,7 @@ const (
 	rtExMIDIAudio         = 0x100D
 	rtExCDAudio           = 0x100E
 	rtExWAVAudioLink      = 0x1010
+	rtExMediaAtom         = 0x1004
 	rtPPDrawingGroup      = 0x040B
 	rtPPDrawing           = 0x040C
 	rtPlaceholderAtom     = 0x0BC3
@@ -153,6 +154,10 @@ type Deck struct {
 	fonts            []string              // the names of the fonts, by number
 	masters          map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
 	outline9         map[outlineKey][]auto // the automatic numbers of the outline's texts
+	paperHeight      float64               // of a notes page, in points; 0 where not said
+	notesMaster      []item                // what the notes master puts on every notes page, in its order
+	notesOnly        map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
+	media            map[uint32]bool       // the numbers shapes name sounds and videos by
 }
 
 // directory follows the edits from the last back to the first: each
@@ -320,6 +325,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	// The document: the size of a slide, the lists of slides and of notes
 	// pages with the texts of each, the pictures, the embedded objects.
 	d.masters = map[uint32]*master{}
+	notesMaster := uint32(0) // the persist number of the notes master
 	env := map[int][]paraStyle{}
 	envAtoms := map[int][]byte{}
 	b := root.Body
@@ -338,6 +344,15 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				if d.width <= 0 || d.height <= 0 {
 					d.width, d.height = 0, 0 // no size that a slide can have
 				}
+			}
+			if len(r.Body) >= 16 {
+				// The size of a notes page.
+				if h := float64(int32(le.Uint32(r.Body[12:]))) / 8; h > 0 {
+					d.paperHeight = h
+				}
+			}
+			if len(r.Body) >= 28 {
+				notesMaster = le.Uint32(r.Body[24:])
 			}
 			if len(r.Body) >= 38 {
 				d.first, d.omitTitle = int(le.Uint16(r.Body[32:])), r.Body[37] != 0
@@ -433,7 +448,13 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 					}
 				}
 				// Videos, and sounds kept outside the file or played from
-				// a disc: not read.
+				// a disc: not read. The number shapes name each by.
+				if c.Type == rtExMediaAtom && len(c.Body) >= 4 && len(d.media) < warn.MaxObjects {
+					if d.media == nil {
+						d.media = map[uint32]bool{}
+					}
+					d.media[le.Uint32(c.Body)] = true
+				}
 				switch c.Type {
 				case rtExAviMovie, rtExMCIMovie:
 					d.unread[unit.UnreadVideos]++
@@ -544,7 +565,101 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	if d.masters[0] == nil {
 		d.masters[0] = &master{styles: env}
 	}
+	if len(d.notes) > 0 {
+		d.readNotesMaster(notesMaster)
+		d.findNotesOnly()
+	}
 	return d
+}
+
+// readNotesMaster reads what the notes master puts on every notes page:
+// its header and footer, and text and tables of its own. Not read: the
+// frames the notes pages fill in (the picture of the slide, the notes),
+// the date and the page's number, which Office works out when it prints,
+// and its pictures and objects, as go-fast-ooxml reads a notes master.
+func (d *Deck) readNotesMaster(persist uint32) {
+	obj, ok := d.object(persist)
+	if persist == 0 || !ok || obj.Type != rtNotes {
+		return
+	}
+	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF}
+	for _, it := range r.shapes(drawingOf(obj)) {
+		switch {
+		case it.placeholder == phMasterHeader || it.placeholder == phMasterFooter:
+		case it.placeholder >= 0:
+			continue
+		case it.rows == nil && len(it.paras) == 0 && !it.fields:
+			continue
+		}
+		d.notesMaster = append(d.notesMaster, it)
+	}
+	// Its pictures linked to files outside are the presentation's, as
+	// those of a master are.
+	d.linked += r.linked
+}
+
+// unreadKind names what a shape of a notes page shows that is not read,
+// as go-fast-ooxml names it: a sound or a video, a Microsoft Graph chart,
+// another embedded object (an equation among them), or a picture. It is
+// empty for a shape that shows none of them.
+func (d *Deck) unreadKind(it *item) string {
+	switch {
+	case it.media:
+		return unit.UnreadNotesMedia
+	case it.object != 0 && d.graphs[it.object]:
+		return unit.UnreadNotesCharts
+	case it.object != 0:
+		return unit.UnreadNotesObjects
+	case it.blip > 0:
+		return unit.UnreadNotesPictures
+	}
+	return ""
+}
+
+// findNotesOnly finds the charts and equations that notes pages show and
+// no slide or master does. Those are not read anywhere, and so are listed
+// with the embedded files as any other object is.
+func (d *Deck) findNotesOnly() {
+	if len(d.graphs) == 0 && len(d.equations) == 0 {
+		return
+	}
+	shown := func(persist uint32, typ uint16, into map[uint32]bool) {
+		obj, ok := d.object(persist)
+		if !ok || obj.Type != typ {
+			return
+		}
+		officeart.Walk(drawingOf(obj), func(c officeart.Rec, _ int) bool {
+			if c.Type == rtExObjRefAtom && len(c.Body) >= 4 {
+				if at, ok := d.byRef[le.Uint32(c.Body)]; ok && (d.graphs[at] || d.equations[at]) {
+					into[at] = true
+				}
+			}
+			return true
+		})
+	}
+	onNotes, onSlides := map[uint32]bool{}, map[uint32]bool{}
+	for _, at := range d.notes {
+		shown(at, rtNotes, onNotes)
+	}
+	if len(onNotes) == 0 {
+		return
+	}
+	for _, ref := range d.slides {
+		shown(ref.persist, rtSlide, onSlides)
+	}
+	for _, ref := range d.masterRefs {
+		if obj, ok := d.object(ref.persist); ok {
+			shown(ref.persist, obj.Type, onSlides)
+		}
+	}
+	for at := range onNotes {
+		if !onSlides[at] {
+			if d.notesOnly == nil {
+				d.notesOnly = map[uint32]bool{}
+			}
+			d.notesOnly[at] = true
+		}
+	}
 }
 
 // applyStyles reads the styles a master gives the kinds of text over
@@ -808,7 +923,7 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	if programs > 0 {
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo,
-			Message: strconv.Itoa(programs) + " actions on slides that start a program or run a macro; none was run"})
+			Message: strconv.Itoa(programs) + " actions that start a program, open a file or run a macro; none was run"})
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
@@ -836,7 +951,8 @@ type Object struct {
 
 // Objects returns the embedded objects of the presentation as files.
 // Left out are those read elsewhere: the VBA project, Microsoft Graph
-// charts, and equations that can be read. What they expand to is taken
+// charts, and equations that can be read, unless only notes pages show
+// them (notes are text: what they show is not read). What they expand to is taken
 // from the decode budget in ctx; an object over it is given with no
 // bytes. With read false the objects are to be listed and not handed on,
 // and a compressed one is expanded only as far as it is looked at.
@@ -846,15 +962,18 @@ func (d *Deck) Objects(ctx context.Context, read bool) (objects []Object, limite
 	list := append([]uint32(nil), d.objects...)
 	sort.Slice(list, func(i, j int) bool { return list[i] < list[j] })
 	for _, id := range list {
-		if seen[id] || id == d.vba || d.graphs[id] {
+		// A chart or an equation that only notes pages show is read
+		// nowhere: it is listed as any other object is.
+		if seen[id] || id == d.vba || d.graphs[id] && !d.notesOnly[id] {
 			continue
 		}
 		seen[id] = true
+		equation := d.equations[id] && !d.notesOnly[id]
 		left := int64(1) << 40
 		if decoded != nil {
 			left = decoded.Left()
 		}
-		if !read && !d.equations[id] {
+		if !read && !equation {
 			if o, compressed, ok := d.peek(id, left); ok {
 				if compressed && !decoded.Take(o.Size) {
 					limited = true
@@ -873,7 +992,7 @@ func (d *Deck) Objects(ctx context.Context, read bool) (objects []Object, limite
 			limited = limited || compressed
 			data = nil
 		}
-		if data != nil && d.equations[id] {
+		if data != nil && equation {
 			// An equation that is read is on its slide, and no file.
 			if _, _, ok := d.cfg.Equation(data); ok {
 				continue

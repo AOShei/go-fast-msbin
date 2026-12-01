@@ -40,13 +40,16 @@ const (
 	phMasterNumber = 8
 	phMasterFooter = 9
 	phMasterHeader = 10
-	phNotesBody    = 12
-	phTitle        = 13
-	phBody         = 14
-	phCenterTitle  = 15
-	phSubTitle     = 16
-	phVertTitle    = 17
-	phVertBody     = 18
+	// The picture of the slide on the notes master and on a notes page.
+	phMasterNotesSlideImage = 5
+	phNotesSlideImage       = 11
+	phNotesBody             = 12
+	phTitle                 = 13
+	phBody                  = 14
+	phCenterTitle           = 15
+	phSubTitle              = 16
+	phVertTitle             = 17
+	phVertBody              = 18
 )
 
 // rect is a rectangle on a slide, in points.
@@ -72,6 +75,7 @@ type item struct {
 	paras       []para
 	blip        int    // the picture it shows, from 1; 0 for none
 	object      uint32 // the storage of the embedded object it shows, or 0
+	media       bool   // it plays a sound or a video
 	alt         string
 	hidden      bool
 	rows        [][]string                // of a table
@@ -96,11 +100,12 @@ type slideReader struct {
 	unmapped  int               // characters of equations that Unicode has nothing for
 	sawImage  bool
 	budget    bool
-	programs  int
-	linked    int      // pictures linked to files outside the presentation
-	onNotes   bool     // the shapes being read are a notes page's
-	damaged   []string // what could not be read
-	texts     []int    // where each text of the slide begins in the outline
+	programs  int            // actions that start a program, open a file or run a macro
+	unread    map[string]int // content of kinds that are not read, by kind
+	linked    int            // pictures linked to files outside the presentation
+	onNotes   bool           // the shapes being read are a notes page's
+	damaged   []string       // what could not be read
+	texts     []int          // where each text of the slide begins in the outline
 	indexed   bool
 	inOutline bool // the text being read is one of the outline's
 	number    int  // the slide's number, as the presentation counts
@@ -392,9 +397,15 @@ func (s *slideReader) text(recs []byte, it *item) {
 	}
 }
 
+// linkToFile is the kind of link (hyperlinkType, [MS-PPT] 2.13.17
+// LinkToEnum) of an action that opens a file other than a presentation:
+// "Hyperlink to: Other File", ppaction://hlinkfile in a .pptx file.
+const linkToFile = 0x0A
+
 // action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
-// it counts one that runs a macro or starts a program, and returns the
-// address of one that follows a link.
+// it counts one that starts a program, opens a file or runs a macro, and
+// returns the address of one that follows a link, one that opens a file
+// among them.
 func (s *slideReader) action(r officeart.Rec) string {
 	href := ""
 	officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
@@ -404,6 +415,9 @@ func (s *slideReader) action(r officeart.Rec) string {
 				s.programs++
 			case 4:
 				href = s.d.links[le.Uint32(c.Body[4:])]
+				if len(c.Body) >= 13 && c.Body[12] == linkToFile {
+					s.programs++
+				}
 			}
 		}
 		return true
@@ -708,6 +722,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 							}
 							if p.Type == rtExObjRefAtom && len(p.Body) >= 4 {
 								it.object = s.d.byRef[le.Uint32(p.Body)]
+								it.media = s.d.media[le.Uint32(p.Body)]
 							}
 							if p.Type == rtInteractiveInfo {
 								s.action(p)
@@ -777,7 +792,9 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				}
 				// A text that is only fields has nothing to show until a
 				// slide fills them in.
-				if len(it.paras) > 0 || it.blip > 0 || it.fields || s.d.graphs[it.object] || s.d.equations[it.object] {
+				// On a notes page, what is counted and not read too.
+				if len(it.paras) > 0 || it.blip > 0 || it.fields || s.d.graphs[it.object] || s.d.equations[it.object] ||
+					s.onNotes && (it.object != 0 || it.media) {
 					items = append(items, it)
 				}
 			default:
@@ -1039,40 +1056,11 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 			s.emit(&part, &it, false)
 		}
 	}
-	// The speaker's notes: the texts of the slide's notes page, a
-	// paragraph at a time.
+	// The speaker's notes: the slide's notes page, then what the notes
+	// master puts on every notes page.
 	if at, ok := d.notes[notesID]; ok && notesID != 0 && !s.cut {
 		if page, ok := d.object(at); ok && page.Type == rtNotes {
-			was := s.hf
-			s.hf = d.notesHF
-			s.onNotes = true
-			items := s.shapes(drawingOf(page))
-			s.onNotes = false
-			for _, it := range items {
-				// The header, the footer, the date and the number of the
-				// printed page are not notes.
-				kind := gofastcore.KindNote
-				switch it.placeholder {
-				case phMasterHeader:
-					kind = gofastcore.KindHeader
-				case phMasterFooter, phMasterDate, phMasterNumber:
-					kind = gofastcore.KindFooter
-				}
-				for _, p := range it.paras {
-					if !s.take(gofastcore.BlockCost + len(p.text)) {
-						break
-					}
-					b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}
-					if kind == gofastcore.KindNote {
-						b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteSpeaker}
-					}
-					if it.hidden {
-						b.Display = gofastcore.DisplayHidden
-					}
-					part.Blocks = append(part.Blocks, b)
-				}
-			}
-			s.hf = was
+			s.notes(&part, page)
 		}
 	}
 	for _, c := range comments {
@@ -1109,7 +1097,144 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.UnmappedEquation(s.unmapped))
 	}
 	part.Finish()
-	return &unit.Result{Part: part, Tally: unit.Tally{Limited: s.cut || s.budget || capped, Programs: s.programs, External: s.linked, Damaged: s.damaged}}
+	return &unit.Result{Part: part, Tally: unit.Tally{Limited: s.cut || s.budget || capped, Programs: s.programs, External: s.linked, Damaged: s.damaged, Unread: s.unread}}
+}
+
+// notes adds the blocks of the slide's notes page, by the definition
+// go-fast-ooxml reads a .pptx file's by: speaker notes are text with its
+// formatting and links. The text of every shape is a speaker's note, and a
+// table is a table, in the order the shapes of a slide are read in (from
+// the top down, and from the left across). The page's own header and
+// footer follow them. Not given: the picture of the slide, and the date
+// and the page's number, which Office works out when it prints. What the
+// notes master puts on every notes page follows: its header and footer,
+// where the page has none of its own, and its own text. Pictures, charts,
+// sounds, videos and other embedded objects are not read; they are
+// counted as unread content. The places of a printed page are not those
+// of the slide: the blocks have none.
+func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
+	d := s.d
+	was := s.hf
+	s.hf = d.notesHF
+	defer func() { s.hf = was }()
+	s.onNotes = true
+	items := s.shapes(drawingOf(page))
+	s.onNotes = false
+	// The page's own header and footer, in the order of the file, follow
+	// its notes.
+	var hf []*item
+	var own [2]bool // the page has a header [0], a footer [1] of its own
+	for i := range items {
+		switch items[i].placeholder {
+		case phMasterHeader:
+			own[0] = true
+			hf = append(hf, &items[i])
+		case phMasterFooter:
+			own[1] = true
+			hf = append(hf, &items[i])
+		}
+	}
+	notes := make([]*item, 0, len(items))
+	for i := range items {
+		switch items[i].placeholder {
+		case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
+			// The date, the page's number, the picture of the slide; the
+			// header and footer.
+		default:
+			notes = append(notes, &items[i])
+		}
+	}
+	sort.SliceStable(notes, func(i, j int) bool {
+		a, b := &notes[i].at, &notes[j].at
+		if a.y0 != b.y0 {
+			return a.y0 < b.y0
+		}
+		return a.x0 < b.x0
+	})
+	for _, it := range notes {
+		if s.cut {
+			return
+		}
+		s.paper(part, it, gofastcore.KindNote, false)
+		if kind := d.unreadKind(it); kind != "" {
+			if s.unread == nil {
+				s.unread = map[string]int{}
+			}
+			s.unread[kind]++
+		}
+	}
+	for _, it := range hf {
+		if s.cut {
+			return
+		}
+		kind := gofastcore.KindHeader
+		if it.placeholder == phMasterFooter {
+			kind = gofastcore.KindFooter
+		}
+		s.paper(part, it, kind, false)
+	}
+	// What the notes master puts on the page.
+	for i := range d.notesMaster {
+		if s.cut {
+			return
+		}
+		it := &d.notesMaster[i]
+		kind, hidden := gofastcore.KindFooter, false
+		switch {
+		case it.placeholder == phMasterHeader:
+			if own[0] {
+				continue
+			}
+			// Shown where the presentation says; declared hidden where not.
+			kind, hidden = gofastcore.KindHeader, d.notesHF.flags&hfHeader == 0
+		case it.placeholder == phMasterFooter:
+			if own[1] {
+				continue
+			}
+			hidden = d.notesHF.flags&hfFooter == 0
+		case it.placed && d.paperHeight > 0 && (it.at.y0+it.at.y1)/2 < d.paperHeight/2:
+			kind = gofastcore.KindHeader // text of its own, at the top of the page
+		}
+		if it.fields && it.raw != nil && it.rows == nil {
+			// Its fields say what this page puts in them: the slide's
+			// number is the page's. A text that comes to nothing is paid
+			// for all the same, as a master's is.
+			again := item{placeholder: it.placeholder, textKind: -1, hidden: it.hidden, placed: it.placed, at: it.at}
+			s.text(it.raw, &again)
+			if len(again.paras) == 0 && !s.take(gofastcore.BlockCost) {
+				return
+			}
+			it = &again
+		}
+		s.paper(part, it, kind, hidden)
+	}
+}
+
+// paper adds the text or the table of a shape of a notes page or of the
+// notes master, as blocks of the given kind: a speaker's note, a header
+// or a footer.
+func (s *slideReader) paper(part *gofastcore.Part, it *item, kind gofastcore.Kind, hidden bool) {
+	hidden = hidden || it.hidden
+	place := func(b *gofastcore.Block) {
+		if hidden {
+			b.Display = gofastcore.DisplayHidden
+		}
+	}
+	if it.rows != nil {
+		s.table(part, it, place)
+		return
+	}
+	for _, p := range it.paras {
+		if !s.take(gofastcore.BlockCost + len(p.text)) {
+			return
+		}
+		b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}
+		if kind == gofastcore.KindNote {
+			b.Attrs = map[string]string{gofastcore.AttrNoteType: gofastcore.NoteSpeaker}
+		}
+		place(&b)
+		part.Blocks = append(part.Blocks, b)
+	}
 }
 
 // masterOf returns what the slide's master says of a level of a kind of
@@ -1158,31 +1283,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		}
 	}
 	if it.rows != nil {
-		cols := len(it.rows[0])
-		size := 0
-		for _, row := range it.rows {
-			for _, c := range row {
-				size += len(c)
-			}
-		}
-		if fit := warn.FitRows(s.room, len(it.rows), cols); fit < len(it.rows) || !s.room.Take(size) {
-			s.cut = true
-			return
-		}
-		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: it.rows, Display: it.cells}}
-		if it.cells != nil {
-			b.Display = gofastcore.DisplayHidden
-		}
-		if name := clean.Name(it.name); name != "" {
-			// The table takes the name of its group (wzName, "Table 3"),
-			// as go-fast-ooxml gives a table its frame's name and
-			// go-fast-odf its frame's. Held to the length of a name, it
-			// is not charged to the text budget.
-			b.Attrs = map[string]string{gofastcore.AttrName: name}
-			s.lost.NameOver(warn.Over(it.name))
-		}
-		place(&b)
-		part.Blocks = append(part.Blocks, b)
+		s.table(part, it, place)
 		return
 	}
 	// What the shape's text is: a title, a subtitle, the date, the footer
@@ -1294,6 +1395,35 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 	}
 }
 
+// table adds a table made of the shapes of a group.
+func (s *slideReader) table(part *gofastcore.Part, it *item, place func(*gofastcore.Block)) {
+	cols := len(it.rows[0])
+	size := 0
+	for _, row := range it.rows {
+		for _, c := range row {
+			size += len(c)
+		}
+	}
+	if fit := warn.FitRows(s.room, len(it.rows), cols); fit < len(it.rows) || !s.room.Take(size) {
+		s.cut = true
+		return
+	}
+	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: it.rows, Display: it.cells}}
+	if it.cells != nil {
+		b.Display = gofastcore.DisplayHidden
+	}
+	if name := clean.Name(it.name); name != "" {
+		// The table takes the name of its group (wzName, "Table 3"),
+		// as go-fast-ooxml gives a table its frame's name and
+		// go-fast-odf its frame's. Held to the length of a name, it
+		// is not charged to the text budget.
+		b.Attrs = map[string]string{gofastcore.AttrName: name}
+		s.lost.NameOver(warn.Over(it.name))
+	}
+	place(&b)
+	part.Blocks = append(part.Blocks, b)
+}
+
 // object returns the compound file of the embedded object a shape
 // shows. The file is charged to what the document may decode each time
 // it is read, compressed or not: a presentation can show one object in
@@ -1373,6 +1503,12 @@ func (s *slideReader) chart(part *gofastcore.Part, it *item, place func(*gofastc
 	s.cut = s.cut || cut
 	return true
 }
+
+// What a HeadersFootersAtom says is shown.
+const (
+	hfHeader = 0x10
+	hfFooter = 0x20
+)
 
 // headFoot is what a slide or a notes page is said to show at its head
 // and its foot (HeadersFootersAtom, [MS-PPT] 2.4.15.2).

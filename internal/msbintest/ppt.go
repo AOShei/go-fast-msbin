@@ -197,8 +197,20 @@ func PPTField(typ uint16, at uint32) []byte { return PPTAtom(typ, 0, U32(at)...)
 // to the link with the given number; action is 4 for a link, 2 for one
 // that starts a program, 1 for one that runs a macro.
 func PPTLink(id uint32, action byte, from, to uint32) []byte {
-	info := PPTAtom(0x0FF3, 0, Cat(U32(0, id), []byte{action, 0, 0, 0, 0, 0, 0, 0})...)
-	return Cat(PPTContainer(PPTInteractive, 0, info), PPTAtom(0x0FDF, 0, U32(from, to)...))
+	return PPTLinkTo(id, action, 0, from, to)
+}
+
+// PPTLinkTo is PPTLink with the kind of link (hyperlinkType): 0x08 an
+// address, 0x0A a file other than a presentation.
+func PPTLinkTo(id uint32, action, linkTo byte, from, to uint32) []byte {
+	return Cat(PPTClick(id, action, linkTo), PPTAtom(0x0FDF, 0, U32(from, to)...))
+}
+
+// PPTClick is what a click on a shape, or on a range of a text, does:
+// the action, the link it follows and the kind of link.
+func PPTClick(id uint32, action, linkTo byte) []byte {
+	info := PPTAtom(0x0FF3, 0, Cat(U32(0, id), []byte{action, 0, 0, 0, linkTo, 0, 0, 0})...)
+	return PPTContainer(PPTInteractive, 0, info)
 }
 
 // PPTHyperlink is an entry of the links: its number and where it leads.

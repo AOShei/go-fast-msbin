@@ -76,6 +76,11 @@ jobs:
           go test -run '^$' -fuzz '^FuzzEncrypted$' -fuzztime 30s -fuzzminimizetime 0s .
           go test -run '^$' -fuzz '^FuzzRead$' -fuzztime 20s -fuzzminimizetime 0s ./internal/oleps
           go test -run '^$' -fuzz '^FuzzLinear$' -fuzztime 20s -fuzzminimizetime 0s ./internal/mtef
+          go test -run '^$' -fuzz '^FuzzFormula$' -fuzztime 20s -fuzzminimizetime 0s ./internal/ptg
+          go test -run '^$' -fuzz '^FuzzPieces$' -fuzztime 20s -fuzzminimizetime 0s ./internal/doc
+          go test -run '^$' -fuzz '^FuzzProperties$' -fuzztime 20s -fuzzminimizetime 0s ./internal/doc
+          go test -run '^$' -fuzz '^FuzzRecords$' -fuzztime 20s -fuzzminimizetime 0s ./internal/officeart
+          go test -run '^$' -fuzz '^FuzzRecords$' -fuzztime 20s -fuzzminimizetime 0s ./internal/ppt
 
   dependencies:
     # The series rule: the standard library and go-fast modules only.

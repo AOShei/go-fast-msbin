@@ -104,6 +104,14 @@ const (
 	UnreadVideos       = "videos"
 	UnreadTextBoxes5   = "text boxes of Excel 5/95"
 	UnreadDropDowns    = "drop-down lists of form fields (their entries)"
+	// Speaker notes are text: what a notes page shows besides its text
+	// and tables is counted and not read, by the kinds go-fast-ooxml
+	// names, word for word: in the singular, whatever the number, as
+	// go-fast-ooxml writes them.
+	UnreadNotesPictures = "picture in speaker notes"
+	UnreadNotesCharts   = "chart in speaker notes"
+	UnreadNotesObjects  = "object in speaker notes"
+	UnreadNotesMedia    = "audio or video clip in speaker notes"
 )
 
 // unreadOne names one of a kind.

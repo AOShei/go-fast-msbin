@@ -203,8 +203,9 @@ func FuzzWord(f *testing.F) {
 
 // FuzzPresentation feeds arbitrary bytes to the PowerPoint reader as the
 // objects of a presentation (its document, its master, a slide and the
-// slide's notes page) and its stream of pictures, so that the fuzzer
-// works on the records and not on the chain of edits that leads to them.
+// slide's notes page, which is the notes master too) and its stream of
+// pictures, so that the fuzzer works on the records and not on the chain
+// of edits that leads to them.
 func FuzzPresentation(f *testing.F) {
 	objects := richDeck().all()
 	_, pictures := msbintest.PPTPictures(msbintest.PNG(4, 3))
@@ -219,7 +220,7 @@ func FuzzPresentation(f *testing.F) {
 		timer := time.AfterFunc(5*time.Second, func() { panic("Extract took more than 5s") })
 		defer timer.Stop()
 		var file msbintest.PPTFile
-		file.Edit(1, map[uint32][]byte{1: doc, 2: master, 10: slide, 11: notes})
+		file.Edit(1, map[uint32][]byte{1: doc, 2: master, 10: slide, 11: notes, pptNotesMaster: notes})
 		streams := file.Streams()
 		streams["Pictures"] = pictures
 		data := cfbtest.Compound(streams)

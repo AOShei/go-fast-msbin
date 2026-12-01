@@ -34,7 +34,13 @@ type pptDeck struct {
 	slides  []pptSlide        // in order
 	objects map[uint32][]byte // other objects, by persist number
 	omit    bool              // title slides show no date, footer or number
+	// notesMaster is the drawing of the notes master, or nil for none.
+	notesMaster []byte
 }
+
+// pptNotesMaster is the persist number of a test presentation's notes
+// master.
+const pptNotesMaster = 3
 
 // pptSlide is a slide of a test presentation.
 type pptSlide struct {
@@ -80,7 +86,14 @@ func (d pptDeck) all() map[uint32][]byte {
 		}
 		objects[persist] = t.PPTContainer(t.PPTSlide, 0, append([][]byte{t.PPTSlideAtom(layout, masterID, notesID, !s.alone)}, append(s.records, t.PPTShapes(s.shapes...))...)...)
 	}
-	doc := [][]byte{t.PPTDocumentAtom(5760, 4320, 1, d.omit)}
+	atom := t.PPTDocumentAtom(5760, 4320, 1, d.omit)
+	if d.notesMaster != nil {
+		// The document names its notes master (notesMasterPersistIdRef).
+		objects[pptNotesMaster] = t.PPTContainer(t.PPTNotes, 0, t.PPTAtom(0x03F1, 0, t.U32(0, 0)...), d.notesMaster)
+		atom = append([]byte(nil), atom...)
+		copy(atom[8+24:], t.U32(pptNotesMaster))
+	}
+	doc := [][]byte{atom}
 	doc = append(doc, d.doc...)
 	doc = append(doc, t.PPTContainer(t.PPTSlideList, 1, t.PPTSlidePersist(pptMaster, masterID)))
 	doc = append(doc, t.PPTContainer(t.PPTSlideList, 0, slides...))
@@ -233,6 +246,146 @@ func TestNotesHiddenAndComments(tt *testing.T) {
 	})
 	if doc.Parts[0].Display != 0 || doc.Parts[1].Display != gofastcore.DisplayHidden {
 		tt.Errorf("display: %v, %v", doc.Parts[0].Display, doc.Parts[1].Display)
+	}
+}
+
+// Speaker notes are text with its formatting, in a .ppt file as
+// go-fast-ooxml reads them in a .pptx one: the text of every shape of a
+// notes page is a speaker's note and a table is a table, in the order the
+// shapes of a slide are read in; the page's header and footer follow, as
+// a header and a footer. The date and the page's number, which Office
+// works out when it prints, are not given; a page-number field in text
+// shows the slide's number. The notes master gives every notes page its
+// header and footer, where the page has none of its own, and its own
+// text; a header or footer the presentation does not show is declared
+// hidden. Pictures, charts, videos and other embedded objects are counted,
+// not read; a chart or an equation only a notes page shows is an embedded
+// file.
+func TestSpeakerNotes(tt *testing.T) {
+	eq := t.MTEF3(t.EqLine(t.EqString(t.EqVariable, "E"), t.EqString(t.EqSymbol, "="), t.EqString(t.EqVariable, "mc"),
+		t.EqTmpl(15, 0, t.EqNull(), t.EqLine(t.EqString(t.EqNumber, "2")))))
+	equation := t.PPTStorage(cfbtest.Compound(map[string][]byte{"Equation Native": t.EquationNative(eq), "\x01CompObj": make([]byte, 40)}), false)
+	picture := []t.ArtProp{{ID: 0x0104, Value: 1}}
+	field := func(ph byte, top int16, text string, typ uint16, at uint32) []byte {
+		return t.PPTShape{Top: top, Left: 100, Right: 2000, Bottom: top + 200, Placeholder: ph, Text: t.PPTText(4, text, t.PPTField(typ, at))}.Bytes()
+	}
+	const (
+		header = 0x0FF9
+		footer = 0x0FFA
+		date   = 0x0FF8
+		number = 0x0FD8
+	)
+	cell := func(x, y int32, text string) t.PPTShape {
+		return t.PPTShape{Child: &[4]int32{x, y, x + 100, y + 50}, Text: t.PPTText(4, text)}
+	}
+	deck := pptDeck{
+		doc: [][]byte{
+			// The notes pages show their header, not their footer.
+			t.PPTContainer(t.PPTHeadFoot, 4, t.PPTHeadFootAtom(0x10|0x01|0x08), t.PPTCString(0, "1 May 2004"), t.PPTCString(1, "Course 101"), t.PPTCString(2, "Draft")),
+			t.PPTContainer(t.PPTExObjList, 0, t.PPTExObj(1, 6, 41), t.PPTExObj(2, 6, 43), t.PPTExObj(3, 4, 44),
+				// A video, which shapes name by the number 5.
+				t.PPTContainer(0x1006, 0, t.PPTContainer(0x1005, 0, t.PPTAtom(0x1004, 0, t.U32(5, 0)...)))),
+		},
+		objects: map[uint32][]byte{41: equation, 43: equation, 44: equation},
+		notesMaster: t.PPTShapes(
+			field(10, 0, "*", header, 0),
+			field(9, 4000, "*", footer, 0),
+			field(7, 4000, "*", date, 0),
+			field(8, 4000, "*", number, 0),
+			t.PPTShape{Top: 1000, Left: 100, Right: 5000, Bottom: 3000, Placeholder: 6, Text: t.PPTText(2, "Click to edit the notes")}.Bytes(),
+			t.PPTShape{Top: 100, Left: 3000, Right: 5000, Bottom: 300, Text: t.PPTText(4, "Company")}.Bytes(),
+			field(0, 4100, "Page *", number, 5),
+			t.PPTShape{Top: 100, Left: 5000, Right: 5600, Bottom: 400, Props: picture}.Bytes(),
+		),
+		slides: []pptSlide{{
+			outline: t.PPTText(0, "One"),
+			shapes: [][]byte{
+				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes(),
+				t.PPTShape{Top: 800, Left: 800, Right: 4000, Bottom: 1600, Data: t.PPTExObjRef(2), Props: picture}.Bytes(),
+			},
+			notes: t.PPTShapes(
+				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 11}.Bytes(),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Say this.\rThen that.")}.Bytes(),
+				t.PPTShape{Top: 1000, Left: 100, Right: 900, Bottom: 1100, Text: t.PPTText(4, "An aside")}.Bytes(),
+				t.PPTGroup(
+					t.PPTShape{Group: &[4]int32{0, 0, 200, 100}, Top: 1200, Left: 800, Right: 2400, Bottom: 1600,
+						Props: []t.ArtProp{{ID: 0x039F, Value: 1}, {ID: 0x0380, Text: "Table 1"}}},
+					cell(0, 0, "a"), cell(100, 0, "b"),
+				),
+				field(7, 4000, "*", date, 0),
+				field(8, 4000, "*", number, 0),
+				field(0, 3800, "Page *", number, 5),
+				field(9, 4000, "*", footer, 0),
+				t.PPTShape{Top: 2000, Left: 100, Right: 900, Bottom: 2500, Props: picture}.Bytes(),
+				t.PPTShape{Top: 2600, Left: 100, Right: 900, Bottom: 3000, Data: t.PPTExObjRef(1), Props: picture}.Bytes(),
+				t.PPTShape{Top: 3100, Left: 100, Right: 900, Bottom: 3500, Data: t.PPTExObjRef(2), Props: picture}.Bytes(),
+				t.PPTShape{Top: 3150, Left: 1000, Right: 1900, Bottom: 3500, Data: t.PPTExObjRef(3), Props: picture}.Bytes(),
+				t.PPTShape{Top: 3150, Left: 2000, Right: 2900, Bottom: 3500, Data: t.PPTExObjRef(5), Props: picture}.Bytes(),
+			),
+			layout: 1,
+		}, {
+			outline: t.PPTText(0, "Two"),
+			shapes:  [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+			notes: t.PPTShapes(
+				field(10, 0, "*", header, 0),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Second")}.Bytes(),
+			),
+			layout: 1,
+		}, {
+			// No notes page: nothing of the notes master.
+			outline: t.PPTText(0, "Three"),
+			shapes:  [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+			layout:  1,
+		}},
+	}
+	var handed []string
+	opts := &gofastcore.Options{Child: func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
+		handed = append(handed, name)
+		return nil, gofastcore.ErrUnsupported
+	}}
+	doc := mustExtract(tt, deck.bytes(), opts)
+	wantLines(tt, "a notes page", slideLines(&doc.Parts[0]), []string{
+		"heading1 One",
+		"formula E=mc^2",
+		"note Say this. type=speaker",
+		"note Then that. type=speaker",
+		"note An aside type=speaker",
+		"table  a|b",
+		"note Page 1 type=speaker",
+		"footer Draft",
+		"header Course 101",
+		"header Company",
+		"footer Page 1",
+	})
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Kind == gofastcore.KindTable && b.Attrs[gofastcore.AttrName] != "Table 1" {
+			tt.Errorf("the table's name: %+v", b.Attrs)
+		}
+		if b.Kind != gofastcore.KindHeading && b.Kind != gofastcore.KindFormula && b.Loc.BBox != (gofastcore.Rect{}) {
+			tt.Errorf("a block of a printed page has a place on the slide: %+v", b)
+		}
+	}
+	wantLines(tt, "a notes page with a header of its own", slideLines(&doc.Parts[1]), []string{
+		"heading1 Two",
+		"note Second type=speaker",
+		"header Course 101",
+		"footer hidden Draft",
+		"header Company",
+		"footer Page 2",
+	})
+	wantLines(tt, "no notes page", slideLines(&doc.Parts[2]), []string{"heading1 Three"})
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 picture in speaker notes, 1 video, 2 object in speaker notes" {
+		tt.Errorf("unread content: %+v", doc.Warnings)
+	}
+	// The equation the slide shows is read there; the equation and the
+	// chart only the notes page shows are embedded files.
+	if len(doc.Children) != 2 || strings.Join(handed, " ") != "object41 object44" {
+		tt.Errorf("embedded files: %d, handed on %v", len(doc.Children), handed)
+	}
+	// Listed and not handed on, the same.
+	listed := mustExtract(tt, deck.bytes(), nil)
+	if len(listed.Children) != 2 || listed.Children[0].Source.Name != "object41" || listed.Children[1].Source.Name != "object44" {
+		tt.Errorf("embedded files listed: %d", len(listed.Children))
 	}
 }
 
@@ -641,6 +794,7 @@ func richDeck() pptDeck {
 			t.PPTContainer(t.PPTEnvironment, 0, t.PPTContainer(t.PPTFonts, 0, t.PPTFont(0, "Arial"), t.PPTFont(1, "Wingdings"))),
 			group,
 			t.PPTContainer(t.PPTHeadFoot, 3, t.PPTHeadFootAtom(0x2D), t.PPTCString(0, "March 2004"), t.PPTCString(2, "Confidential")),
+			t.PPTContainer(t.PPTHeadFoot, 4, t.PPTHeadFootAtom(0x10), t.PPTCString(1, "Notes header")),
 			t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(7, "https://example.com/there"), t.PPTExObj(1, 4, 40)),
 			t.PPTContainer(t.PPTList, 0, t.PPTTags("___PPT9", t.PPTOutlineNumbers(256, 1, t.PPTAutoNumbers([3]int{1, 3, 1}, [3]int{0, -1, 0})))),
 		},
@@ -671,9 +825,23 @@ func richDeck() pptDeck {
 				),
 			},
 			records: [][]byte{t.PPTCommentOn("Ada", "Check this figure", 2004, 3, 9, 14, 30), t.PPTHidden()},
-			notes:   t.PPTShapes(t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Say this first.\rThen this.")}.Bytes()),
-			layout:  1,
+			notes: t.PPTShapes(
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Say this first.\rThen this.")}.Bytes(),
+				t.PPTShape{Top: 1000, Left: 100, Right: 900, Bottom: 1100, Text: t.PPTText(4, "An aside, page *", t.PPTField(0x0FD8, 14))}.Bytes(),
+				t.PPTGroup(
+					t.PPTShape{Group: &[4]int32{0, 0, 200, 100}, Top: 1200, Left: 800, Right: 2400, Bottom: 1600, Props: []t.ArtProp{{ID: 0x039F, Value: 1}}},
+					t.PPTShape{Child: &[4]int32{0, 0, 100, 50}, Text: t.PPTText(4, "c")},
+					t.PPTShape{Child: &[4]int32{100, 0, 200, 50}, Text: t.PPTText(4, "d")},
+				),
+				t.PPTShape{Top: 2000, Left: 100, Right: 900, Bottom: 2500, Data: t.PPTExObjRef(1), Props: []t.ArtProp{{ID: 0x0104, Value: 1}}}.Bytes(),
+			),
+			layout: 1,
 		}},
+		notesMaster: t.PPTShapes(
+			t.PPTShape{Top: 0, Left: 100, Right: 2000, Bottom: 200, Placeholder: 10, Text: t.PPTText(4, "*", t.PPTField(0x0FF9, 0))}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Page *", t.PPTField(0x0FD8, 5))}.Bytes(),
+			t.PPTShape{Top: 100, Left: 5000, Right: 5600, Bottom: 400, Props: []t.ArtProp{{ID: 0x0104, Value: 1}}}.Bytes(),
+		),
 	}
 }
 

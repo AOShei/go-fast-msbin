@@ -38,6 +38,39 @@ minor version may change the API.
 
 ### Changed
 
+- Speaker notes of a presentation are text with its formatting, read as
+  go-fast-ooxml reads them in a .pptx file (one definition for both
+  libraries). The text of every shape of a notes page is a speaker's
+  note, as before, with its links (not counted in
+  `input.external_reference`, as before), now in the order the shapes of
+  a slide are read in (from the top down, then from the left across;
+  before, in the order of the file). New:
+  - a table on a notes page is a `table` block, named as on a slide
+    (before, it was left out);
+  - the page's own header and footer follow its notes (before, they were
+    among them), and the notes master is read: its header and footer,
+    where the page has none of its own, and its own text follow as
+    `header` and `footer`, a header or footer the presentation does not
+    show declared `hidden`;
+  - the date and page-number placeholders of a notes page are not given
+    (before, they were footers); a page-number field in text shows the
+    slide's number, as before;
+  - pictures, Microsoft Graph charts, sounds and videos and other
+    embedded objects (equations among them) on a notes page are counted
+    in `input.unread_content` as "picture in speaker notes", "chart in
+    speaker notes", "audio or video clip in speaker notes" and "object
+    in speaker notes", word for word as go-fast-ooxml names them (in the
+    singular whatever the number: "2 object in speaker notes"; before,
+    nothing said they were there), and a chart
+    or an equation only notes pages show is listed with the embedded
+    files (before, it was in neither).
+
+  In the corpus 19 presentations of the development set and 8 held out
+  change. The notes master gives headers and footers in 15 of them (in
+  5, the text box of its page number, "Page 3" or "3"); in 6 the notes
+  of a page change order; one held-out presentation counts an object in
+  its speaker notes, now an embedded file. No date or page-number
+  placeholder of a notes page in the corpus has text.
 - go-fast-core v0.1.32.
 
 ### Fixed

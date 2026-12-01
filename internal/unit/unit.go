@@ -146,11 +146,9 @@ func Summarize(tallies []*Tally, damaged []string) []gofastcore.Warning {
 		external += t.External
 	}
 	if external > 0 {
-		msg := strconv.Itoa(external) + " links to files outside the document; nothing was fetched"
-		if external == 1 {
-			msg = "1 link to a file outside the document; nothing was fetched"
-		}
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning, Message: msg})
+		// Worded as every library words it. The places are not told
+		// apart by kind here, so the message names none.
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputExternalReference, Severity: gofastcore.SeverityWarning, Message: gofastcore.ExternalReferenceMessage(external, "")})
 	}
 	if len(unread) > 0 {
 		kinds := make([]string, 0, len(unread))

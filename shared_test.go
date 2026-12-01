@@ -313,7 +313,7 @@ func TestEmbeddedObjects(t *testing.T) {
 	if got := strings.Join(names, " "); got != "_1000000001 _1000000002 _1000000003.xls _1000000005 _1000000006 _1000000007" {
 		t.Errorf("listed: %s", got)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || !strings.HasPrefix(w.Message, "1 link ") {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != gofastcore.ExternalReferenceMessage(1, "") {
 		t.Errorf("%+v", doc.Warnings)
 	}
 

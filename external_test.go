@@ -38,7 +38,7 @@ func TestWorkbookLinkedPicture(tt *testing.T) {
 		t.MsoDrawing(t.ArtShape(2, 4, 2, t.ArtProp{ID: 0x0104, Value: 1}, t.ArtProp{ID: 0x0105, Text: "logo.png"})), t.Obj(8, 2),
 	}
 	doc := mustExtract(tt, book(links, t.Sheet{Name: "Data", Records: sheet}), nil)
-	if got, want := externalWarning(doc), "1 link to a file outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "1 reference to a file or address outside the document; nothing was fetched"; got != want {
 		tt.Errorf("got %q, want %q", got, want)
 	}
 	for _, b := range doc.Parts[0].Blocks {
@@ -74,18 +74,18 @@ func TestPresentationLinkedPictures(tt *testing.T) {
 	streams := deck.file().Streams()
 	streams["Pictures"] = pictures
 	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
-	if got, want := externalWarning(doc), "2 links to files outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "2 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("got %q, want %q", got, want)
 	}
 	// With the first slide only, the master's picture and the slide's.
 	doc = mustExtract(tt, cfbtest.Compound(streams), &gofastcore.Options{Parts: gofastcore.PartRange{First: 1, Last: 1}})
-	if got, want := externalWarning(doc), "2 links to files outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "2 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("the first slide: got %q, want %q", got, want)
 	}
 	// With the second slide only, the master's picture: its notes
 	// page's is not counted.
 	doc = mustExtract(tt, cfbtest.Compound(streams), &gofastcore.Options{Parts: gofastcore.PartRange{First: 2, Last: 2}})
-	if got, want := externalWarning(doc), "1 link to a file outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "1 reference to a file or address outside the document; nothing was fetched"; got != want {
 		tt.Errorf("the second slide: got %q, want %q", got, want)
 	}
 }
@@ -131,7 +131,7 @@ func TestWordExternalFields(tt *testing.T) {
 		Anchors: anchors,
 	})
 	doc := mustExtract(tt, data, nil)
-	if got, want := externalWarning(doc), "4 links to files outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "4 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("got %q, want %q", got, want)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none was run" {
@@ -186,7 +186,7 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 		return mustExtract(tt, wordFileOf(d), nil)
 	}
 	doc := file(true)
-	if got, want := externalWarning(doc), "5 links to files outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "5 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("by number: got %q, want %q", got, want)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none was run" {
@@ -195,7 +195,7 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 	// Without the field tables, the words: the French ones are not
 	// known, and the linked picture is counted for itself.
 	doc = file(false)
-	if got, want := externalWarning(doc), "4 links to files outside the document; nothing was fetched"; got != want {
+	if got, want := externalWarning(doc), "4 references to files or addresses outside the document; nothing was fetched"; got != want {
 		tt.Errorf("by word: got %q, want %q", got, want)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); ok {

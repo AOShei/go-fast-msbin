@@ -81,6 +81,12 @@ minor version may change the API.
   said "actions on slides that start a program or run a macro"). In the
   corpus one presentation of the development set and one held out gain
   the warning, and one changes only its wording.
+- The message of `input.external_reference` is worded by go-fast-core's
+  `ExternalReferenceMessage`, as in every library: "3 references to
+  files or addresses outside the document; nothing was fetched" (it was
+  "3 links to files outside the document; nothing was fetched"). The
+  number is the same. In the corpus 88 files of the development set and
+  25 held out change wording only.
 - Requires `go-fast-core` v0.1.33 (was v0.1.32), which brings
   `Image.Href` and `ExternalReferenceMessage`.
 

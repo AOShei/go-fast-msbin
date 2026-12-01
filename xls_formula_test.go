@@ -94,7 +94,7 @@ func TestFormulas(tt *testing.T) {
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 formula not read back" {
 		tt.Errorf("%+v", doc.Warnings)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || !strings.HasPrefix(w.Message, "1 link ") {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok || w.Message != gofastcore.ExternalReferenceMessage(1, "") {
 		tt.Errorf("%+v", doc.Warnings)
 	}
 	// Without Options.Cells no formula is read, and none is counted.

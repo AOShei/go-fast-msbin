@@ -93,30 +93,33 @@ type item struct {
 
 // slideReader reads one slide.
 type slideReader struct {
-	d         *Deck
-	ctx       context.Context
-	room      *gofastcore.TextBudget
-	ref       *slideRef
-	lost      warn.Lost
-	cut       bool
-	removed   int
-	bt        blocktext.Builder // the text of the paragraph being read
-	joined    blocktext.Lines   // the paragraphs of a title being joined
-	unmapped  int               // characters of equations that Unicode has nothing for
-	sawImage  bool
-	budget    bool
-	programs  int            // actions that start a program, open a file or run a macro
-	unread    map[string]int // content of kinds that are not read, by kind
-	linked    int            // pictures linked to files outside the presentation
-	onNotes   bool           // the shapes being read are a notes page's
-	onPaper   bool           // the shapes being read are the notes master's
-	damaged   []string       // what could not be read
-	texts     []int          // where each text of the slide begins in the outline
-	indexed   bool
-	inOutline bool // the text being read is one of the outline's
-	number    int  // the slide's number, as the presentation counts
-	hf        headFoot
-	styles    map[int][]paraStyle // of the slide's master, by kind of text
+	d        *Deck
+	ctx      context.Context
+	room     *gofastcore.TextBudget
+	ref      *slideRef
+	lost     warn.Lost
+	cut      bool
+	removed  int
+	bt       blocktext.Builder // the text of the paragraph being read
+	joined   blocktext.Lines   // the paragraphs of a title being joined
+	unmapped int               // characters of equations that Unicode has nothing for
+	sawImage bool
+	budget   bool
+	programs int            // actions that start a program, open a file or run a macro
+	unread   map[string]int // content of kinds that are not read, by kind
+	linked   int            // pictures linked to files outside the presentation
+	onNotes  bool           // the shapes being read are a notes page's
+	onPaper  bool           // the shapes being read are the notes master's
+	// The working space of arrange, kept from one call to the next.
+	units, members []order.Item
+	order          []int
+	damaged        []string // what could not be read
+	texts          []int    // where each text of the slide begins in the outline
+	indexed        bool
+	inOutline      bool // the text being read is one of the outline's
+	number         int  // the slide's number, as the presentation counts
+	hf             headFoot
+	styles         map[int][]paraStyle // of the slide's master, by kind of text
 }
 
 // link is a range of a text that leads somewhere.
@@ -921,53 +924,84 @@ func (s *slideReader) shapes(drawing []byte) []item {
 	return items
 }
 
-// arrange returns the items of a slide or a notes page (in the order of
-// the drawing) in the order of reading, as go-fast-ooxml arranges the
-// shapes of a slide, with go-fast-core's order: a top-level shape or
-// group is one unit, at the box around what in it is read; the unit that
-// holds the title (isTitle, nil for none) comes first, then the units in
+// isNote says whether an item of a notes page is one of its notes: not the
+// date, the page's number, the picture of the slide, the header or the
+// footer.
+func isNote(it *item) bool {
+	switch it.placeholder {
+	case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
+		return false
+	}
+	return true
+}
+
+// arrange puts the items of a slide or a notes page (in the order of the
+// drawing) in the order of reading, as go-fast-ooxml arranges the shapes
+// of a slide, with go-fast-core's order: a top-level shape or group is one
+// unit, at the box around what in it is read; the unit that holds the
+// title (isTitle, nil for none) comes first, then the units in
 // order.Sort's order (from the top down, left to right among those that
 // start beside each other; what lies outside the page of size w by h
 // after what is on it; what has no place last), and within a unit its
-// items in the same order.
-func arrange(items []item, w, h float64, isTitle func(*item) bool) []item {
-	if len(items) < 2 {
-		return items
+// items in the same order. Only the items keep accepts (nil for all) are
+// arranged. It returns their indices in items, in order; the slice and
+// its working space are the reader's, reused by the next call.
+func (s *slideReader) arrange(items []item, keep func(*item) bool, w, h float64, isTitle func(*item) bool) []int {
+	if cap(s.members) < len(items) {
+		// Room for every item at once, kept for the next call.
+		s.units, s.members, s.order = make([]order.Item, 0, len(items)), make([]order.Item, 0, len(items)), make([]int, 0, len(items))
 	}
-	var units, members []order.Item
+	units, members, out := s.units[:0], s.members[:0], s.order[:0]
 	title := -1
-	for i := 0; i < len(items); {
-		j := i
-		u := order.Item{First: len(members)}
-		boxed := false
-		for ; j < len(items) && items[j].unit == items[i].unit; j++ {
-			it := &items[j]
-			b := box(it.at)
-			r := order.Rect{X0: b.X0, Y0: b.Y0, X1: b.X1, Y1: b.Y1}
-			members = append(members, order.Item{Box: r, Rank: order.Rank(r, it.placed, w, h), First: j, End: j + 1})
-			if it.placed {
-				if !boxed {
-					u.Box, boxed = r, true
-				} else {
-					u.Box = order.Rect{X0: min(u.Box.X0, r.X0), Y0: min(u.Box.Y0, r.Y0), X1: max(u.Box.X1, r.X1), Y1: max(u.Box.Y1, r.Y1)}
-				}
+	last := -1 // the unit of the last item taken
+	boxed := false
+	for j := range items {
+		it := &items[j]
+		if keep != nil && !keep(it) {
+			continue
+		}
+		if len(units) == 0 || it.unit != last {
+			if len(units) > 0 {
+				u := &units[len(units)-1]
+				u.End, u.Rank = len(members), order.Rank(u.Box, boxed, w, h)
 			}
-			if title < 0 && isTitle != nil && isTitle(it) {
-				title = len(units)
+			units = append(units, order.Item{First: len(members)})
+			last, boxed = it.unit, false
+		}
+		u := &units[len(units)-1]
+		b := box(it.at)
+		r := order.Rect{X0: b.X0, Y0: b.Y0, X1: b.X1, Y1: b.Y1}
+		members = append(members, order.Item{Box: r, Rank: order.Rank(r, it.placed, w, h), First: j, End: j + 1})
+		if it.placed {
+			if !boxed {
+				u.Box, boxed = r, true
+			} else {
+				u.Box = order.Rect{X0: min(u.Box.X0, r.X0), Y0: min(u.Box.Y0, r.Y0), X1: max(u.Box.X1, r.X1), Y1: max(u.Box.Y1, r.Y1)}
 			}
 		}
-		u.End, u.Rank = len(members), order.Rank(u.Box, boxed, w, h)
-		units = append(units, u)
-		i = j
+		if title < 0 && isTitle != nil && isTitle(it) {
+			title = len(units) - 1
+		}
 	}
-	out := make([]item, 0, len(items))
+	if len(units) > 0 {
+		u := &units[len(units)-1]
+		u.End, u.Rank = len(members), order.Rank(u.Box, boxed, w, h)
+	}
+	s.units, s.members = units, members
+	if len(members) < 2 {
+		for _, m := range members {
+			out = append(out, m.First)
+		}
+		s.order = out
+		return out
+	}
 	emit := func(u order.Item) {
 		inside := members[u.First:u.End]
 		if len(inside) > 1 {
 			order.Sort(inside)
 		}
 		for _, m := range inside {
-			out = append(out, items[m.First:m.End]...)
+			out = append(out, m.First)
 		}
 	}
 	if title >= 0 {
@@ -978,6 +1012,7 @@ func arrange(items []item, w, h float64, isTitle func(*item) bool) []item {
 	for _, u := range units {
 		emit(u)
 	}
+	s.order = out
 	return out
 }
 
@@ -1159,9 +1194,9 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 	isTitle := func(it *item) bool {
 		return it.placeholder == phTitle || it.placeholder == phCenterTitle || it.placeholder == phVertTitle
 	}
-	items := arrange(s.shapes(drawingOf(container)), d.width, d.height, isTitle)
-	for i := range items {
-		it := &items[i]
+	items := s.shapes(drawingOf(container))
+	for _, k := range s.arrange(items, nil, d.width, d.height, isTitle) {
+		it := &items[k]
 		if s.cut || ctx.Err() != nil {
 			break
 		}
@@ -1297,21 +1332,11 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 			hf = append(hf, &items[i])
 		}
 	}
-	notes := make([]item, 0, len(items))
-	for i := range items {
-		switch items[i].placeholder {
-		case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
-			// The date, the page's number, the picture of the slide; the
-			// header and footer.
-		default:
-			notes = append(notes, items[i])
-		}
-	}
-	// In the order go-fast-ooxml reads a notes page in, on the page's
-	// size.
-	notes = arrange(notes, d.paperWidth, d.paperHeight, nil)
-	for i := range notes {
-		it := &notes[i]
+	// The notes: all but the date, the page's number, the picture of the
+	// slide, and the header and footer; in the order go-fast-ooxml reads a
+	// notes page in, on the page's size.
+	for _, k := range s.arrange(items, isNote, d.paperWidth, d.paperHeight, nil) {
+		it := &items[k]
 		if s.cut {
 			return
 		}

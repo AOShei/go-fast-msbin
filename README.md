@@ -30,8 +30,8 @@ What is read:
   fit, the sheet ends there, and `limit.exceeded` says so. Merged cells,
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
   read; a picture's own hyperlink is `Image.Href`, with or without
-  `Options.Spans`; a comment or a drop-down list on a cell of a table follows that
-  table; with `Options.Cells` the type of each value and the stored value
+  `Options.Spans`; a comment, a drop-down list or a validation's message
+  on a cell of a table follows that table; with `Options.Cells` the type of each value and the stored value
   where the text does not show it in full. Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
   and columns, and a value its format shows as nothing; for a shape that is
@@ -41,7 +41,20 @@ What is read:
   no fill of its own. Sheets are read in parallel; the result does not
   depend on how many at a time.
   Beyond cells: formulas as text (`Options.Cells`), drop-down lists (`note`,
-  `choices`), text boxes, pictures (`image`), charts (a `caption` and a
+  `choices`), the messages of data validations of any kind (a `note` of
+  type `attribute` for each of the input message's title and text and the
+  error message's title and text, the attribute's name, `promptTitle`,
+  `prompt`, `errorTitle` or `error`, in `attribute`, the cells it is for
+  in `Loc.Range`, as go-fast-ooxml gives a .xlsx file's), page headers and
+  footers (`header` and `footer` blocks, the headers before the sheet's
+  cells and the footers after them, from the Header and Footer records and
+  the HeaderFooter record's even and first pages: the left, centre and
+  right sections a tab apart, the fields Excel fills in as its dialog
+  names them, `&[Page]`, `&[Pages]`, `&[Date]`, `&[Time]`, `&[File]`,
+  `&[Tab]`, `&[Path]`, `&[Picture]`, fonts, sizes and colours left out; an
+  even page's where odd and even pages do not differ, and a first page's
+  where the first does not, declared `hidden`; a custom view's are not the
+  sheet's, as go-fast-ooxml gives a .xlsx sheet's `headerFooter`), text boxes, pictures (`image`), charts (a `caption` and a
   `table` with `role` `chart`, as go-fast-ooxml gives them: categories
   taken from several columns of cells, or several rows, are levels, a
   column of the table each, the outermost first), pivot tables
@@ -72,7 +85,11 @@ What is read:
   pictures (one in a `HYPERLINK` field's
   result or with a hyperlink of its own is a link, `Image.Href`, with or
   without `Options.Spans`); document variables in the
-  stored part. With `Options.Spans`: bold, italic, underline, strike-through,
+  stored part, and a template's AutoText (its glossary document) after
+  them, each item read as the body is, its blocks `stored`
+  `building_block` with the item's name in `name` and, for a named
+  AutoText item, `gallery` `autoTxt` (a formatted AutoCorrect item has
+  none), as go-fast-ooxml gives a .dotx file's building blocks. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript, as a run or its character style sets them (what
   a paragraph's style gives every run is no span, as go-fast-ooxml reads
   a .docx file). Declared: `hidden` for hidden text and hidden shapes,

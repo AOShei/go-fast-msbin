@@ -654,3 +654,65 @@ func Workbook5(globals [][]byte, sheets ...Sheet) []byte {
 	out = append(out, EOF()...)
 	return append(out, Cat(bodies...)...)
 }
+
+// DV is a data validation of the given type (1 whole numbers, 3 a list)
+// with the texts of its messages in the record's order: the prompt's
+// title, the error's title, the prompt, the error ("" for none, which
+// is written as a single zero character, as Excel writes it); its
+// formulas are empty.
+func DV(typ uint32, texts [4]string, ranges ...[4]uint16) []byte {
+	body := U32(typ | 0x00040000 | 0x00080000)
+	for _, s := range texts {
+		if s == "" {
+			body = Cat(body, U16(1), []byte{0, 0})
+			continue
+		}
+		body = Cat(body, Str(s))
+	}
+	body = Cat(body, U16(0, 0), U16(0, 0), U16(uint16(len(ranges))))
+	for _, r := range ranges {
+		body = append(body, U16(r[0], r[1], r[2], r[3])...)
+	}
+	return Rec(0x01BE, body...)
+}
+
+// HeaderRec and FooterRec are a sheet's Header and Footer records: the
+// code of the text for every page; an empty record for none.
+func HeaderRec(code string) []byte {
+	if code == "" {
+		return Rec(0x0014)
+	}
+	return Rec(0x0014, Str(code)...)
+}
+
+func FooterRec(code string) []byte {
+	if code == "" {
+		return Rec(0x0015)
+	}
+	return Rec(0x0015, Str(code)...)
+}
+
+// HeaderFooter is the record of the headers and footers of the even
+// pages and the first page, with whether they differ from the others,
+// for the sheet itself or, with a view, for a custom view.
+func HeaderFooter(diffOddEven, diffFirst bool, view byte, evenHeader, evenFooter, firstHeader, firstFooter string) []byte {
+	var flags uint16
+	if diffOddEven {
+		flags |= 1
+	}
+	if diffFirst {
+		flags |= 2
+	}
+	guid := make([]byte, 16)
+	guid[0] = view
+	body := Cat(U16(0x089C), make([]byte, 10), guid, U16(flags))
+	var strs []byte
+	for _, s := range []string{evenHeader, evenFooter, firstHeader, firstFooter} {
+		n, _ := chars(s)
+		body = append(body, U16(uint16(n))...)
+		if s != "" {
+			strs = append(strs, Str(s)...)
+		}
+	}
+	return Rec(0x089C, Cat(body, strs)...)
+}

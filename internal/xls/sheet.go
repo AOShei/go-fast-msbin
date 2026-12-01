@@ -146,9 +146,15 @@ type sheet struct {
 	// The pivot tables the sheet declares.
 	declared []grid.Declared
 
-	// Drop-down lists (validation.go).
+	// Drop-down lists and the messages of validations (validation.go).
 	lists      []choiceList
+	messages   []validationMessage
 	listRanges int // the ranges of all of them
+
+	// Page headers and footers (headers.go).
+	pages    [pageTexts]pageText
+	sawPages bool // the HeaderFooter record was read
+	inView   bool // the records are a custom view's
 
 	// Comments: the notes, and the text of the drawing objects they
 	// name.
@@ -350,7 +356,8 @@ func (sh *sheet) record(typ uint16) bool {
 	if sh.only != nil {
 		// A reading for cells: nothing else of the sheet is wanted.
 		switch typ {
-		case recMsoDrawing, recObj, recTxo, recNote, recDV, recHLink, recMergeCells, recRow, recColInfo, recDimensions, recWsBool, recSxView:
+		case recMsoDrawing, recObj, recTxo, recNote, recDV, recHLink, recMergeCells, recRow, recColInfo, recDimensions, recWsBool, recSxView,
+			recHeader, recFooter, recHeaderFooter, recUserSViewBegin, recUserSViewEnd:
 			return true
 		}
 	}
@@ -541,6 +548,16 @@ func (sh *sheet) record(typ uint16) bool {
 		}
 	case recDV:
 		sh.validation(b)
+	case recHeader:
+		sh.headerFooter(pageHeaderOdd, b)
+	case recFooter:
+		sh.headerFooter(pageFooterOdd, b)
+	case recHeaderFooter:
+		sh.headerFooterPages(b)
+	case recUserSViewBegin:
+		sh.inView = true
+	case recUserSViewEnd:
+		sh.inView = false
 	case recSxView:
 		// A pivot table: the cells it fills, the first row of its values
 		// and its name ([MS-XLS] 2.4.313). Its cells are cells of the
@@ -860,7 +877,10 @@ func (sh *sheet) blocks() {
 	grid.Follow(blocks[:tables], blocks[tables:])
 	blocks = append(blocks, sh.floating...)
 	sh.floating = nil
-	sh.part.Blocks = grid.Arrange(blocks)
+	// The page headers before the cells, the footers after them.
+	headers := sh.pageBlocks(gofastcore.KindHeader)
+	sh.part.Blocks = append(headers, grid.Arrange(blocks)...)
+	sh.part.Blocks = append(sh.part.Blocks, sh.pageBlocks(gofastcore.KindFooter)...)
 	// The tables hold the text now.
 	g.Cells, sh.details, sh.raw, sh.out = nil, nil, nil, nil
 }

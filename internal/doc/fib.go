@@ -17,7 +17,8 @@ var le = binary.LittleEndian
 type fib struct {
 	nFib    uint16
 	flags   uint16
-	complex bool // the file was saved fast: properties are also on the pieces of its text
+	pnNext  uint16 // where a template's glossary document begins, in pages of 512 bytes
+	complex bool   // the file was saved fast: properties are also on the pieces of its text
 	table   string
 	// The lengths of the stories, in characters: the main text, the
 	// footnotes, the headers and footers, the comments, the endnotes, the
@@ -87,7 +88,7 @@ func readFIB(b []byte) (*fib, error) {
 	if len(b) < 34 {
 		return nil, errFIB
 	}
-	f := &fib{nFib: le.Uint16(b[2:]), flags: le.Uint16(b[10:]), table: "0Table"}
+	f := &fib{nFib: le.Uint16(b[2:]), pnNext: le.Uint16(b[8:]), flags: le.Uint16(b[10:]), table: "0Table"}
 	f.complex = f.flags&fibComplex != 0
 	if f.flags&fibWhichTbl != 0 {
 		f.table = "1Table"

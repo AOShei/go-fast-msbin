@@ -20,9 +20,22 @@ type choiceList struct {
 	arrow  bool     // the drop-down arrow is shown
 }
 
+// validationMessage is the text a validation shows: its input message
+// when a cell it is for is selected (its title and text) and its error
+// message when what is typed is refused.
+type validationMessage struct {
+	ranges []grid.Rect
+	texts  [4]string // in the order of validationAttrs
+}
+
+// validationAttrs are the names go-fast-ooxml gives the texts of a
+// validation, as a .xlsx file's attributes name them.
+var validationAttrs = [...]string{"promptTitle", "prompt", "errorTitle", "error"}
+
 // validation reads a Dv record: a rule for what cells may hold ([MS-XLS]
-// 2.4.84). Only lists are kept: the other kinds of rule offer nothing to
-// choose from.
+// 2.4.95). The texts of its messages are kept, of any kind of rule, and
+// a list's values: the other kinds of rule offer nothing to choose
+// from.
 func (sh *sheet) validation(b []byte) {
 	if len(b) < 4 {
 		return
@@ -33,22 +46,38 @@ func (sh *sheet) validation(b []byte) {
 		fSuppressComb = 0x00000200 // the arrow is not shown
 	)
 	flags := le.Uint32(b)
-	if flags&0xF != typeList {
-		return
-	}
-	if len(sh.lists) >= warn.MaxChoiceLists {
-		sh.lost.Add(warn.CapChoiceLists, 1)
-		return
-	}
+	isList := flags&0xF == typeList
 	c := &sh.c
 	c.b = b[4:]
-	// The titles and texts of the prompt and of the error message.
-	for i := 0; i < 4; i++ {
+	// The titles of the prompt and of the error message, then their
+	// texts. Excel writes an empty one as a single zero character.
+	var msg validationMessage
+	said := false
+	for _, i := range [4]int{0, 2, 1, 3} {
 		raw, ok := c.str(reuse(sh.raw))
 		sh.raw = raw
 		if !ok {
 			return
 		}
+		if len(raw) == 1 && raw[0] == 0 {
+			continue
+		}
+		out, removed := clean.Append(reuse(sh.out), raw, clean.Ligatures)
+		sh.out = out
+		sh.removed += removed
+		msg.texts[i] = strings.TrimSpace(string(out))
+		said = said || msg.texts[i] != ""
+	}
+	if said && len(sh.messages) >= warn.MaxChoiceLists {
+		sh.lost.Add(warn.CapValidationMessages, 1)
+		said = false
+	}
+	if isList && len(sh.lists) >= warn.MaxChoiceLists {
+		sh.lost.Add(warn.CapChoiceLists, 1)
+		isList = false
+	}
+	if !said && !isList {
+		return
 	}
 	// The two formulas: each a length, two bytes not used, the tokens.
 	formula := func() ([]byte, bool) {
@@ -70,7 +99,7 @@ func (sh *sheet) validation(b []byte) {
 	if _, ok := formula(); !ok || len(c.b) < 2 {
 		return
 	}
-	v := choiceList{arrow: flags&fSuppressComb == 0}
+	var ranges []grid.Rect
 	refs := c.b[2:]
 	for n := int(le.Uint16(c.b)); n > 0 && len(refs) >= 8; n, refs = n-1, refs[8:] {
 		if sh.listRanges >= warn.MaxChoiceRanges {
@@ -79,13 +108,21 @@ func (sh *sheet) validation(b []byte) {
 		}
 		r := grid.Rect{R0: int32(le.Uint16(refs)), R1: int32(le.Uint16(refs[2:])), C0: int32(le.Uint16(refs[4:])), C1: int32(le.Uint16(refs[6:]))}
 		if r.R0 <= r.R1 && r.C0 <= r.C1 && r.C1 < grid.MaxCols {
-			v.ranges = append(v.ranges, r)
+			ranges = append(ranges, r)
 			sh.listRanges++
 		}
 	}
-	if len(v.ranges) == 0 || len(first) == 0 {
+	if len(ranges) == 0 {
 		return
 	}
+	if said {
+		msg.ranges = ranges
+		sh.messages = append(sh.messages, msg)
+	}
+	if !isList || len(first) == 0 {
+		return
+	}
+	v := choiceList{arrow: flags&fSuppressComb == 0, ranges: ranges}
 	if flags&fStrLookup != 0 && first[0] == 0x17 {
 		// One string, the values parted by zero characters.
 		text, ok := ptg.Formula(first, nil, &sh.b.formulas, ptg.Place{})
@@ -142,38 +179,75 @@ func (sh *sheet) choices() []grid.Placed {
 		if sb.Len() == 0 {
 			continue
 		}
-		var where strings.Builder
-		for k, r := range v.ranges {
-			if k > 0 {
-				where.WriteByte(' ')
-			}
-			if r.R0 == r.R1 && r.C0 == r.C1 {
-				where.WriteString(grid.CellName(r.R0, r.C0))
-			} else {
-				where.WriteString(grid.RangeName(r))
-			}
-		}
-		if !sh.room.Take(gofastcore.BlockCost + sb.Len() + where.Len()) {
+		where := rangesName(v.ranges)
+		if !sh.room.Take(gofastcore.BlockCost + sb.Len() + len(where)) {
 			if sh.g.Cut == "" {
 				sh.g.Cut = warn.TextLimit
 			}
 			break
 		}
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: sb.String(), Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteChoices}}
-		b.Loc.Range = where.String()
+		b.Loc.Range = where
 		if !v.arrow || sh.allHidden(v.ranges) {
 			b.Display = gofastcore.DisplayHidden
 		}
-		first := v.ranges[0]
-		for _, r := range v.ranges[1:] {
-			if r.R0 < first.R0 || r.R0 == first.R0 && r.C0 < first.C0 {
-				first = r
-			}
-		}
+		first := firstOf(v.ranges)
 		out = append(out, grid.Placed{Row: first.R0, Col: first.C0, Block: b})
 	}
 	sh.lists = nil
+	// The messages of validations: an attribute note for each text, at
+	// the cells it is for, its attribute's name in Attrs["attribute"],
+	// as go-fast-ooxml gives a .xlsx file's.
+	for _, m := range sh.messages {
+		where := rangesName(m.ranges)
+		first := firstOf(m.ranges)
+		for i, text := range m.texts {
+			if text == "" {
+				continue
+			}
+			if !sh.room.Take(gofastcore.BlockCost + len(text) + len(where)) {
+				if sh.g.Cut == "" {
+					sh.g.Cut = warn.TextLimit
+				}
+				sh.messages = nil
+				return out
+			}
+			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text,
+				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, "attribute": validationAttrs[i]}}
+			b.Loc.Range = where
+			out = append(out, grid.Placed{Row: first.R0, Col: first.C0, Block: b})
+		}
+	}
+	sh.messages = nil
 	return out
+}
+
+// rangesName writes ranges as a sheet does: a cell by its name, a range
+// as two, separated by spaces.
+func rangesName(ranges []grid.Rect) string {
+	var where strings.Builder
+	for k, r := range ranges {
+		if k > 0 {
+			where.WriteByte(' ')
+		}
+		if r.R0 == r.R1 && r.C0 == r.C1 {
+			where.WriteString(grid.CellName(r.R0, r.C0))
+		} else {
+			where.WriteString(grid.RangeName(r))
+		}
+	}
+	return where.String()
+}
+
+// firstOf returns the range that begins first, row by row.
+func firstOf(ranges []grid.Rect) grid.Rect {
+	first := ranges[0]
+	for _, r := range ranges[1:] {
+		if r.R0 < first.R0 || r.R0 == first.R0 && r.C0 < first.C0 {
+			first = r
+		}
+	}
+	return first
 }
 
 // allHidden reports whether every cell of the ranges is in a hidden row or

@@ -9,6 +9,59 @@ minor version may change the API.
 
 ### Added
 
+- **Excel: page headers and footers** (M10), as go-fast-ooxml gives a
+  .xlsx sheet's `headerFooter` (its O5): the Header and Footer records,
+  and the HeaderFooter record's texts for the even pages and the first
+  page (Excel 2007 on), are `header` and `footer` blocks of the sheet,
+  the headers before its cells and the footers after them. The left,
+  centre and right sections are a tab apart; the fields Excel fills in
+  are written as its dialog names them (`&[Page]`, `&[Pages]`, `&[Date]`,
+  `&[Time]`, `&[File]`, `&[Tab]`, `&[Path]`, `&[Picture]`); "&&" is an
+  "&"; fonts, sizes, colours and the like are left out. An even page's
+  where odd and even pages do not differ, and a first page's where the
+  first does not, are declared `hidden`. A custom view's are not the
+  sheet's. Excel 5/95 is read too. Before, they were lost with no
+  warning.
+  - **In the corpus:** 267 of 863 development workbooks gain 428 headers
+    (6 hidden) and 544 footers (8 hidden); 58 of 213 held out gain 79
+    headers and 83 footers (1 hidden each). 70 development and 9
+    held-out sheets that had no text now have these.
+  - **Against the .xlsx twins read by go-fast-ooxml:** 946 headers and
+    footers agree (159 held out). Of those only here, 25 hold a picture
+    (`&[Picture]`), which LibreOffice leaves out of the .xlsx, and 1 is a
+    first page's, which it leaves out too. Of those only in the twin, 96
+    are LibreOffice's own ("&[Tab]", "Page &[Page]") for sheets with none,
+    and 18 are of chart sheets, which LibreOffice turns into worksheets:
+    a chart sheet's are not read, as go-fast-ooxml reads none of a
+    `chartsheet`.
+- **Excel: the messages of data validations** (O6), as go-fast-ooxml
+  gives a .xlsx file's: the title and text of the input message and of
+  the error message, of any kind of validation, are `note` blocks of type
+  `attribute` at the cells it is for, the attribute's name (`promptTitle`,
+  `prompt`, `errorTitle`, `error`) in `attribute`, the ranges in
+  `Loc.Range` as the file writes them, following the table those cells
+  are in. Before, they were lost with no warning.
+  - **In the corpus:** 27 development workbooks gain 810 notes (116
+    prompt titles, 143 prompts, 215 error titles, 336 errors); 8 held out
+    gain 88.
+  - **Against the .xlsx twins:** 808 of the 810 development notes and
+    all 88 held out have a note of the twin with the same attribute and
+    text. Their ranges differ where LibreOffice cuts a whole column down
+    to the rows in use and orders the ranges anew (B1:B65536 here,
+    B1:B1030 in the twin).
+- **Word: a template's AutoText** is read into the stored part, after
+  the document variables, as go-fast-ooxml reads a .dotx file's building
+  blocks: a template keeps it in a glossary document, a second document
+  in the same streams whose file information block is at `pnNext` × 512
+  ([MS-DOC] 2.5.2, `fGlsy`), its items named by `SttbfGlsy` and placed by
+  `PlcfGlsy`. Each item is read as the body is, its blocks `stored`
+  `building_block` with the item's name in `name`; a named AutoText item
+  has `gallery` `autoTxt`, the gallery Word gives AutoText in a .dotx
+  file, and a formatted AutoCorrect item none. An item with no text
+  gives nothing. No file of the corpus has AutoText (two templates, one
+  held out, have none); the reading is tested on a template written by
+  the test harness.
+
 - The handout master of a presentation gives its header, footer and text
   of its own once, with the first slide, as `header` and `footer`
   (declared `hidden` where the record of what notes pages and handouts

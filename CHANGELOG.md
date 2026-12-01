@@ -9,6 +9,13 @@ minor version may change the API.
 
 ### Added
 
+- A Word 6/95 document says what it has that this library does not
+  read: its comments ("3 comments (Word 6/95)", counted by their
+  references) and its headers and footers (the stories of them with
+  text, "2 headers or footers (Word 6/95)"), in `input.unread_content`.
+  They were lost without a word; reading them waits for the Word 6
+  specification. In the corpus 17 development and 5 held-out documents
+  gain the warning.
 - **`Image.Href`** (go-fast-core v0.1.33): a picture that is itself a link
   says where it leads, whether or not `Options.Spans` is set (it is a
   field of the image, not a span, as go-fast-rtf gives it), and is charged

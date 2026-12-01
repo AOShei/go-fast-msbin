@@ -26,7 +26,8 @@ import (
 
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
-	lost   warn.Lost // what the bounds left out of what is read when the document is opened
+	lost   warn.Lost      // what the bounds left out of what is read when the document is opened
+	unread map[string]int // what is not read: comments, headers and footers
 	stream []byte
 	opts   *gofastcore.Options
 	cfg    Config
@@ -63,6 +64,8 @@ const (
 	fib6Stshf     = 0x60
 	fib6FndRef    = 0x68
 	fib6FndTxt    = 0x70
+	fib6AndRef    = 0x78 // the comments' references: CPs and an ATRD of 20 bytes each
+	fib6Hdd       = 0xB0 // where the stories of the headers and footers begin
 	fib6BteChpx   = 0xB8
 	fib6BtePapx   = 0xC0
 	fib6Fonts     = 0xD0
@@ -234,8 +237,49 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	}
 	d.ftn = note(fib6FndRef, fib6FndTxt)
 	d.edn = note(fib6EndRef, fib6EndTxt)
+	d.countUnread(part)
 	return d, nil
 }
+
+// countUnread counts what a document of this version holds and this
+// reader does not read, for input.unread_content: its comments and the
+// stories of its headers and footers that have text. Reading them waits
+// for the Word 6 specification; a reader is told they are there.
+func (d *Doc6) countUnread(part func(at int) []byte) {
+	d.unread = map[string]int{}
+	// The comments: their references are a PLC of CPs with an ATRD of 20
+	// bytes each (the 30 of Word 97 less its last ten).
+	if refs := part(fib6AndRef); len(refs) >= 4+24 && (len(refs)-4)%24 == 0 {
+		d.unread[unit.UnreadComments6] = (len(refs) - 4) / 24
+	} else if d.ccpAtn > 0 {
+		d.unread[unit.UnreadComments6] = 1 // there is comment text, at least one
+	}
+	// The headers and footers: each story of the headers' text (after the
+	// main text and the notes) whose text is not empty; the stories that
+	// hold the notes' separators have none.
+	cps, _ := plc(part(fib6Hdd), 0)
+	base := d.ccpText + d.ccpFtn
+	r := &reader6{d: d, ctx: context.Background()}
+	n := 0
+	for i := 0; i+1 < len(cps) && i < maxStories6; i++ {
+		lo, hi := base+cps[i], base+min(cps[i+1], d.ccpHdd)
+		if lo >= hi {
+			continue
+		}
+		for _, b := range r.story(lo, hi) {
+			if b.Text != "" {
+				n++
+				break
+			}
+		}
+	}
+	if n > 0 {
+		d.unread[unit.UnreadHeaders6] = n
+	}
+}
+
+// maxStories6 bounds the stories of the headers and footers looked at.
+const maxStories6 = 1 << 12
 
 // istd returns the style of the paragraph whose last character is at the
 // stream offset fc, or -1.
@@ -286,6 +330,9 @@ func (d *Doc6) Begin()        {}
 func (d *Doc6) Limited() bool { return false }
 
 func (d *Doc6) Summary(tallies []*unit.Tally) []gofastcore.Warning {
+	if len(d.unread) > 0 {
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
+	}
 	return unit.Summarize(tallies, d.damaged)
 }
 

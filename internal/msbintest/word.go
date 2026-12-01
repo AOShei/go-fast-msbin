@@ -517,6 +517,11 @@ type Word6Doc struct {
 	Lid       uint16
 	Text      string
 	Footnotes []string
+	// Headers are the stories of the headers and footers, each a
+	// paragraph; Comments, how many comments the document has (their
+	// references only).
+	Headers  []string
+	Comments int
 	// Runs are the runs of the text and of the footnotes after it, each
 	// footnote with the mark that ends it. Text they do not cover has no
 	// changes.
@@ -574,7 +579,36 @@ func (d Word6Doc) Stream() []byte {
 		notes += len(f) + 1
 	}
 	le.PutUint32(b[0x38:], uint32(notes))
+	// The stories of the headers and footers, after the notes, each with
+	// its paragraph mark.
+	var hdd []uint32
+	headers := 0
+	for _, h := range d.Headers {
+		hdd = append(hdd, uint32(headers))
+		body = append(body, h...)
+		body = append(body, 0x0D)
+		headers += len(h) + 1
+	}
+	le.PutUint32(b[0x3C:], uint32(headers))
 	b = append(b, body...)
+	if len(hdd) > 0 {
+		plc := U32(append(hdd, uint32(headers))...)
+		le.PutUint32(b[0xB0:], uint32(len(b)))
+		le.PutUint32(b[0xB4:], uint32(len(plc)))
+		b = append(b, plc...)
+	}
+	if d.Comments > 0 {
+		// The comments' references: a CP each and the end, then an ATRD
+		// of 20 bytes each (their text is not written).
+		var cps []uint32
+		for i := 0; i < d.Comments; i++ {
+			cps = append(cps, uint32(i))
+		}
+		plc := append(U32(append(cps, uint32(len(text)))...), make([]byte, 20*d.Comments)...)
+		le.PutUint32(b[0x78:], uint32(len(b)))
+		le.PutUint32(b[0x7C:], uint32(len(plc)))
+		b = append(b, plc...)
+	}
 	if len(refs) > 0 {
 		ref := append(U32(refs...), U32(uint32(len(text)))...)
 		for range refs {

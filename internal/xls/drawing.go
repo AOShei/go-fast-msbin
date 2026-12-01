@@ -107,6 +107,8 @@ func (sh *sheet) drawing(b []byte) {
 			}
 			if r.Container() && depth < officeart.MaxDepth {
 				walk(r.Body, at+8, depth+1)
+			} else if r.Type == officeart.SpgrContainer {
+				sh.lost.Add(warn.CapGroupDepth, 1) // nested deeper than is followed
 			}
 			at += 8 + int64(len(r.Body))
 			b = rest

@@ -26,6 +26,7 @@ import (
 
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
+	lost   warn.Lost // what the bounds left out of what is read when the document is opened
 	stream []byte
 	opts   *gofastcore.Options
 	cfg    Config
@@ -221,6 +222,7 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 			n.refs = n.refs[:len(n.refs)-1]
 		}
 		if len(n.refs) > maxNotes {
+			d.lost.Add(warn.CapNotes, int64(len(n.refs)-maxNotes))
 			n.refs = n.refs[:maxNotes]
 		}
 		n.auto = make([]bool, len(n.refs))
@@ -338,6 +340,9 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	if r.cut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, warn.TextCut("document"))
 	}
+	var lost warn.Lost
+	lost.Merge(&d.lost)
+	limited := lost.Say(&part)
 	if r.clamped > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnHeadingLevelClamped, strconv.Itoa(r.clamped)+" headings deeper than level 6 are given at level 6, with their level as an attribute")
 	}
@@ -351,7 +356,7 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 	}
 	part.Finish()
-	return &unit.Result{Part: part, Tally: unit.Tally{Limited: r.cut}}
+	return &unit.Result{Part: part, Tally: unit.Tally{Limited: r.cut || limited}}
 }
 
 // find returns the piece that holds the character cp, or nil.

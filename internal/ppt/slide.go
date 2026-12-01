@@ -771,6 +771,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				walk(r.Body, depth)
 			case officeart.SpgrContainer:
 				if depth >= officeart.MaxDepth {
+					s.lost.Add(warn.CapGroupDepth, 1)
 					continue
 				}
 				ng := group{first: len(items)}

@@ -89,9 +89,9 @@ const (
 
 // Bounds on a presentation.
 const (
-	maxEdits   = 1 << 16 // edits followed back from the last
-	maxPersist = 1 << 22 // objects of the persist directory
-	maxFoot    = 64      // places for the date, the footer and the number kept of a master
+	maxEdits   = 1 << 16              // edits followed back from the last
+	maxPersist = 1 << 22              // objects of the persist directory
+	maxFoot    = warn.MaxMasterPlaces // places for the date, the footer and the number kept of a master
 )
 
 // Config is what the caller gives beyond the streams.
@@ -580,7 +580,11 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			for _, it := range r.shapes(drawingOf(obj)) {
 				switch {
 				case it.placeholder == phMasterDate || it.placeholder == phMasterNumber || it.placeholder == phMasterFooter:
-					if key := sameAs(&it); !m.has[key] && len(m.foot) < maxFoot {
+					if key := sameAs(&it); !m.has[key] {
+						if len(m.foot) >= maxFoot {
+							d.docLost.Add(warn.CapMasterPlaces, 1)
+							break
+						}
 						m.has[key] = true
 						m.foot = append(m.foot, it)
 					}
@@ -593,6 +597,8 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			}
 			d.linked += r.linked
 			d.programs += r.programs
+			// What the bounds left out of a master is the presentation's.
+			d.docLost.Merge(&r.lost)
 		}
 		d.masters[ref.id] = m
 		if i == 0 {
@@ -645,6 +651,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	// those of a master are.
 	d.linked += r.linked
 	d.programs += r.programs
+	d.docLost.Merge(&r.lost)
 }
 
 // unreadKind names what a shape of a notes page shows that is not read,

@@ -183,6 +183,17 @@ minor version may change the API.
 
 ### Fixed
 
+- Fixed bounds that left content out without a word now say so
+  (`limit.exceeded`), as the others do: in a Word document the store of
+  pictures (65,536), the shapes of the drawings (65,536), the footnotes,
+  endnotes and comments of each kind (1 million, Word 6/95 too), the
+  document variables and the lists (16,384 each); groups of shapes
+  nested more than 64 deep in the three formats; the places a slide
+  master keeps for the date, the footer and the number (64). What the
+  bounds leave out of a slide master or the notes master, read when the
+  presentation is opened, is said with the presentation's warnings (it
+  was said nowhere). Document variables past the bound no longer shift
+  the values of those kept. No file of the corpus reaches these bounds.
 - In a presentation, a slide whose title is empty (a text of the outline
   with no characters) gave its body twice: once as the title, a heading
   that also named the slide, and once as its body. A text of the outline

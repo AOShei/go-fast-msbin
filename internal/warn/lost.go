@@ -59,9 +59,16 @@ const (
 	CapFieldCode
 	CapFieldDepth
 	CapTableCells
+	CapNotes
+	CapVariables
+	CapLists
+	CapDrawingShapes
+	// Word and PowerPoint, and Excel's drawings.
+	CapGroupDepth
 	// PowerPoint.
 	CapSlides
 	CapSlideShapes
+	CapMasterPlaces
 	numCaps
 )
 
@@ -113,8 +120,14 @@ var caps = [numCaps]capInfo{
 	CapFieldCode:      {"field codes longer than " + itoa(MaxFieldCode) + " bytes were cut there", "field", "fields"},
 	CapFieldDepth:     {"fields nested more than " + itoa(MaxFieldDepth) + " deep were read as text of the field around them; their codes were not kept", "field", "fields"},
 	CapTableCells:     {"tables of more than " + itoa(MaxTableCells) + " cells were cut there", "table", "tables"},
+	CapNotes:          {"footnotes, endnotes or comments of a kind past " + itoa(MaxNotes) + " were not read", "note", "notes"},
+	CapVariables:      {"document variables past " + itoa(MaxVariables) + " were not read", "variable", "variables"},
+	CapLists:          {"lists past " + itoa(MaxLists) + " were not read; their paragraphs are given without labels", "list", "lists"},
+	CapDrawingShapes:  {"shapes of the document past " + itoa(MaxShapes) + " were not read", "shape", "shapes"},
+	CapGroupDepth:     {"groups of shapes nested more than " + itoa(MaxGroupDepth) + " deep were not read", "group", "groups"},
 	CapSlides:         {"slides past " + itoa(MaxSlides) + " were not read", "slide", "slides"},
 	CapSlideShapes:    {"shapes of a slide past " + itoa(MaxSlideShapes) + " were not read", "shape", "shapes"},
+	CapMasterPlaces:   {"places of a master for the date, the footer and the slide's number past " + itoa(MaxMasterPlaces) + " were not read", "place", "places"},
 	CapSharedFormulas: {"shared formulas of a sheet past " + itoa(MaxSharedFormulas) + " were not kept; cells that use them give no formula", "formula", "formulas"},
 }
 
@@ -162,6 +175,11 @@ const (
 	MaxChartLookup    = 256 << 20
 	MaxShapes         = 1 << 16
 	MaxPictures       = 1 << 16
+	MaxNotes          = 1 << 20
+	MaxVariables      = 1 << 14
+	MaxLists          = 1 << 14
+	MaxGroupDepth     = 64 // officeart.MaxDepth
+	MaxMasterPlaces   = 64
 )
 
 // Message is the text of the warning for n items a bound left out.

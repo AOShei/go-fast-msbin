@@ -9,6 +9,7 @@ import (
 	"github.com/AOShei/go-fast-msbin/internal/media"
 	"github.com/AOShei/go-fast-msbin/internal/officeart"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
+	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
 // What a document holds besides the text of its stories: shapes drawn
@@ -49,8 +50,8 @@ type drawing struct {
 
 // Bounds on the drawing.
 const (
-	maxShapes   = 1 << 16
-	maxPictures = 1 << 16
+	maxShapes   = warn.MaxShapes
+	maxPictures = warn.MaxPictures
 )
 
 // readDrawing reads the drawing layer: the shapes and the store of
@@ -65,7 +66,9 @@ func (d *Doc) readDrawing() *drawing {
 	// its dgglbl).
 	b := f.part(d.table, fcDggInfo)
 	if group, rest, ok := officeart.Next(b); ok && group.Type == officeart.DggContainer {
-		dr.store, _ = officeart.Store(group.Body, maxPictures)
+		var past int
+		dr.store, past = officeart.Store(group.Body, maxPictures)
+		d.lost.Add(warn.CapPictures, int64(past))
 		for len(rest) > 1 {
 			header := rest[0] == 1
 			dg, after, ok := officeart.Next(rest[1:])
@@ -82,9 +85,14 @@ func (d *Doc) readDrawing() *drawing {
 				hidden bool
 			}
 			var groups []group
-			own := false    // the shape being read is its group's own
-			linked := false // the shape being read has been counted as linked
+			own := false          // the shape being read is its group's own
+			linked := false       // the shape being read has been counted as linked
+			var p officeart.Props // kept from one table of properties to the next
 			officeart.Walk(dg.Body, func(r officeart.Rec, depth int) bool {
+				if r.Type == officeart.SpgrContainer && depth >= officeart.MaxDepth {
+					// A group nested deeper than the walk follows: not read.
+					d.lost.Add(warn.CapGroupDepth, 1)
+				}
 				for len(groups) > 0 && depth <= groups[len(groups)-1].depth {
 					groups = groups[:len(groups)-1]
 				}
@@ -93,6 +101,9 @@ func (d *Doc) readDrawing() *drawing {
 					groups = append(groups, group{depth, len(groups) > 0 && groups[len(groups)-1].hidden})
 				case officeart.Sp:
 					cur, own, linked = nil, false, false
+					if len(r.Body) >= 4 && len(dr.shapes) >= maxShapes {
+						d.lost.Add(warn.CapDrawingShapes, 1)
+					}
 					if len(r.Body) >= 4 && len(dr.shapes) < maxShapes {
 						cur = &shape{textbox: -1, header: header}
 						dr.shapes[le.Uint32(r.Body)] = cur
@@ -104,7 +115,8 @@ func (d *Doc) readDrawing() *drawing {
 						}
 					}
 				case officeart.OPT, officeart.SecondaryOPT, officeart.TertiaryOPT:
-					var p officeart.Props
+					// Each table of properties by itself.
+					p.Reset()
 					p.ReadProps(r.Inst, r.Body)
 					if p.Linked() && !linked {
 						linked = true
@@ -154,6 +166,7 @@ func (d *Doc) readDrawing() *drawing {
 	// Where the shapes are anchored: positions in the main text, and for
 	// each the shape's number ([MS-DOC] 2.9.253, Spa: 26 bytes).
 	cps, data := plc(f.part(d.table, fcPlcSpaMom), 26)
+	d.lost.Add(warn.CapDrawingShapes, int64(min(len(cps)-1, len(data)/26)-maxShapes))
 	for i := 0; i+1 < len(cps) && 26*i+4 <= len(data) && i < maxShapes; i++ {
 		dr.anchors = append(dr.anchors, cps[i])
 		dr.spids = append(dr.spids, le.Uint32(data[26*i:]))
@@ -161,6 +174,7 @@ func (d *Doc) readDrawing() *drawing {
 	// Where the shapes of the headers and footers are anchored: positions
 	// in their story.
 	cps, data = plc(f.part(d.table, fcPlcSpaHdr), 26)
+	d.lost.Add(warn.CapDrawingShapes, int64(min(len(cps)-1, len(data)/26)-maxShapes))
 	for i := 0; i+1 < len(cps) && 26*i+4 <= len(data) && i < maxShapes; i++ {
 		dr.hdrAnchors = append(dr.hdrAnchors, d.hddAt+cps[i])
 		dr.hdrSpids = append(dr.hdrSpids, le.Uint32(data[26*i:]))

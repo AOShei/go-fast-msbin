@@ -47,13 +47,17 @@ document there with a `limit.exceeded` warning; which, is in the table.
 | Entries of the compound file's directory | 262,144 | fixed | Refused |
 | Sheets of a workbook; slides of a presentation | 65,536 each | fixed | Those past it are not read, and said |
 | Shapes of a slide | 16,384 | fixed | Those past it are not read, and said |
+| Shapes of a Word document's drawings; pictures of a document's store | 65,536 each | fixed | Those past it are not read, and said |
+| Footnotes, endnotes or comments of a Word document, of each kind | 1 million | fixed | Those past it are not read, and said |
+| Lists of a Word document; its document variables | 16,384 each | fixed | Those past it are not read (the paragraphs of such a list have no label), and said |
+| Places of a slide master for the date, the footer and the slide's number | 64 | fixed | Those past it are not read, and said |
 | Cells of one table of a Word document | 4 million | fixed | The table is cut there, and said |
 | A formula turned back into text | 32 KiB | fixed | The formula is not read back, and counted in `input.unread_content` |
 | Points of one series of a chart; of all the series of a chart | 1 million; 2 million | fixed | Cut there, and said |
 | Levels of a chart's categories | 16 | fixed | The innermost are kept; the rest are left out, and said |
 | Embedded objects; the nesting of the storages of one | 4,096; 64 | fixed | Objects past the number are not listed; one nested deeper is listed and not handed on. Both are said |
 | VBA projects; modules of a project | 16; 4,096 | fixed | Those past it are not read, and said |
-| Nesting of fields in a Word document; of groups of shapes | 64 | fixed | What is deeper is read as text, or not read |
+| Nesting of fields in a Word document; of groups of shapes | 64 | fixed | What is deeper is read as text, or not read; both are said |
 | An equation: its bytes; the nesting of its parts | 1 MiB; 64 | fixed | The equation is not read as text: it stays a picture and an embedded file |
 
 The time a file takes follows from these: reading is linear in the size of

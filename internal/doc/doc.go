@@ -40,6 +40,7 @@ type Config struct {
 // (the pieces, the property pages, the styles, the lists, the notes) is
 // read when it is opened, and does not change after.
 type Doc struct {
+	lost     warn.Lost // what the bounds left out of what the document's parts share
 	f        *fib
 	stream   []byte // the WordDocument stream
 	table    []byte // the table stream
@@ -120,7 +121,7 @@ func plc(b []byte, size int) (cps []int64, data []byte) {
 
 // maxNotes bounds the footnotes, endnotes and comments of a document, and
 // its bookmarks.
-const maxNotes = 1 << 20
+const maxNotes = warn.MaxNotes
 
 // Open reads what a document's text is made of from its WordDocument
 // stream and its table stream. It does not fail: a document whose
@@ -162,6 +163,7 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 			n.refs = n.refs[:len(n.refs)-1]
 		}
 		if len(n.refs) > maxNotes {
+			d.lost.Add(warn.CapNotes, int64(len(n.refs)-maxNotes))
 			n.refs = n.refs[:maxNotes]
 		}
 		n.auto = make([]bool, len(n.refs))
@@ -182,6 +184,7 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 			d.atn.refs = d.atn.refs[:len(d.atn.refs)-1]
 		}
 		if len(d.atn.refs) > maxNotes {
+			d.lost.Add(warn.CapNotes, int64(len(d.atn.refs)-maxNotes))
 			d.atn.refs = d.atn.refs[:maxNotes]
 		}
 		d.atnAuthor = make([]uint16, len(d.atn.refs))
@@ -202,7 +205,9 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 	}
 
 	d.drawing = d.readDrawing()
-	d.variables = readVariables(f.part(table, fcStwUser))
+	var past int
+	d.variables, past = readVariables(f.part(table, fcStwUser))
+	d.lost.Add(warn.CapVariables, int64(past))
 
 	// Bookmarks: their names, and where each begins.
 	names := sttb(f.part(table, fcSttbfBkmk))
@@ -423,26 +428,32 @@ func (d *Doc) Stored() int {
 type variable struct{ name, value string }
 
 // maxVariables bounds the document variables read.
-const maxVariables = 1 << 14
+const maxVariables = warn.MaxVariables
 
 // readVariables reads the document variables (StwUser, [MS-DOC] 2.9.298):
 // a table of their names, each with four bytes beside it, and then their
 // values in the same order, each a count of characters and the
 // characters.
-func readVariables(b []byte) []variable {
+func readVariables(b []byte) (vars []variable, past int) {
 	if len(b) < 6 || le.Uint16(b) != 0xFFFF {
-		return nil
+		return nil, 0
 	}
 	count, extra := int(le.Uint16(b[2:])), int(le.Uint16(b[4:]))
 	b = b[6:]
 	var out []variable
-	for i := 0; i < count && len(b) >= 2 && len(out) < maxVariables; i++ {
+	// The names, then the values in the same order: the names past the
+	// bound are passed over, to come to the values.
+	for i := 0; i < count && len(b) >= 2; i++ {
 		n := int(le.Uint16(b))
 		b = b[2:]
 		if 2*n+extra > len(b) {
-			return nil
+			return nil, 0
 		}
-		out = append(out, variable{name: wide(b[:2*n])})
+		if len(out) < maxVariables {
+			out = append(out, variable{name: wide(b[:2*n])})
+		} else {
+			past++
+		}
 		b = b[2*n+extra:]
 	}
 	for i := range out {
@@ -457,7 +468,7 @@ func readVariables(b []byte) []variable {
 		out[i].value = wide(b[:2*n])
 		b = b[2*n:]
 	}
-	return out
+	return out, past
 }
 
 // Noun names the parts of a Word document.
@@ -505,6 +516,7 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, "the decompressed size limit was reached; pictures from there on are named and not read")
 	}
 	limited := r.cut || r.budget
+	r.lost.Merge(&d.lost)
 	if r.lost.Say(&part) {
 		limited = true
 	}

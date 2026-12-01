@@ -2,7 +2,6 @@ package doc
 
 import (
 	"sort"
-	"unicode/utf8"
 )
 
 // piece is a run of the document's text: its characters, by number, and
@@ -161,15 +160,3 @@ var cp1252 = func() (t [256]rune) {
 	}
 	return t
 }()
-
-// appendRune appends a character given as a 16-bit code; half of a
-// surrogate pair alone is U+FFFD.
-func appendRune(dst []byte, r rune) []byte {
-	if r < 0x80 {
-		return append(dst, byte(r))
-	}
-	if r >= 0xD800 && r < 0xE000 {
-		return append(dst, 0xEF, 0xBF, 0xBD)
-	}
-	return utf8.AppendRune(dst, r)
-}

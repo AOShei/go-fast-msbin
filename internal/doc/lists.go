@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
 // The definitions of lists ([MS-DOC] 2.9.131 and after): the list table
@@ -13,7 +15,7 @@ import (
 
 // Bounds on the lists of a document.
 const (
-	maxLists    = 1 << 14
+	maxLists    = warn.MaxLists
 	maxLabelLen = 64 // characters of a label's template
 )
 
@@ -118,6 +120,8 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 	if 2+28*count > len(lst) {
 		count = (len(lst) - 2) / 28
 	}
+	// Those past the bound that the table holds (a count says anything).
+	d.lost.Add(warn.CapLists, int64(min(int(le.Uint16(lst)), (len(lst)-2)/28)-maxLists))
 	heads, levels := lst[2:2+28*count], after
 	if rest := lst[2+28*count:]; len(rest) > 0 {
 		levels = rest // a table whose length counts its levels
@@ -154,6 +158,7 @@ func (d *Doc) readLists(lst, after, lfo []byte) *numbering {
 	if 4+16*count > len(lfo) {
 		count = (len(lfo) - 4) / 16
 	}
+	d.lost.Add(warn.CapLists, min(int64(le.Uint32(lfo)), int64(len(lfo)-4)/16)-maxLists)
 	heads, data := lfo[4:4+16*count], lfo[4+16*count:]
 	for i := 0; i < count; i++ {
 		h := heads[16*i:]

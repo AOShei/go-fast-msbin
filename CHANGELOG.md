@@ -59,6 +59,17 @@ minor version may change the API.
 
 ### Changed
 
+- Reading a presentation takes fewer instructions and allocations, with
+  the same output: the reading order works in buffers the slide's reader
+  keeps and sorts indices, not copies of the shapes; the fields of a text
+  are a slice, not a map; a shape's properties are a slice reused from
+  shape to shape, not two maps per shape (in Word and Excel drawings
+  too); a character's symbol font is looked up only where its font is
+  one. Measured in process against the release before, one worker, user
+  instructions: `generated/large.ppt` -23.5% instructions, -27.7%
+  allocations, -13.6% bytes allocated; the 510 presentations of the
+  corpus -11.1%, -21.0%, -4.3%; Word documents -0.5% and -2.1%
+  allocations; workbooks unchanged.
 - **`input.unread_content` is worded by go-fast-core's
   `UnreadContentMessage`**, as in every library: each kind with how many,
   in the singular or the plural as the number asks, the most numerous
@@ -183,6 +194,45 @@ minor version may change the API.
 
 ### Fixed
 
+- Fixed bounds that left content out without a word now say so
+  (`limit.exceeded`), as the others do: in a Word document the store of
+  pictures (65,536), the shapes of the drawings (65,536), the footnotes,
+  endnotes and comments of each kind (1 million, Word 6/95 too), the
+  document variables and the lists (16,384 each); groups of shapes
+  nested more than 64 deep in the three formats; the places a slide
+  master keeps for the date, the footer and the number (64). What the
+  bounds leave out of a slide master or the notes master, read when the
+  presentation is opened, is said with the presentation's warnings (it
+  was said nowhere). Document variables past the bound no longer shift
+  the values of those kept. No file of the corpus reaches these bounds.
+- In a presentation, a slide whose title is empty (a text of the outline
+  with no characters) gave its body twice: once as the title, a heading
+  that also named the slide, and once as its body. A text of the outline
+  now ends at the next one's header, as [MS-PPT] counts them
+  (OutlineTextRefAtom, 2.9.78), so an empty title is empty. In the
+  corpus 6 development and 2 held-out presentations change; against the
+  .pptx twins read by go-fast-ooxml, headings only here fall from 103 to
+  41 and the words' precision rises from 0.9911 to 0.9972.
+- A symbol inserted in a Word document (Insert, Symbol: `sprmCSymbol`)
+  that Word did not mark as a special character (`sprmCFSpec`) was read
+  as the character it stands at, "(": "better (( 90%)", "21( C", "(2(
+  nephropathy". It is now the symbol, whether or not marked, as Word and
+  LibreOffice read it ("≥ 90%", "21° C", "α2µ"). Word 6 and 95 documents
+  keep inserted symbols the same way, in their own coding (number 74:
+  the font and the character in one byte), and now read them too, which
+  they did not at all. In the corpus 60 development and 19 held-out
+  documents change; against the .docx twins read by go-fast-ooxml, 796
+  more blocks are the same (99,704 to 100,500) and the words' precision
+  rises from 0.9878 to 0.9889, the recall from 0.9871 to 0.9877.
+- In a Word document of Word 97 to 2003, a list item keeps its label
+  where its paragraph becomes text of another block: in a table cell
+  ("• Unspecified site", where it gave "Unspecified site"), and in the
+  lines of a header, a footer, a note, a comment or a text box, as
+  go-fast-ooxml keeps it. A footnote's number is not a label and is left
+  out, as there. Against the .docx twins read by go-fast-ooxml, 137 more
+  tables are the same (1,224 to 1,361 of 1,596), and the words' recall
+  rises from 0.9855 to 0.9871; 35 development and 10 held-out files
+  change.
 - The target of a link in the text of a slide, a notes page or a Word
   document counts against the text a document may hold
   (`Options.Limits.MaxTextBytes`) each time it is written, once for each

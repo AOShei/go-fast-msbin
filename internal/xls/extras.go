@@ -1,8 +1,6 @@
 package xls
 
 import (
-	"unicode/utf16"
-
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-msbin/internal/grid"
@@ -153,19 +151,6 @@ func (sh *sheet) hyperlink(b []byte) {
 			sh.linkAt[pos{r, c}] = href
 		}
 	}
-}
-
-// wide reads UTF-16 text up to its terminator.
-func wide(b []byte) string {
-	u := make([]uint16, 0, len(b)/2)
-	for i := 0; i+1 < len(b); i += 2 {
-		c := le.Uint16(b[i:])
-		if c == 0 {
-			break
-		}
-		u = append(u, c)
-	}
-	return string(utf16.Decode(u))
 }
 
 // hrefOf returns where the cell at p links to, or "".

@@ -134,7 +134,7 @@ func TestWord6HiddenTableRow(tt *testing.T) {
 
 // With spans asked for, the formatting of a document of Word 6 or 95 is
 // given: bold, italic, underline, strike-through, super- and subscript,
-// by what a run says over its paragraph's style. A character style that
+// as a run or its character style sets them, not its paragraph's style. A character style that
 // hides its text hides the text it is given to.
 func TestWord6Spans(tt *testing.T) {
 	const h = gofastcore.DisplayHidden
@@ -165,12 +165,14 @@ func TestWord6Spans(tt *testing.T) {
 	if len(b) != 1 || len(b[0].Spans) != 1 || b[0].Spans[0].Display != h || b[0].DisplayedText(h) != "plain bold ital under struck up down end" {
 		tt.Errorf("without spans: %+v", b)
 	}
-	// A bold style, and runs that say bold is as the style has it, or
-	// the opposite.
-	d = t.Word6Doc{Lid: 0x0409, Text: "aaaa bbbb cccc\r", StyleChpx: []byte{85, 1},
-		Runs: []t.Word6Run{run(5), run(5, 85, 129), run(5, 85, 128)}}
+	// A bold paragraph style, and runs that say nothing of bold, that
+	// bold is the opposite of the style's, that it is as the style has
+	// it, and that it is on. What the paragraph's style gives every run
+	// is no span: only the last run's own bold is.
+	d = t.Word6Doc{Lid: 0x0409, Text: "aaaa bbbb cccc dddd\r", StyleChpx: []byte{85, 1},
+		Runs: []t.Word6Run{run(5), run(5, 85, 129), run(5, 85, 128), run(5, 85, 1)}}
 	b = word6(tt, d, &gofastcore.Options{Spans: true})
-	want = []gofastcore.Span{{Start: 0, End: 4, Style: gofastcore.StyleBold}, {Start: 10, End: 14, Style: gofastcore.StyleBold}}
+	want = []gofastcore.Span{{Start: 15, End: 19, Style: gofastcore.StyleBold}}
 	if len(b) != 1 || !sameSpans(b[0].Spans, want) {
 		tt.Errorf("over a bold style: %+v", b)
 	}

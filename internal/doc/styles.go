@@ -32,6 +32,29 @@ type chp struct {
 	symFont uint16
 	symChar uint16
 	istd    uint16 // the character style
+	// own says which of the formatting above (fmtBold and the others)
+	// the run's own changes or its character style set: only that is
+	// given as spans, not what its paragraph's style gives every run.
+	own uint8
+}
+
+// The formatting a span gives, by its bit in chp.own and props6.own.
+const (
+	fmtBold uint8 = 1 << iota
+	fmtItalic
+	fmtStrike
+	fmtUnderline
+	fmtRaised // superscript or subscript
+)
+
+// setOwn records in own that a change set the formatting bit, or, for
+// a toggle that says "as the style has it" (0x80), that it did not.
+func setOwn(own *uint8, bit uint8, arg []byte) {
+	if arg[0] == 0x80 {
+		*own &^= bit
+		return
+	}
+	*own |= bit
 }
 
 // pap is the properties of a paragraph that are read ([MS-DOC] 2.6.2).
@@ -72,12 +95,16 @@ func (c *chp) apply(grpprl []byte, base *chp) {
 		switch op {
 		case sprmCFBold:
 			c.bold = toggle(arg, base.bold)
+			setOwn(&c.own, fmtBold, arg)
 		case sprmCFItalic:
 			c.italic = toggle(arg, base.italic)
+			setOwn(&c.own, fmtItalic, arg)
 		case sprmCFStrike:
 			c.strike = toggle(arg, base.strike)
+			setOwn(&c.own, fmtStrike, arg)
 		case sprmCFDStrike:
 			c.strike = arg[0] != 0
+			c.own |= fmtStrike
 		case sprmCFVanish, sprmCFSpecVanish:
 			// Hidden text; the special hidden switch ([MS-DOC] 2.6.1)
 			// marks a line break that parts a paragraph's styles (a
@@ -87,8 +114,10 @@ func (c *chp) apply(grpprl []byte, base *chp) {
 			c.vanish = toggle(arg, base.vanish)
 		case sprmCKul:
 			c.underline = arg[0] != 0
+			c.own |= fmtUnderline
 		case sprmCIss:
 			c.super, c.sub = arg[0] == 1, arg[0] == 2
+			c.own |= fmtRaised
 		case sprmCFSpec:
 			c.spec = arg[0] != 0
 		case sprmCFRMarkDel:

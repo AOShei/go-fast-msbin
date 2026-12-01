@@ -34,6 +34,10 @@ type Config struct {
 	Stored func(ctx context.Context, part *stored.Part)
 	// HasStored says Stored has something to read.
 	HasStored bool
+	// PivotCache returns the stream of the pivot cache with the given
+	// number, in the _SX_DB_CUR storage (_SX_DB for Excel 5 and 95), or
+	// nil.
+	PivotCache func(id uint16, biff5 bool) []byte
 }
 
 // sheetRef is a sheet as the workbook lists it.
@@ -119,6 +123,10 @@ type Book struct {
 	docLost     warn.Lost
 
 	cells atomic.Int64 // cells that may still be kept
+
+	// The pivot caches the workbook lists (pivotcache.go).
+	caches    []pivotCache
+	cacheFull bool // the one being described is past the bound
 }
 
 // Open reads what the sheets of the workbook in data, a Workbook stream,
@@ -369,6 +377,8 @@ func (b *Book) globals() {
 			}
 		case recName:
 			links.name(b, &c)
+		case recSXStreamID, recSXVS, recDConRef, recDConName, recDConBin:
+			b.cacheRecord(typ, &c)
 		}
 	}
 	if !ended || c.short {
@@ -396,6 +406,7 @@ func (b *Book) globals() {
 		b.places[i].size = max(end-b.places[i].pos, 0)
 	}
 	links.finish(b)
+	b.judgeCaches()
 	b.fonts = fonts
 	for i, x := range xfs {
 		f, ok := formats[x.format]
@@ -585,7 +596,7 @@ func (b *Book) Weight(index int) int64 {
 
 // Stored returns the index of the stored part, or -1 if there is none.
 func (b *Book) Stored() int {
-	if !b.cfg.HasStored && len(b.names) == 0 && !b.macroSheets {
+	if !b.cfg.HasStored && len(b.names) == 0 && !b.macroSheets && !b.goneCaches() {
 		return -1
 	}
 	return max(len(b.refs), 1)

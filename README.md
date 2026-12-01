@@ -99,8 +99,10 @@ What is read:
   of the slide, and the date and page-number placeholders, which Office
   fills in when it prints. Pictures, Microsoft Graph charts, sounds and
   videos and other embedded objects (equations among them) on a notes
-  page are not read and are counted in `input.unread_content`; a chart or
-  an equation only notes pages show is listed with the embedded files.
+  page, and on the notes master (once for it, however many pages show
+  it), are not read and are counted in `input.unread_content`; a chart or
+  an equation only notes pages or the notes master show is listed with
+  the embedded files.
   Blocks of a notes page have no place: a printed page's places are not
   the slide's. What a master puts on every slide that follows
   it (its own text and pictures, and the date, the footer and the number of

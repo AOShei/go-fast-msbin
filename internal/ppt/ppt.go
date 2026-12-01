@@ -590,7 +590,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	}
 	if len(d.notes) > 0 {
 		d.readNotesMaster(notesMaster)
-		d.findNotesOnly()
+		d.findNotesOnly(notesMaster)
 	}
 	return d
 }
@@ -600,13 +600,24 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 // frames the notes pages fill in (the picture of the slide, the notes),
 // the date and the page's number, which Office works out when it prints,
 // and its pictures and objects, as go-fast-ooxml reads a notes master.
+// Those are counted in input.unread_content by the kinds of a notes page
+// ("picture in speaker notes"), once for the notes master.
 func (d *Deck) readNotesMaster(persist uint32) {
 	obj, ok := d.object(persist)
 	if persist == 0 || !ok || obj.Type != rtNotes {
 		return
 	}
-	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF}
+	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true}
 	for _, it := range r.shapes(drawingOf(obj)) {
+		switch it.placeholder {
+		case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
+			// As on a notes page: what Office fills in when it prints,
+			// the picture of the slide, the header and footer.
+		default:
+			if kind := d.unreadKind(&it); kind != "" {
+				d.unread[kind]++
+			}
+		}
 		switch {
 		case it.placeholder == phMasterHeader || it.placeholder == phMasterFooter:
 		case it.placeholder >= 0:
@@ -639,15 +650,15 @@ func (d *Deck) unreadKind(it *item) string {
 	return ""
 }
 
-// findNotesOnly finds the charts and equations that notes pages show and
-// no slide or master does. Those are not read anywhere, and so are listed
+// findNotesOnly finds the charts and equations that notes pages or the
+// notes master (persist) show and no slide or master does. Those are not read anywhere, and so are listed
 // with the embedded files as any other object is. It finds the sounds and
 // videos of the list of objects that notes pages show and no slide or
 // master does, too: each is counted where it is shown, as an "audio or
 // video clip in speaker notes", and so is not counted again among the
 // sounds and videos of the list, as go-fast-ooxml counts a clip once
 // where it is shown. One shown nowhere is counted with the list.
-func (d *Deck) findNotesOnly() {
+func (d *Deck) findNotesOnly(master uint32) {
 	if len(d.graphs) == 0 && len(d.equations) == 0 && len(d.mediaKind) == 0 {
 		return
 	}
@@ -703,6 +714,9 @@ func (d *Deck) findNotesOnly() {
 	onNotes, onSlides := map[key]bool{}, map[key]bool{}
 	for _, at := range d.notes {
 		shown(at, rtNotes, onNotes, ofSlides[at])
+	}
+	if master != 0 {
+		shown(master, rtNotes, onNotes, true)
 	}
 	if len(onNotes) == 0 {
 		return

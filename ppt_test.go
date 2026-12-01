@@ -259,8 +259,8 @@ func TestNotesHiddenAndComments(tt *testing.T) {
 // header and footer, where the page has none of its own, and its own
 // text; a header or footer the presentation does not show is declared
 // hidden. Pictures, charts, videos and other embedded objects are counted,
-// not read; a chart or an equation only a notes page shows is an embedded
-// file.
+// not read, the notes master's too (its picture); a chart or an equation
+// only a notes page shows is an embedded file.
 func TestSpeakerNotes(tt *testing.T) {
 	eq := t.MTEF3(t.EqLine(t.EqString(t.EqVariable, "E"), t.EqString(t.EqSymbol, "="), t.EqString(t.EqVariable, "mc"),
 		t.EqTmpl(15, 0, t.EqNull(), t.EqLine(t.EqString(t.EqNumber, "2")))))
@@ -374,7 +374,7 @@ func TestSpeakerNotes(tt *testing.T) {
 		"footer Page 2",
 	})
 	wantLines(tt, "no notes page", slideLines(&doc.Parts[2]), []string{"heading1 Three"})
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 picture in speaker notes, 2 object in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 2 object in speaker notes, 2 picture in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 	// The equation the slide shows is read there; the equation and the
@@ -1011,5 +1011,56 @@ func TestNotesClipsCountedOnce(tt *testing.T) {
 	doc := mustExtract(tt, deck.bytes(), nil)
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 sound, 1 video, 2 audio or video clip in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
+	}
+}
+
+// What the notes master shows besides text (pictures, charts, sounds and
+// videos, other objects) is counted by the kinds of a notes page, once
+// for the notes master however many notes pages there are, as
+// go-fast-ooxml counts it; before, nowhere. A clip only the notes master
+// shows is not counted among the presentation's videos besides, and a
+// chart only it shows is listed with the embedded files, as one only a
+// notes page shows is. Its placeholders (the picture of the slide, the
+// date) are not counted.
+func TestNotesMasterContentCounted(tt *testing.T) {
+	storage := t.PPTStorage(cfbtest.Compound(map[string][]byte{"\x01CompObj": make([]byte, 40)}), false)
+	picture := []t.ArtProp{{ID: 0x0104, Value: 1}}
+	shape := func(top int16, data []byte, props []t.ArtProp) []byte {
+		return t.PPTShape{Top: top, Left: 100, Right: 900, Bottom: top + 300, Data: data, Props: props}.Bytes()
+	}
+	notes := func(text string) []byte {
+		return t.PPTShapes(t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, text)}.Bytes())
+	}
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTExObj(1, 0, 41), t.PPTExObj(3, 4, 44),
+			t.PPTContainer(0x1006, 0, t.PPTContainer(0x1005, 0, t.PPTAtom(0x1004, 0, t.U32(5, 0)...)))),
+		},
+		objects: map[uint32][]byte{41: storage, 44: storage},
+		notesMaster: t.PPTShapes(
+			// The picture of the slide, a placeholder: not counted.
+			t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 5, Props: picture}.Bytes(),
+			shape(1000, nil, picture),
+			shape(1400, t.PPTExObjRef(1), picture),
+			shape(1800, t.PPTExObjRef(3), picture),
+			shape(2200, t.PPTExObjRef(5), nil),
+		),
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+				notes: notes("First"), layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+				notes: notes("Second"), layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	want := "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 object in speaker notes, 1 picture in speaker notes"
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != want {
+		tt.Errorf("unread content: %+v", doc.Warnings)
+	}
+	var names []string
+	for _, c := range doc.Children {
+		names = append(names, c.Source.Name)
+	}
+	if got := strings.Join(names, " "); got != "object41 object44" {
+		tt.Errorf("embedded files: %s", got)
 	}
 }

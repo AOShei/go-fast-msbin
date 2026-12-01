@@ -113,6 +113,18 @@ minor version may change the API.
 
 ### Fixed
 
+- Pictures, Microsoft Graph charts, sounds and videos and other embedded
+  objects on the notes master of a presentation are counted in
+  `input.unread_content` by the kinds of a notes page ("picture in
+  speaker notes" and the like), once for the notes master, as
+  go-fast-ooxml counts them; before, nowhere. Its placeholders (the
+  picture of the slide, the date, the page's number, the header and
+  footer) are not. A clip only the notes master shows is not counted
+  among the presentation's sounds and videos besides, and a chart or an
+  equation only it shows is listed with the embedded files. A picture of
+  the notes master linked to a file outside is still counted in
+  `input.external_reference` as well, as before. No file of the corpus
+  changes.
 - A sound or a video of a presentation that a notes page shows and no
   slide or master does is counted once, as an "audio or video clip in
   speaker notes", where it was also counted among the presentation's

@@ -105,6 +105,7 @@ type slideReader struct {
 	unread    map[string]int // content of kinds that are not read, by kind
 	linked    int            // pictures linked to files outside the presentation
 	onNotes   bool           // the shapes being read are a notes page's
+	onPaper   bool           // the shapes being read are the notes master's
 	damaged   []string       // what could not be read
 	texts     []int          // where each text of the slide begins in the outline
 	indexed   bool
@@ -832,7 +833,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				// slide fills them in.
 				// On a notes page, what is counted and not read too.
 				if len(it.paras) > 0 || it.blip > 0 || it.fields || s.d.graphs[it.object] || s.d.equations[it.object] ||
-					s.onNotes && (it.object != 0 || it.media) {
+					(s.onNotes || s.onPaper) && (it.object != 0 || it.media) {
 					items = append(items, it)
 				}
 			default:

@@ -2,6 +2,6 @@ module github.com/AOShei/go-fast-msbin
 
 go 1.25.0
 
-require github.com/AOShei/go-fast-core v0.1.34
+require github.com/AOShei/go-fast-core v0.2.0
 
 require github.com/AOShei/go-fast-ooxml v0.7.6

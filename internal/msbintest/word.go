@@ -66,6 +66,17 @@ type DocFile struct {
 	// Header is the paragraphs of the header of the odd pages of the
 	// first section.
 	Header []DocPara
+	// Headers, where Header is nil, is the stories of headers and
+	// footers after the six that are the lines above notes: for each
+	// section, the header of even pages, of odd pages, the footers of
+	// both, and the header and footer of the first page. A story with no
+	// paragraphs is empty.
+	Headers [][]DocPara
+	// Sections is where each section begins in the main text and its
+	// properties; none writes no section table.
+	Sections []DocSection
+	// Dop is the document's properties (a Dop), if it is to have them.
+	Dop []byte
 	// Drawing is the drawing layer as the table stream keeps it: the
 	// group of drawings, then each drawing after a byte that says which
 	// it is. Anchors says where its shapes are anchored in the main
@@ -85,6 +96,13 @@ const (
 	docTextAt = 0x0800 // where the text begins in the WordDocument stream
 	docPage   = 512
 )
+
+// DocSection is a section: the character of the main text it begins at,
+// and its changes to the properties of a section (sprms).
+type DocSection struct {
+	CP   int
+	Sepx []byte
+}
 
 type docRunAt struct {
 	end  int // the character after its last, counted over all stories
@@ -172,6 +190,18 @@ func WordStreams(d DocFile) map[string][]byte {
 		ccpHdd = len(units) - start
 		at := []uint32{0, 0, 0, 0, 0, 0, 0, 0, uint32(ccpHdd - 1), uint32(ccpHdd - 1), uint32(ccpHdd - 1), uint32(ccpHdd - 1), uint32(ccpHdd - 1), uint32(ccpHdd)}
 		hdd = U32(at...)
+	} else if len(d.Headers) > 0 {
+		start := len(units)
+		at := []uint32{0, 0, 0, 0, 0, 0}
+		for _, h := range d.Headers {
+			at = append(at, uint32(len(units)-start))
+			story(h)
+		}
+		units = append(units, 0x0D) // the story's own end
+		paras = append(paras, docRunAt{len(units), U16(0)})
+		runs = append(runs, docRunAt{len(units), nil})
+		ccpHdd = len(units) - start
+		hdd = U32(append(at, uint32(ccpHdd-1), uint32(ccpHdd))...)
 	}
 	// The text boxes: each a story, and one character after the last.
 	ccpTxbx := 0
@@ -270,6 +300,22 @@ func WordStreams(d DocFile) map[string][]byte {
 	}
 	btePapx := pages(paras, true)
 	bteChpx := pages(runs, false)
+	// The sections: their properties in the WordDocument stream, and a
+	// table that says where each begins and where its properties are.
+	var plcfSed []byte
+	if len(d.Sections) > 0 {
+		var cps, seds []byte
+		for _, sec := range d.Sections {
+			cps = append(cps, U32(uint32(sec.CP))...)
+			at := uint32(0xFFFFFFFF)
+			if len(sec.Sepx) > 0 {
+				at = uint32(len(word))
+				word = append(append(word, U16(uint16(len(sec.Sepx)))...), sec.Sepx...)
+			}
+			seds = append(seds, Cat(U16(0), U32(at), U16(0), U32(0))...)
+		}
+		plcfSed = Cat(cps, U32(uint32(ccpText)), seds)
+	}
 
 	// The table stream.
 	// What an encrypted document says of its encryption is at the start
@@ -329,7 +375,9 @@ func WordStreams(d DocFile) map[string][]byte {
 		}
 		put(3, txt)
 	}
+	put(6, plcfSed)
 	put(11, hdd)
+	put(31, d.Dop)
 	if len(d.Anchors) > 0 {
 		var cps, spas []byte
 		for _, a := range d.Anchors {

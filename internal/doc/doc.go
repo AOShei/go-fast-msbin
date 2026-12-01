@@ -70,6 +70,14 @@ type Doc struct {
 	drawing   *drawing
 	variables []variable
 
+	// titlePage says, for each section, whether it has a different first
+	// page (sprmSFTitlePage); nil where the section table cannot be read.
+	titlePage []bool
+	// facing says the document has different headers and footers on odd
+	// and even pages (the Dop's fFacingPages); facingKnown, that the Dop
+	// could be read.
+	facing, facingKnown bool
+
 	damaged []string
 }
 
@@ -183,6 +191,10 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 	d.authors = xsts(f.part(table, fcGrpXstAtnOwner))
 	d.revisers = sttb(f.part(table, fcSttbfRMark))
 	d.hdd, _ = plc(f.part(table, fcPlcfHdd), 0)
+	d.titlePage = readSections(f.part(table, fcPlcfSed), stream)
+	if dop := f.part(table, fcDop); len(dop) > 0 {
+		d.facing, d.facingKnown = dop[0]&1 != 0, true
+	}
 
 	d.drawing = d.readDrawing()
 	d.variables = readVariables(f.part(table, fcStwUser))
@@ -200,6 +212,81 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 		}
 	}
 	return d
+}
+
+// sprmSFTitlePage says a section has a different first page.
+const sprmSFTitlePage = 0x300A
+
+// readSections reads the section table (PlcfSed, [MS-DOC] 2.8.26): for
+// each section, a Sed of twelve bytes whose fcSepx says where its
+// properties are in the WordDocument stream (a Sepx: their length in two
+// bytes, then the properties), or is -1 where it has none. It returns
+// whether each section has a different first page.
+func readSections(b, stream []byte) []bool {
+	cps, data := plc(b, 12)
+	if len(cps) < 2 {
+		return nil
+	}
+	n := min(len(cps)-1, len(data)/12, maxNotes)
+	out := make([]bool, n)
+	for i := range out {
+		at := int64(int32(le.Uint32(data[12*i+2:])))
+		if at < 0 || at+2 > int64(len(stream)) {
+			continue
+		}
+		size := int64(int16(le.Uint16(stream[at:])))
+		if size <= 0 {
+			continue
+		}
+		end := min(at+2+size, int64(len(stream)))
+		eachSprm(stream[at+2:end], func(op uint16, arg []byte) bool {
+			if op == sprmSFTitlePage && len(arg) > 0 {
+				out[i] = arg[0] != 0
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// switchedOff reports whether the header or footer story with the given
+// index among the stories of headers (counting the six that are the
+// lines above notes) is one the document's own settings switch off: an
+// even-page one where the document does not have different odd and even
+// pages, a first-page one where no section that uses it has a different
+// first page. A section uses its own story or, where that is empty, the
+// one of the same kind of the section before it ([MS-DOC] 2.3.3). A story
+// of no section, or one whose sections cannot be read, is not switched
+// off.
+func (d *Doc) switchedOff(index int) bool {
+	if index < 6 || len(d.titlePage) == 0 {
+		return false
+	}
+	section, kind := (index-6)/6, (index-6)%6
+	if section >= len(d.titlePage) {
+		return false
+	}
+	switch kind {
+	case 0, 2: // the header and the footer of even pages
+		return d.facingKnown && !d.facing
+	case 4, 5: // the header and the footer of the first page
+		for s := section; s < len(d.titlePage); s++ {
+			if s > section && !d.emptyStory(6+6*s+kind) {
+				break // a section with a story of its own, and those after it
+			}
+			if d.titlePage[s] {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// emptyStory reports whether the header or footer story with the given
+// index is empty: it begins where the next begins, or is not there.
+func (d *Doc) emptyStory(index int) bool {
+	return index+1 >= len(d.hdd) || d.hdd[index+1] <= d.hdd[index]
 }
 
 // sttb reads a table of strings (STTB, [MS-DOC] 2.2.4) of UTF-16 strings:

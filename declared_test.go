@@ -3,6 +3,7 @@ package gofastmsbin_test
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/AOShei/go-fast-core"
@@ -464,5 +465,69 @@ func TestWorkbookNotesFollowTheirTable(tt *testing.T) {
 	want := []string{"table A1:A4", "note A4 on a4", "table D2:D3", "note D3 on d3", "note H8 on no table"}
 	if !reflect.DeepEqual(got, want) {
 		tt.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A header or footer the document's own settings switch off is hidden:
+// an even-page one where the document does not have different odd and
+// even pages (the Dop's fFacingPages), a first-page one where no section
+// that uses it has a different first page (sprmSFTitlePage). A section
+// whose story is empty uses the one of the section before it. The same
+// text in a story that is shown and in one that is switched off is
+// given once, shown.
+func TestWordSwitchedOffHeaders(tt *testing.T) {
+	titlePage := t.Sprm(0x300A, 1)
+	para := func(text string) []t.DocPara { return []t.DocPara{{Text: text}} }
+	headers := [][]t.DocPara{
+		// The first section: no first page of its own.
+		para("Shared"), para("Odd header"), {{Text: "\x13 PAGE \x141\x15"}}, para("Page footer"), para("First header one"), nil,
+		// The second: no first page of its own; it uses the first's
+		// first-page header.
+		nil, para("Shared"), nil, nil, nil, para("First footer two"),
+		// The third has a first page, with a header of its own and the
+		// second's footer.
+		nil, nil, nil, nil, para("First header three"), nil,
+	}
+	file := func(facing byte, sections bool) []byte {
+		d := t.DocFile{Main: []t.DocPara{{Text: "One."}, {Text: "Two."}, {Text: "Three."}}, Headers: headers, Dop: []byte{facing, 0, 0, 0}}
+		if sections {
+			d.Sections = []t.DocSection{{CP: 0}, {CP: 5}, {CP: 10, Sepx: titlePage}}
+		}
+		return wordFileOf(d)
+	}
+	describe := func(blocks []gofastcore.Block) []string {
+		var out []string
+		for _, b := range blocks {
+			line := b.Kind.String() + " " + b.Text
+			if b.Display != 0 {
+				line += " (" + b.Display.String() + ")"
+			}
+			out = append(out, line)
+		}
+		return out
+	}
+	body := []string{"paragraph One.", "paragraph Two.", "paragraph Three."}
+	cases := []struct {
+		name            string
+		facing          byte
+		sections        bool
+		headers, footer []string
+	}{
+		{"odd and even pages the same", 0, true,
+			[]string{"header Shared", "header Odd header", "header First header one (hidden)", "header First header three"},
+			[]string{"footer 1 (hidden)", "note PAGE (hidden)", "footer Page footer", "footer First footer two"}},
+		{"different odd and even pages", 1, true,
+			[]string{"header Shared", "header Odd header", "header First header one (hidden)", "header First header three"},
+			[]string{"footer 1", "note PAGE", "footer Page footer", "footer First footer two"}},
+		{"no section table", 0, false,
+			[]string{"header Shared", "header Odd header", "header First header one", "header First header three"},
+			[]string{"footer 1", "note PAGE", "footer Page footer", "footer First footer two"}},
+	}
+	for _, c := range cases {
+		doc := mustExtract(tt, file(c.facing, c.sections), nil)
+		want := append(append(append([]string(nil), c.headers...), body...), c.footer...)
+		if got := describe(doc.Parts[0].Blocks); !reflect.DeepEqual(got, want) {
+			tt.Errorf("%s:\n%s\nwant\n%s", c.name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
 	}
 }

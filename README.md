@@ -50,8 +50,15 @@ What is read:
   footnote, a comment, text a tracked change removed); on the cell of a
   table that holds hidden text (the whole cell: a cell is text without
   parts); on a row of a table whose end mark is hidden (the whole row); on
-  a picture or a shape that stands in hidden text or in a hidden group. A table in a header or footer is one block of it, rows on lines
-  and cells parted by tabs, with a span over a cell declared hidden.
+  a picture or a shape that stands in hidden text or in a hidden group;
+  on a header or footer the document's own settings switch off, with
+  what follows it: a first-page one where no section that uses it has a
+  different first page (a section whose own is empty uses the one before
+  it), an even-page one where the document does not have different odd
+  and even pages. A header or footer whose text is also that of one that
+  is shown is given once, and shown. A table in a header or footer is
+  one block of it, rows on lines and cells parted by tabs, with a span
+  over a cell declared hidden.
 - **Presentations**: one `slide` part per slide, in the order of the show,
   with the size of a slide in points and the place of every block on it
   (`Loc.BBox`). The title is a `heading` and the part's name; the body's

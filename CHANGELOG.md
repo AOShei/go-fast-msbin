@@ -17,6 +17,13 @@ minor version may change the API.
   `INCLUDEPICTURE` field, and a `LINK` field whose object is a linked
   object, are counted once. A `DDE` or `DDEAUTO` field of a Word
   document is `input.active_content`. Nothing is fetched or run.
+- In a Word document of Word 97 to 2003, a header or footer the
+  document's own settings switch off is declared `hidden`, with the
+  field codes that follow it: a first-page one where no section that
+  uses it has a different first page, an even-page one where the
+  document does not have different odd and even pages, as go-fast-ooxml
+  declares them. A header or footer whose text is that of one that is
+  shown is given once, as before, and is shown.
 
 ## [0.2.10] - 2026-11-30
 

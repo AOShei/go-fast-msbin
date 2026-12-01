@@ -266,9 +266,22 @@ func joinLines(l *blocktext.Lines, blocks []gofastcore.Block) (text string, span
 // above footnotes, each section has six: the header of even pages, of odd
 // pages, the footers of both, and the header and footer of its first
 // page.
+//
+// A story the document's own settings switch off (Doc.switchedOff) is
+// declared hidden, all its blocks, as go-fast-ooxml declares a header or
+// footer part that no section shows. A header or footer is given once
+// for each text it has: where the same text is in a story that is shown
+// and in one that is switched off, it is shown, and is not hidden.
 func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 	hdd := r.d.hdd
-	seen := map[string]bool{}
+	// The text blocks given, by kind and text: which list each is in,
+	// where, and whether a story that is shown has it.
+	type given struct {
+		header bool
+		at     int
+		shown  bool
+	}
+	seen := map[string]*given{}
 	for i := 6; i+1 < len(hdd); i++ {
 		from, to := r.d.hddAt+hdd[i], r.d.hddAt+hdd[i+1]
 		if to <= from || to > r.d.hddAt+r.d.f.ccpHdd {
@@ -278,10 +291,14 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 		if k := (i - 6) % 6; k == 2 || k == 3 || k == 5 {
 			kind = gofastcore.KindFooter
 		}
+		off := r.d.switchedOff(i)
 		c := r.child()
 		add := func(b gofastcore.Block) {
 			if b.Kind == gofastcore.KindNote {
 				// The code of a field of a header is a note of its own.
+				if off {
+					b.SetDisplayWhole(gofastcore.DisplayHidden)
+				}
 				if kind == gofastcore.KindHeader {
 					headers = append(headers, b)
 				} else {
@@ -293,14 +310,16 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 				return
 			}
 			key := kind.String() + "\x00" + b.Text
-			if seen[key] {
+			if g := seen[key]; g != nil {
+				g.shown = g.shown || !off
 				return
 			}
-			seen[key] = true
 			b.Kind, b.Level, b.Marker, b.Ordered, b.Attrs = kind, 0, "", false, nil
 			if kind == gofastcore.KindHeader {
+				seen[key] = &given{header: true, at: len(headers), shown: !off}
 				headers = append(headers, b)
 			} else {
+				seen[key] = &given{at: len(footers), shown: !off}
 				footers = append(footers, b)
 			}
 		}
@@ -318,6 +337,16 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display})
 		}
 		r.merge(c)
+	}
+	// A text that no story shown has is switched off.
+	for _, g := range seen {
+		switch {
+		case g.shown:
+		case g.header:
+			headers[g.at].SetDisplayWhole(gofastcore.DisplayHidden)
+		default:
+			footers[g.at].SetDisplayWhole(gofastcore.DisplayHidden)
+		}
 	}
 	return headers, footers
 }

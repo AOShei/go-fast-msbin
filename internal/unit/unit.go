@@ -94,6 +94,18 @@ type Source interface {
 	Summary(tallies []*Tally) []gofastcore.Warning
 }
 
+// HrefBytes is what the link targets of a block's spans take from the text
+// budget, as go-fast-core asks of link targets: one address may be linked to
+// any number of times, and counts each time it is written, once for each
+// span, as go-fast-ooxml counts it.
+func HrefBytes(spans []gofastcore.Span) int {
+	n := 0
+	for _, sp := range spans {
+		n += len(sp.Href)
+	}
+	return n
+}
+
 // ImageHref reports whether an image that is itself a link is given where
 // it leads (Image.Href). It is given whatever the options say:
 // Options.Spans asks for links in Block.Spans, and Image.Href is a field

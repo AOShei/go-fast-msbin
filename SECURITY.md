@@ -41,7 +41,7 @@ document there with a `limit.exceeded` warning; which, is in the table.
 |---|---|---|---|
 | Size of the file | 1 GiB | `Options.Limits.MaxInputBytes` | Refused before anything is read |
 | Bytes expanded, by the document and the files embedded in it together: macro code, compressed pictures and objects, embedded files written out, a chart's file each time a shape shows it | 2 GiB | `Options.Limits.MaxDecodedBytes` | What is being expanded is left out and said; embedded files after that are listed, not read |
-| Text the document holds, with the files embedded in it | 256 MiB | `Options.Limits.MaxTextBytes` | The part being read is cut off; embedded files after that are listed, not read |
+| Text the document holds, with the files embedded in it: blocks, cells, and every link target (of text, cells and images) each time it is written | 256 MiB | `Options.Limits.MaxTextBytes` | The part being read is cut off; embedded files after that are listed, not read |
 | Cells kept from a workbook | 20 million | `Extractor.MaxCells` | The sheet is cut off |
 | Depth of embedded documents | 4 | `Options.Limits.MaxDepth` | Listed, not opened |
 | Entries of the compound file's directory | 262,144 | fixed | Refused |

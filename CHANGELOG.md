@@ -183,6 +183,13 @@ minor version may change the API.
 
 ### Fixed
 
+- The target of a link in the text of a slide, a notes page or a Word
+  document counts against the text a document may hold
+  (`Options.Limits.MaxTextBytes`) each time it is written, once for each
+  span, as go-fast-core asks of link targets and as go-fast-ooxml counts
+  them; a cell's link and an image's `Href` already did. One long address
+  linked from many places could make a document hold far more than its
+  limit. No file of the corpus changes under the default limit.
 - A presentation with no record of what its notes pages show at head and
   foot (`NotesHeadersFootersContainer`) gives the notes master's header
   and footer as shown, where they were declared `hidden`. [MS-PPT]

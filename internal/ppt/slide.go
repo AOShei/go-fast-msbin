@@ -1385,7 +1385,7 @@ func (s *slideReader) paper(part *gofastcore.Part, it *item, kind gofastcore.Kin
 		return
 	}
 	for _, p := range it.paras {
-		if !s.take(gofastcore.BlockCost + len(p.text)) {
+		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}
@@ -1474,7 +1474,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		}
 	}
 	for i, p := range it.paras {
-		if !s.take(gofastcore.BlockCost + len(p.text)) {
+		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			joinTitle()
 			return
 		}
@@ -1710,7 +1710,7 @@ func (s *slideReader) static(part *gofastcore.Part, it *item) {
 		kind = gofastcore.KindHeader
 	}
 	for _, p := range it.paras {
-		if !s.take(gofastcore.BlockCost + len(p.text)) {
+		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}

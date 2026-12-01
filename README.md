@@ -29,8 +29,12 @@ What is read:
   table; with `Options.Cells` the type of each value and the stored value
   where the text does not show it in full. Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
-  and columns, and a value its format shows as nothing. Sheets are read in
-  parallel; the result does not depend on how many at a time.
+  and columns, and a value its format shows as nothing; for a shape that is
+  hidden or in a hidden group, with its text, its picture or its chart; for
+  a drop-down list whose arrow is hidden or whose cells are all hidden.
+  Nothing in this format answers to `no_ink`: the text of a text box has
+  no fill of its own. Sheets are read in parallel; the result does not
+  depend on how many at a time.
   Beyond cells: formulas as text (`Options.Cells`), drop-down lists (`note`,
   `choices`), text boxes, pictures (`image`), charts (a `caption` and a
   `table` with `role` `chart`, as go-fast-ooxml gives them: categories
@@ -60,7 +64,8 @@ What is read:
   and even pages. A header or footer whose text is also that of one that
   is shown is given once, and shown. A table in a header or footer is
   one block of it, rows on lines and cells parted by tabs, with a span
-  over a cell declared hidden.
+  over a cell declared hidden. Nothing in this format answers to
+  `no_ink`: the text fill of Word 2010 is kept only in the newer format.
 - **Presentations**: one `slide` part per slide, in the order of the show,
   with the size of a slide in points and the place of every block on it
   (`Loc.BBox`). The title is a `heading` and the part's name; the body's
@@ -74,9 +79,11 @@ What is read:
   then from the top down and from the left across. A Microsoft Graph chart is
   read with the slide that shows it, from its datasheet, as a chart's table.
   With `Options.Spans`, links. Declared: `hidden` for a slide left out of the
-  show and for a hidden shape. The presentation is what its last edit left
-  of it; slides are read in parallel. A file saved for PowerPoint 95 and 97
-  both is read from the PowerPoint 97 copy it holds. Not read: sound and
+  show, and for a shape that is hidden or in a hidden group, with what it
+  holds (in a table made of a group's shapes, the cell of a hidden shape).
+  Nothing in this format answers to `no_ink`. The presentation is what its
+  last edit left of it; slides are read in parallel. A file saved for
+  PowerPoint 95 and 97 both is read from the PowerPoint 97 copy it holds. Not read: sound and
   video, and tables that are embedded Word or Excel objects (read as
   embedded files).
 - **Equations** of the Equation Editor and of MathType, in Word documents
@@ -131,6 +138,13 @@ What is read:
   plain streams hold.
 - **Damaged containers**: a wrong byte-order mark, a directory whose chain of
   sectors breaks and lost short streams are read past, with `input.repaired`.
+
+What is declared is only what the file states in one switch or one value
+of the content or of what holds it, as go-fast-core's README, "What the
+file declares", says. Colour, size, position and overlap are not judged:
+text the colour of what is behind it, text too small to read, a shape off
+the page or the slide, or one over another, is given as any other text,
+with nothing declared of it.
 
 The format is decided from the file, never from its name: all three are
 compound files, told apart by the streams they hold. Excel 2 to 4, Word 2 and

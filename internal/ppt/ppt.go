@@ -164,6 +164,7 @@ type Deck struct {
 	masters     map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
 	outline9    map[outlineKey][]auto // the automatic numbers of the outline's texts
 	paperHeight float64               // of a notes page, in points; 0 where not said
+	paperWidth  float64               // of a notes page, in points; 0 where not said
 	notesMaster []item                // what the notes master puts on every notes page, in its order
 	notesOnly   map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
 	media       map[uint32]bool       // the numbers shapes name sounds and videos by
@@ -363,6 +364,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				// The size of a notes page.
 				if h := float64(int32(le.Uint32(r.Body[12:]))) / 8; h > 0 {
 					d.paperHeight = h
+				}
+				if w := float64(int32(le.Uint32(r.Body[8:]))) / 8; w > 0 && d.paperHeight > 0 {
+					d.paperWidth = w
 				}
 			}
 			if len(r.Body) >= 28 {

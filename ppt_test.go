@@ -1155,3 +1155,36 @@ func TestNotesHeaderFooterWithoutRecord(tt *testing.T) {
 		"heading1 One", "note Say this. type=speaker", "header hidden Course 101", "footer hidden Draft",
 	})
 }
+
+// The shapes of a slide are read in go-fast-core's order, as go-fast-ooxml
+// reads a slide: the title first; then a top-level shape or group as one
+// unit, from the top down, and left to right among units that start
+// beside each other (above the middle of the first); what lies outside
+// the slide after what is on it. A group's shapes are read together, in
+// the same order. Before, every shape was sorted by its top, then its
+// left: title, off, right, left, group top, beside, group bottom.
+func TestSlideReadingOrder(tt *testing.T) {
+	text := func(s string) []byte { return t.PPTText(4, s) }
+	deck := pptDeck{slides: []pptSlide{{
+		outline: t.PPTText(0, "Title"),
+		shapes: [][]byte{
+			t.PPTShape{Top: 50, Left: 6000, Right: 6500, Bottom: 300, Text: text("off")}.Bytes(),
+			t.PPTShape{Top: 1000, Left: 100, Right: 2000, Bottom: 1600, Text: text("left")}.Bytes(),
+			t.PPTShape{Top: 900, Left: 3000, Right: 5000, Bottom: 1300, Text: text("right")}.Bytes(),
+			t.PPTGroup(
+				t.PPTShape{Group: &[4]int32{0, 0, 1000, 1000}, Top: 2000, Left: 100, Right: 1100, Bottom: 3000},
+				t.PPTShape{Child: &[4]int32{0, 900, 1000, 1000}, Text: text("group bottom")},
+				t.PPTShape{Child: &[4]int32{0, 0, 1000, 100}, Text: text("group top")},
+			),
+			t.PPTShape{Top: 2400, Left: 3000, Right: 5000, Bottom: 2600, Text: text("beside")}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 900, Bottom: 4300, Placeholder: 13, OutlineRef: 1}.Bytes(),
+		},
+		layout: 1,
+	}}}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		got = append(got, b.Text)
+	}
+	wantLines(tt, "order", got, []string{"Title", "left", "right", "group top", "group bottom", "beside", "off"})
+}

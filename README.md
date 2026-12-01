@@ -111,8 +111,12 @@ What is read:
   the slide's. What a master puts on every slide that follows
   it (its own text and pictures, and the date, the footer and the number of
   the slide where the presentation says they are shown) is given with each
-  slide, as `header` and `footer`. The order is go-fast-ooxml's: the title,
-  then from the top down and from the left across. A Microsoft Graph chart is
+  slide, as `header` and `footer`. The order is go-fast-ooxml's, by
+  go-fast-core's `order`: the title, then each top-level shape or group as
+  one unit (a group's shapes together), from the top down and left to
+  right among units that start beside each other, what lies outside the
+  slide after what is on it, and what has no place last; a notes page the
+  same, on the page's size. A Microsoft Graph chart is
   read with the slide that shows it, from its datasheet, as a chart's table.
   With `Options.Spans`, links: a link to another slide of the presentation
   has no address and is not given, as in go-fast-ooxml. A picture a click

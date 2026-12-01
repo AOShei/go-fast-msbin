@@ -59,6 +59,20 @@ minor version may change the API.
 
 ### Changed
 
+- **The shapes of a slide and of a notes page are read in go-fast-core's
+  order** (package `order`, moved there from go-fast-ooxml), built as
+  go-fast-ooxml builds it for a .pptx slide, so that a presentation reads
+  in the same order in either format: the title first; then each
+  top-level shape or group as one unit, at the box around what in it is
+  read, from the top down and left to right among units that start above
+  the middle of the first of them; what lies wholly outside the slide (or
+  the notes page) after what is on it; what has no place last; and the
+  shapes of a group in the same order among themselves. Before, every
+  shape was sorted by its top, then its left, groups or not. In the
+  corpus 972 of the 6,103 slides of 193 of the 409 presentations of the
+  development set change order (and 45 slides of presentations embedded
+  in other files), and 205 of 1,282 slides of 45 of 101 presentations
+  held out (and 16 embedded); the text of no slide changes.
 - **A region of a sheet is one table, however large.** go-fast is not a
   text splitter or chunker (go-fast-core's series convention): a region
   of more than 1,048,576 cells was written as several tables, each a run

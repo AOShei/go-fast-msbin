@@ -699,7 +699,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 	}
 	// Most text is plain: one byte to a character, nothing special about
 	// the run, no field's code being read.
-	plain := p.narrow && !c.spec && !c.del && font == symbol.None && len(r.fields) == 0
+	plain := p.narrow && !c.spec && !c.sym && !c.del && font == symbol.None && len(r.fields) == 0
 	if plain {
 		r.attr(a)
 		r.flushHigh()
@@ -822,7 +822,10 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 				a.href = href
 			}
 		}
-		if c.spec {
+		// A symbol (sprmCSymbol) stands at a character 0x28, which Word
+		// does not always mark special (sprmCFSpec): Word itself and
+		// LibreOffice read the symbol either way.
+		if c.spec || u == chSymbol && c.sym {
 			// A special character: a symbol stands for a character of a
 			// symbol font; the others stand for what is read elsewhere (a
 			// note, a picture, an object) or for nothing that is text.

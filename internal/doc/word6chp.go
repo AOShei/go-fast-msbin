@@ -1,12 +1,15 @@
 package doc
 
 import (
+	"bytes"
 	"sort"
+	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/charset"
 	"github.com/AOShei/go-fast-core/clean"
+	"github.com/AOShei/go-fast-core/symbol"
 )
 
 // The character properties of a document of Word 6 or 95. A run of
@@ -26,7 +29,22 @@ const (
 	sprm6Vanish    = 92  // sprmCFVanish: hidden text
 	sprm6Underline = 94  // sprmCKul: the kind of underline, 0 for none
 	sprm6Raised    = 104 // sprmCIss: 1 superscript, 2 subscript
+	// sprmCSymbol: the character 0x28 it is on stands for a character of
+	// a font: its length (3), the font's number and the character, in
+	// one byte (the form of Word 97's sprmCSymbol before Unicode).
+	sprm6Symbol = 74
 )
+
+// symbol6 returns the symbol the changes g put at a character 0x28: the
+// font's number and the character.
+func symbol6(g []byte) (font uint16, char byte, ok bool) {
+	walk6(g, func(op byte, arg []byte) {
+		if op == sprm6Symbol && len(arg) >= 4 {
+			font, char, ok = le.Uint16(arg[1:]), arg[3], true
+		}
+	})
+	return font, char, ok
+}
 
 // props6 is what is read of the properties of characters.
 type props6 struct {
@@ -274,7 +292,7 @@ func (d *Doc6) marks6() bool {
 	}
 	found := false
 	see := func(op byte, _ []byte) {
-		found = found || op == sprm6Vanish || op == sprm6Removed
+		found = found || op == sprm6Vanish || op == sprm6Removed || op == sprm6Symbol
 	}
 	for i := range d.styles {
 		walk6(d.styles[i].chpx, see)
@@ -364,6 +382,22 @@ func removed6(g []byte) bool {
 	return removed
 }
 
+// symbol6 gives the character a symbol (sprmCSymbol) stands for: a code
+// of a symbol font the library knows, or else the character in the
+// document's code page, as Word 97's are read.
+func (d *Doc6) symbol6(font uint16, char byte) string {
+	if int(font) < len(d.fonts) {
+		if f := symbol.ByName(d.fonts[font]); f != symbol.None {
+			if r, ok := f.Rune(char); ok {
+				return string(r)
+			}
+			return string(utf8.RuneError)
+		}
+	}
+	text, _ := charset.DecodeCodePage(d.cp, []byte{char})
+	return text
+}
+
 // text6 makes the text of what was gathered: decoded, cleaned, and with
 // spans over what is hidden and, where spans are asked for, over what
 // is formatted. Text of which nothing is said is made as it always was,
@@ -372,7 +406,8 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	d := r.d
 	any := len(c.segs) == 0 && len(c.raw) > 0 && style.vanish
 	for _, s := range c.segs {
-		any = any || d.attrs6(s.g, style) != (attrs{})
+		_, _, sym := symbol6(s.g)
+		any = any || sym || d.attrs6(s.g, style) != (attrs{})
 	}
 	if !any {
 		text, undecoded := charset.DecodeCodePage(d.cp, c.raw)
@@ -384,36 +419,58 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	r.bt.Reset()
 	r.bt.Flags = clean.Ligatures
 	before := r.bt.Removed
-	part := func(from, to int, a attrs) {
+	// sym is the symbol a part's characters 0x28 stand for, if any.
+	type sym6 struct {
+		font uint16
+		char byte
+		ok   bool
+	}
+	part := func(from, to int, a attrs, sym sym6) {
 		if from >= to {
 			return
 		}
-		text, undecoded := charset.DecodeCodePage(d.cp, c.raw[from:to])
-		r.undecoded += undecoded
-		if a == (attrs{}) {
-			r.bt.AppendString(text, blocktext.Keep)
-			return
+		var span blocktext.Span
+		if a != (attrs{}) {
+			span = r.bt.Open(gofastcore.Span{Style: a.style, Display: a.display})
 		}
-		span := r.bt.Open(gofastcore.Span{Style: a.style, Display: a.display})
-		r.bt.AppendString(text, blocktext.Keep)
-		r.bt.Close(span)
+		for from < to {
+			end := to
+			if sym.ok {
+				if k := bytes.IndexByte(c.raw[from:to], chSymbol); k >= 0 {
+					end = from + k
+				}
+			}
+			text, undecoded := charset.DecodeCodePage(d.cp, c.raw[from:end])
+			r.undecoded += undecoded
+			r.bt.AppendString(text, blocktext.Keep)
+			if end < to {
+				r.bt.AppendString(d.symbol6(sym.font, sym.char), blocktext.Keep)
+				end++
+			}
+			from = end
+		}
+		if a != (attrs{}) {
+			r.bt.Close(span)
+		}
 	}
 	// Parts of which the same is said are decoded together: a character
 	// of two bytes is not parted where only other properties change.
-	from, was := 0, attrs{}
+	from, was, wasSym := 0, attrs{}, sym6{}
 	for i, s := range c.segs {
 		a := d.attrs6(s.g, style)
+		var sy sym6
+		sy.font, sy.char, sy.ok = symbol6(s.g)
 		if i == 0 {
-			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans)) // text before the first part: the style's
-			from, was = s.at, a
+			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans), sym6{}) // text before the first part: the style's
+			from, was, wasSym = s.at, a, sy
 			continue
 		}
-		if a != was {
-			part(from, s.at, was)
-			from, was = s.at, a
+		if a != was || sy != wasSym {
+			part(from, s.at, was, wasSym)
+			from, was, wasSym = s.at, a, sy
 		}
 	}
-	part(from, len(c.raw), was)
+	part(from, len(c.raw), was, wasSym)
 	text, spans, display = r.bt.Finish()
 	r.removed += r.bt.Removed - before
 	return text, spans, display

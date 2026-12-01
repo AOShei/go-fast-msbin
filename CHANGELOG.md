@@ -183,6 +183,17 @@ minor version may change the API.
 
 ### Fixed
 
+- A symbol inserted in a Word document (Insert, Symbol: `sprmCSymbol`)
+  that Word did not mark as a special character (`sprmCFSpec`) was read
+  as the character it stands at, "(": "better (( 90%)", "21( C", "(2(
+  nephropathy". It is now the symbol, whether or not marked, as Word and
+  LibreOffice read it ("≥ 90%", "21° C", "α2µ"). Word 6 and 95 documents
+  keep inserted symbols the same way, in their own coding (number 74:
+  the font and the character in one byte), and now read them too, which
+  they did not at all. In the corpus 60 development and 19 held-out
+  documents change; against the .docx twins read by go-fast-ooxml, 796
+  more blocks are the same (99,704 to 100,500) and the words' precision
+  rises from 0.9878 to 0.9889, the recall from 0.9871 to 0.9877.
 - In a Word document of Word 97 to 2003, a list item keeps its label
   where its paragraph becomes text of another block: in a table cell
   ("• Unspecified site", where it gave "Unspecified site"), and in the

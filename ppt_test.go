@@ -374,7 +374,7 @@ func TestSpeakerNotes(tt *testing.T) {
 		"footer Page 2",
 	})
 	wantLines(tt, "no notes page", slideLines(&doc.Parts[2]), []string{"heading1 Three"})
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 picture in speaker notes, 1 video, 2 object in speaker notes" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 audio or video clip in speaker notes, 1 chart in speaker notes, 1 picture in speaker notes, 2 object in speaker notes" {
 		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 	// The equation the slide shows is read there; the equation and the
@@ -980,5 +980,36 @@ func TestPresentationTableName(tt *testing.T) {
 	w, ok := warning(p.Warnings, gofastcore.WarnLimitExceeded)
 	if !ok || !strings.Contains(w.Message, "name") {
 		tt.Errorf("the cut name: %+v", p.Warnings)
+	}
+}
+
+// A sound or a video is counted once where it is shown, as go-fast-ooxml
+// counts a clip: one a notes page shows and no slide does is an "audio or
+// video clip in speaker notes" and not one of the list's sounds and
+// videos besides; one a slide shows is one of those, and its notes page
+// counts it as well, as a place it is shown; one shown nowhere is counted
+// with the list, once. A notes page no slide names is never read.
+func TestNotesClipsCountedOnce(tt *testing.T) {
+	clip := func(typ uint16, id uint32) []byte {
+		return t.PPTContainer(typ, 0, t.PPTAtom(0x1004, 0, t.U32(id, 0)...))
+	}
+	shape := func(top int16, id uint32) []byte {
+		return t.PPTShape{Top: top, Left: 100, Right: 900, Bottom: top + 300, Data: t.PPTExObjRef(id)}.Bytes()
+	}
+	title := t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0,
+			t.PPTContainer(0x1006, 0, t.PPTContainer(0x1005, 0, t.PPTAtom(0x1004, 0, t.U32(5, 0)...))), // a video, on notes only
+			clip(0x1010, 6), // a linked sound, on a slide and its notes
+			clip(0x1007, 7), // a video, shown nowhere
+		)},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{title, shape(600, 6)},
+				notes: t.PPTShapes(shape(400, 5), shape(800, 6)), layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 sound, 1 video, 2 audio or video clip in speaker notes" {
+		tt.Errorf("unread content: %+v", doc.Warnings)
 	}
 }

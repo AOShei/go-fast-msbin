@@ -113,6 +113,15 @@ minor version may change the API.
 
 ### Fixed
 
+- A sound or a video of a presentation that a notes page shows and no
+  slide or master does is counted once, as an "audio or video clip in
+  speaker notes", where it was also counted among the presentation's
+  sounds and videos, as go-fast-ooxml counts a clip once where it is
+  shown. One a slide shows is counted with the presentation's, and as
+  well on a notes page that shows it; one shown nowhere is counted with
+  the presentation's, once. Sounds the presentation keeps in its
+  collection of sounds (played by actions, transitions and embedded
+  clips) are counted as before. No file of the corpus changes.
 - In a presentation, a link to another slide of the same presentation
   (a slide by its number, the next, previous, first or last slide, a
   custom show) is no longer given an address: the entry of the links

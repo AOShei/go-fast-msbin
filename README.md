@@ -119,7 +119,9 @@ What is read:
   an equation only notes pages or the notes master show is listed with
   the embedded files.
   Blocks of a notes page have no place: a printed page's places are not
-  the slide's. What a master puts on every slide that follows
+  the slide's. The handout master's header, footer and text of its own are
+  given once, with the first slide, as `header` and `footer`, as
+  go-fast-ooxml gives a .pptx handout master. What a master puts on every slide that follows
   it (its own text and pictures, and the date, the footer and the number of
   the slide where the presentation says they are shown) is given with each
   slide, as `header` and `footer`. The order is go-fast-ooxml's, by

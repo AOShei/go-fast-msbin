@@ -9,6 +9,13 @@ minor version may change the API.
 
 ### Added
 
+- The handout master of a presentation gives its header, footer and text
+  of its own once, with the first slide, as `header` and `footer`
+  (declared `hidden` where the record of what notes pages and handouts
+  show says so), as go-fast-ooxml gives a .pptx handout master (O10). It
+  was not read. In the corpus 40 development presentations gain 49
+  headers and footers (most the author's name in the footer) and 11 held
+  out 16.
 - A drop-down form field of a Word document gives its entries as a
   `choices` note after its paragraph, one per line, with the field's name
   in `field`, from its form field data, as go-fast-rtf and go-fast-odf

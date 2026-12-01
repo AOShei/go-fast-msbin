@@ -30,6 +30,7 @@ const (
 	rtSlide               = 0x03EE
 	rtSlideAtom           = 0x03EF
 	rtNotes               = 0x03F0
+	rtHandout             = 0x0FC9
 	rtSlidePersistAtom    = 0x03F3
 	rtSlideShowInfo       = 0x03F9
 	rtVbaInfo             = 0x03FF
@@ -165,6 +166,7 @@ type Deck struct {
 	paperHeight float64               // of a notes page, in points; 0 where not said
 	paperWidth  float64               // of a notes page, in points; 0 where not said
 	notesMaster []item                // what the notes master puts on every notes page, in its order
+	handout     []item                // what the handout master puts on every handout, in its order
 	notesOnly   map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
 	media       map[uint32]bool       // the numbers shapes name sounds and videos by
 	// mediaKind is the kind each sound or video of the list of objects
@@ -340,6 +342,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	// pages with the texts of each, the pictures, the embedded objects.
 	d.masters = map[uint32]*master{}
 	notesMaster := uint32(0) // the persist number of the notes master
+	handout := uint32(0)     // and of the handout master
 	env := map[int][]paraStyle{}
 	envAtoms := map[int][]byte{}
 	b := root.Body
@@ -370,6 +373,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			}
 			if len(r.Body) >= 28 {
 				notesMaster = le.Uint32(r.Body[24:])
+			}
+			if len(r.Body) >= 32 {
+				handout = le.Uint32(r.Body[28:]) // handoutMasterPersistIdRef
 			}
 			if len(r.Body) >= 38 {
 				d.first, d.omitTitle = int(le.Uint16(r.Body[32:])), r.Body[37] != 0
@@ -611,6 +617,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 		d.readNotesMaster(notesMaster)
 		d.findNotesOnly(notesMaster)
 	}
+	d.handout = d.readPaper(handout, rtHandout)
 	return d
 }
 
@@ -651,6 +658,34 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	d.linked += r.linked
 	d.programs += r.programs
 	d.docLost.Merge(&r.lost)
+}
+
+// readPaper reads what the handout master (a container of type typ at
+// persist) puts on every handout: its header and footer and text and
+// tables of its own, as go-fast-ooxml reads a .pptx handout master; not
+// the date and the page's number, nor the frames of the slides it
+// prints. Its pictures and objects are not counted, as there.
+func (d *Deck) readPaper(persist uint32, typ uint16) []item {
+	obj, ok := d.object(persist)
+	if persist == 0 || !ok || obj.Type != typ {
+		return nil
+	}
+	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true}
+	var out []item
+	for _, it := range r.shapes(drawingOf(obj)) {
+		switch {
+		case it.placeholder == phMasterHeader || it.placeholder == phMasterFooter:
+		case it.placeholder >= 0:
+			continue
+		case it.rows == nil && len(it.paras) == 0 && !it.fields:
+			continue
+		}
+		out = append(out, it)
+	}
+	d.linked += r.linked
+	d.programs += r.programs
+	d.docLost.Merge(&r.lost)
+	return out
 }
 
 // unreadKind names what a shape of a notes page shows that is not read,

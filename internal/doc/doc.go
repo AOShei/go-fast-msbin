@@ -67,6 +67,10 @@ type Doc struct {
 	revisers  []string // of tracked changes
 	hdd       []int64  // where each header and footer begins, in its story
 	bookmarks map[int64]string
+	// fields is where each field of every story begins (its 0x13 mark),
+	// by its place in the whole text, and the type the file stores for
+	// it there, in order of place.
+	fields    []fieldType
 	drawing   *drawing
 	variables []variable
 
@@ -191,6 +195,7 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 	d.authors = xsts(f.part(table, fcGrpXstAtnOwner))
 	d.revisers = sttb(f.part(table, fcSttbfRMark))
 	d.hdd, _ = plc(f.part(table, fcPlcfHdd), 0)
+	d.fields = d.readFieldTypes()
 	d.titlePage = readSections(f.part(table, fcPlcfSed), stream)
 	if dop := f.part(table, fcDop); len(dop) > 0 {
 		d.facing, d.facingKnown = dop[0]&1 != 0, true
@@ -212,6 +217,63 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 		}
 	}
 	return d
+}
+
+// fieldType is the type number a .doc file stores where a field begins.
+type fieldType struct {
+	cp  int64
+	flt byte
+}
+
+// maxFieldTypes bounds the field types kept; a field past it is known by
+// the first word of its instruction.
+const maxFieldTypes = 1 << 20
+
+// readFieldTypes reads the field tables of the stories (Plcfld, [MS-DOC]
+// 2.8.25): of each field character, a Fld (2.9.88), whose second byte,
+// for the mark that begins a field (0x13), is the type the field was
+// last parsed as (flt, 2.9.90). That number does not depend on the
+// language of the instruction. The places of each table are in its own
+// story; they are made places in the whole text.
+func (d *Doc) readFieldTypes() []fieldType {
+	f := d.f
+	txbx := d.ednAt + f.ccpEdn
+	stories := [...]struct {
+		fc int
+		at int64
+	}{
+		{fcPlcfFldMom, 0}, {fcPlcfFldFtn, d.ftnAt}, {fcPlcfFldHdr, d.hddAt}, {fcPlcfFldAtn, d.atnAt},
+		{fcPlcfFldEdn, d.ednAt}, {fcPlcfFldTxbx, txbx}, {fcPlcfFldHdrTxbx, txbx + f.ccpTxbx},
+	}
+	var out []fieldType
+	sorted := true
+	for _, s := range stories {
+		cps, data := plc(f.part(d.table, s.fc), 2)
+		for i := 0; i+1 < len(cps) && 2*i+1 < len(data) && len(out) < maxFieldTypes; i++ {
+			if data[2*i]&0x1F != 0x13 {
+				continue
+			}
+			t := fieldType{s.at + cps[i], data[2*i+1]}
+			if n := len(out); n > 0 && out[n-1].cp >= t.cp {
+				sorted = false
+			}
+			out = append(out, t)
+		}
+	}
+	if !sorted {
+		sort.SliceStable(out, func(i, j int) bool { return out[i].cp < out[j].cp })
+	}
+	return out
+}
+
+// fieldType returns the type number the file stores for the field that
+// begins at cp, if it stores one.
+func (d *Doc) fieldType(cp int64) (byte, bool) {
+	i := sort.Search(len(d.fields), func(i int) bool { return d.fields[i].cp >= cp })
+	if i < len(d.fields) && d.fields[i].cp == cp {
+		return d.fields[i].flt, true
+	}
+	return 0, false
 }
 
 // sprmSFTitlePage says a section has a different first page.

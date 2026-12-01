@@ -138,3 +138,67 @@ func TestWordExternalFields(tt *testing.T) {
 		tt.Errorf("active content: %+v", doc.Warnings)
 	}
 }
+
+// A .doc file stores each field's type as a number where the field
+// begins (Plcfld, [MS-DOC] 2.9.90 flt), whatever language the
+// instruction is written in: Word in French writes INCLUREIMAGE for
+// INCLUDEPICTURE. The number decides where it is a known type; where it
+// is not, or the file has no field table, the first word does. Nested
+// fields and the fields of footnotes are counted, and a linked picture
+// in the result of an INCLUDEPICTURE field, known by its number, is
+// counted once with the field.
+func TestWordFieldTypeNumbers(tt *testing.T) {
+	spec := t.Sprm(0x0855, 1)
+	withShape := func(text string) t.DocPara {
+		at := strings.IndexByte(text, 0x08)
+		return t.DocPara{Text: text, Runs: []t.DocRun{{Len: at}, {Len: 1, Chpx: spec}, {Len: len(text) - at - 1}}}
+	}
+	main := []t.DocPara{
+		withShape("\x13 INCLUREIMAGE \"http://example.com/a.jpg\" \\d \x14\x08\x15"),
+		{Text: "\x13 INCLUDEPICTURE \"b.jpg\" \x14\x15"},
+		{Text: "\x13 INCLUDETEXT \"c.doc\" \x14c\x15"},
+		{Text: "\x13 PAGE \x141\x15"},
+		{Text: "\x13 INCLUDETEXT \"d.doc\" \x14d\x15"},
+		{Text: "\x13 SI 1 = 1 \"\x13 INCLUREIMAGE \"e.png\" \x14\x15\" \x14\x15"},
+		{Text: "\x13 DDEAUTOMATIQUE Excel \"f.xls\" \x14\x15"},
+		{Text: "See\x02."},
+	}
+	types := []byte{
+		0x43,       // INCLUDEPICTURE
+		0x43,       // INCLUDEPICTURE
+		0x01,       // not a known type: the word decides
+		0x21,       // PAGE
+		0x21,       // PAGE: the number decides over the word
+		0x07, 0x43, // IF, and INCLUDEPICTURE inside it
+		0x2E, // DDEAUTO
+	}
+	footnotes := [][]t.DocPara{{{Text: "\x02 \x13 INCLUREIMAGE \"g.png\" \x14\x15"}}}
+	shape := strings.IndexByte(main[0].Text, 0x08)
+	file := func(typed bool) *gofastcore.Document {
+		d := t.DocFile{
+			Main: main, Footnotes: footnotes,
+			Drawing: wordDrawing(wordShape(10, false, linkedPicture("http://example.com/a.jpg", true)...)),
+			Anchors: []t.DocAnchor{{CP: shape, Shape: 10}},
+		}
+		if typed {
+			d.FieldTypes, d.FtnFieldTypes = types, []byte{0x43}
+		}
+		return mustExtract(tt, wordFileOf(d), nil)
+	}
+	doc := file(true)
+	if got, want := externalWarning(doc), "5 links to files outside the document; nothing was fetched"; got != want {
+		tt.Errorf("by number: got %q, want %q", got, want)
+	}
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 DDE field, which asks another program for data; none was run" {
+		tt.Errorf("by number, active content: %+v", doc.Warnings)
+	}
+	// Without the field tables, the words: the French ones are not
+	// known, and the linked picture is counted for itself.
+	doc = file(false)
+	if got, want := externalWarning(doc), "4 links to files outside the document; nothing was fetched"; got != want {
+		tt.Errorf("by word: got %q, want %q", got, want)
+	}
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); ok {
+		tt.Errorf("by word, active content: %+v", doc.Warnings)
+	}
+}

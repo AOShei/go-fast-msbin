@@ -77,6 +77,12 @@ type DocFile struct {
 	Sections []DocSection
 	// Dop is the document's properties (a Dop), if it is to have them.
 	Dop []byte
+	// FieldTypes and FtnFieldTypes, where not nil, write the field table
+	// of the main text and of the footnotes (Plcfld, [MS-DOC] 2.8.25):
+	// the type number (flt) of each field, in the order the marks that
+	// begin them (0x13) come in the story. A field past the list has
+	// type 0x01, not a known type.
+	FieldTypes, FtnFieldTypes []byte
 	// Drawing is the drawing layer as the table stream keeps it: the
 	// group of drawings, then each drawing after a byte that says which
 	// it is. Anchors says where its shapes are anchored in the main
@@ -405,6 +411,34 @@ func WordStreams(d DocFile) map[string][]byte {
 	}
 	put(6, plcfSed)
 	put(11, hdd)
+	// A field table: the place of each field character in its story,
+	// then a Fld of two bytes for each, its character and, for 0x13, the
+	// field's type.
+	plcfld := func(from, to int, types []byte) []byte {
+		if types == nil {
+			return nil
+		}
+		var cps, flds []byte
+		n := 0
+		for i := from; i < to; i++ {
+			switch u := units[i]; u {
+			case 0x13, 0x14, 0x15:
+				cps = append(cps, U32(uint32(i-from))...)
+				typ := byte(0)
+				if u == 0x13 {
+					typ = 0x01
+					if n < len(types) {
+						typ = types[n]
+					}
+					n++
+				}
+				flds = append(flds, byte(u), typ)
+			}
+		}
+		return Cat(cps, U32(uint32(to-from)), flds)
+	}
+	put(16, plcfld(0, ccpText, d.FieldTypes))
+	put(18, plcfld(ccpText, ccpText+ccpFtn, d.FtnFieldTypes))
 	put(31, d.Dop)
 	anchors := func(index int, list []DocAnchor, end int) {
 		if len(list) == 0 {

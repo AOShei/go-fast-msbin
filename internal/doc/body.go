@@ -172,7 +172,10 @@ type reader struct {
 	lastChp   chp
 	prm0      [3]byte // the single change of a piece, as modifier gives it
 
-	ftnSeen, ednSeen int // notes numbered so far
+	// The numbering of notes (noteNumber): the last number given of each
+	// kind, the section it was in, and whether the count has begun.
+	noteValue, noteSect [2]int
+	noteInit            [2]bool
 
 	pics    []inlinePic  // pictures in the line of the paragraph being read
 	hid     [][2]int64   // the runs of hidden text of the paragraph being read: from, and up to
@@ -1042,6 +1045,33 @@ func (r *reader) linkHref() string {
 // go-fast-rtf give one only in the body).
 func (r *reader) inBody() bool { return r.root == nil && !r.hdr && !r.inCell }
 
+// noteNumber gives the number of the next note of a kind (0 footnotes, 1
+// endnotes) the program numbers, whose reference is at cp in the main
+// text. The count runs through the document in the order the notes are
+// referred to, from the first section's first number, and begins again
+// at a section that restarts it or names a first number of its own, as
+// go-fast-ooxml counts notes; a restart on each page goes on (there are
+// no pages here).
+func (r *reader) noteNumber(kind int, cp int64) string {
+	d := r.d
+	if !r.noteInit[kind] {
+		r.noteInit[kind] = true
+		r.noteValue[kind] = d.effectiveNotes(kind, 0).start - 1
+	}
+	section := d.sectionOf(cp)
+	for r.noteSect[kind] < section {
+		r.noteSect[kind]++
+		next := r.noteSect[kind]
+		if next < len(d.sectNotes) {
+			if pr := d.effectiveNotes(kind, next); d.sectNotes[next][kind].start != 0 || pr.restart == rncRstSect {
+				r.noteValue[kind] = pr.start - 1
+			}
+		}
+	}
+	r.noteValue[kind]++
+	return formatNumber(r.noteValue[kind], d.effectiveNotes(kind, section).format)
+}
+
 // rootReader returns the reader of the body.
 func (r *reader) rootReader() *reader {
 	if r.root != nil {
@@ -1185,30 +1215,28 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 	d := r.d
 	// Footnotes and endnotes: numbered in the order they are referred to,
 	// those the program numbers.
-	note := func(n *notes, base, length int64, seen *int, roman bool) {
+	note := func(n *notes, base, length int64, kind int) {
 		from, to := n.between(cp0, end+1)
 		for i := from; i < to && i+1 < len(n.text); i++ {
 			lo, hi := base+n.text[i], base+n.text[i+1]
 			if hi > base+length || hi <= lo {
 				continue
 			}
-			// A note the program numbers has its number; one with a mark
-			// of its author's begins with that mark, in its own text.
+			// A note the program numbers has its number, counted as the
+			// document and its sections say (format, first number,
+			// restart), as go-fast-ooxml counts them; one with a mark of
+			// its author's begins with that mark, in its own text.
 			marker := ""
 			if n.auto[i] {
-				*seen++
-				marker = strconv.Itoa(*seen)
-				if roman {
-					marker = strings.ToLower(formatNumber(*seen, "lowerRoman"))
-				}
+				marker = r.rootReader().noteNumber(kind, n.refs[i])
 			}
 			text, spans, display, beside := r.lines(lo, hi)
 			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
 			out = append(out, beside...)
 		}
 	}
-	note(&d.ftn, d.ftnAt, d.f.ccpFtn, &r.ftnSeen, false)
-	note(&d.edn, d.ednAt, d.f.ccpEdn, &r.ednSeen, true)
+	note(&d.ftn, d.ftnAt, d.f.ccpFtn, 0)
+	note(&d.edn, d.ednAt, d.f.ccpEdn, 1)
 	from, to := d.atn.between(cp0, end+1)
 	for i := from; i < to && i+1 < len(d.atn.text); i++ {
 		lo, hi := d.atnAt+d.atn.text[i], d.atnAt+d.atn.text[i+1]

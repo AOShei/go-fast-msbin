@@ -268,6 +268,16 @@ minor version may change the API.
 
 ### Fixed
 
+- In a Word document of Word 97 to 2003, footnotes and endnotes are
+  numbered as the document says: in its format (Arabic, Roman, letters,
+  Chicago's *, †, ‡, §), from its first number, restarting in each
+  section where it says so, as go-fast-ooxml reads `numFmt`, `numStart`
+  and `numRestart`: from the Dop for files of Word 97 and 2000, from the
+  sections for later ones. They were always 1, 2, 3 and i, ii, iii, one
+  count for the whole document. Against the .docx twins read by
+  go-fast-ooxml, 113 more footnotes are the same (1,916 to 2,029); in the
+  corpus 4 development documents and 1 held out change. Word 6/95
+  documents keep 1, 2, 3.
 - Fixed bounds that left content out without a word now say so
   (`limit.exceeded`), as the others do: in a Word document the store of
   pictures (65,536), the shapes of the drawings (65,536), the footnotes,

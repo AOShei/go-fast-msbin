@@ -409,11 +409,13 @@ func (s *slideReader) text(recs []byte, it *item) {
 				if r >= 0xF000 && s.d.symbol(sym) != symbol.None {
 					f = s.d.symbol(sym)
 				}
-				if code, ok := symbol.Code(r); ok && f != symbol.None {
-					if t, ok := f.Rune(code); ok {
-						r = t
-					} else {
-						r = utf8.RuneError
+				if f != symbol.None {
+					if code, ok := symbol.Code(r); ok {
+						if t, ok := f.Rune(code); ok {
+							r = t
+						} else {
+							r = utf8.RuneError
+						}
 					}
 				}
 				buf = utf8.AppendRune(buf, r)

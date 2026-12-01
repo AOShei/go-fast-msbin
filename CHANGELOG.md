@@ -9,6 +9,31 @@ minor version may change the API.
 
 ### Added
 
+- **Excel: page headers and footers** (M10), as go-fast-ooxml gives a
+  .xlsx sheet's `headerFooter` (its O5): the Header and Footer records,
+  and the HeaderFooter record's texts for the even pages and the first
+  page (Excel 2007 on), are `header` and `footer` blocks of the sheet,
+  the headers before its cells and the footers after them. The left,
+  centre and right sections are a tab apart; the fields Excel fills in
+  are written as its dialog names them (`&[Page]`, `&[Pages]`, `&[Date]`,
+  `&[Time]`, `&[File]`, `&[Tab]`, `&[Path]`, `&[Picture]`); "&&" is an
+  "&"; fonts, sizes, colours and the like are left out. An even page's
+  where odd and even pages do not differ, and a first page's where the
+  first does not, are declared `hidden`. A custom view's are not the
+  sheet's. Excel 5/95 is read too. Before, they were lost with no
+  warning.
+  - **In the corpus:** 267 of 863 development workbooks gain 428 headers
+    (6 hidden) and 544 footers (8 hidden); 58 of 213 held out gain 79
+    headers and 83 footers (1 hidden each). 70 development and 9
+    held-out sheets that had no text now have these.
+  - **Against the .xlsx twins read by go-fast-ooxml:** 946 headers and
+    footers agree (159 held out). Of those only here, 25 hold a picture
+    (`&[Picture]`), which LibreOffice leaves out of the .xlsx, and 1 is a
+    first page's, which it leaves out too. Of those only in the twin, 96
+    are LibreOffice's own ("&[Tab]", "Page &[Page]") for sheets with none,
+    and 18 are of chart sheets, which LibreOffice turns into worksheets:
+    a chart sheet's are not read, as go-fast-ooxml reads none of a
+    `chartsheet`.
 - The handout master of a presentation gives its header, footer and text
   of its own once, with the first slide, as `header` and `footer`
   (declared `hidden` where the record of what notes pages and handouts

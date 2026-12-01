@@ -41,7 +41,16 @@ What is read:
   no fill of its own. Sheets are read in parallel; the result does not
   depend on how many at a time.
   Beyond cells: formulas as text (`Options.Cells`), drop-down lists (`note`,
-  `choices`), text boxes, pictures (`image`), charts (a `caption` and a
+  `choices`), page headers and
+  footers (`header` and `footer` blocks, the headers before the sheet's
+  cells and the footers after them, from the Header and Footer records and
+  the HeaderFooter record's even and first pages: the left, centre and
+  right sections a tab apart, the fields Excel fills in as its dialog
+  names them, `&[Page]`, `&[Pages]`, `&[Date]`, `&[Time]`, `&[File]`,
+  `&[Tab]`, `&[Path]`, `&[Picture]`, fonts, sizes and colours left out; an
+  even page's where odd and even pages do not differ, and a first page's
+  where the first does not, declared `hidden`; a custom view's are not the
+  sheet's, as go-fast-ooxml gives a .xlsx sheet's `headerFooter`), text boxes, pictures (`image`), charts (a `caption` and a
   `table` with `role` `chart`, as go-fast-ooxml gives them: categories
   taken from several columns of cells, or several rows, are levels, a
   column of the table each, the outermost first), pivot tables

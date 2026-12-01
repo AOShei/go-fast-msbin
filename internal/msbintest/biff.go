@@ -654,3 +654,44 @@ func Workbook5(globals [][]byte, sheets ...Sheet) []byte {
 	out = append(out, EOF()...)
 	return append(out, Cat(bodies...)...)
 }
+
+// HeaderRec and FooterRec are a sheet's Header and Footer records: the
+// code of the text for every page; an empty record for none.
+func HeaderRec(code string) []byte {
+	if code == "" {
+		return Rec(0x0014)
+	}
+	return Rec(0x0014, Str(code)...)
+}
+
+func FooterRec(code string) []byte {
+	if code == "" {
+		return Rec(0x0015)
+	}
+	return Rec(0x0015, Str(code)...)
+}
+
+// HeaderFooter is the record of the headers and footers of the even
+// pages and the first page, with whether they differ from the others,
+// for the sheet itself or, with a view, for a custom view.
+func HeaderFooter(diffOddEven, diffFirst bool, view byte, evenHeader, evenFooter, firstHeader, firstFooter string) []byte {
+	var flags uint16
+	if diffOddEven {
+		flags |= 1
+	}
+	if diffFirst {
+		flags |= 2
+	}
+	guid := make([]byte, 16)
+	guid[0] = view
+	body := Cat(U16(0x089C), make([]byte, 10), guid, U16(flags))
+	var strs []byte
+	for _, s := range []string{evenHeader, evenFooter, firstHeader, firstFooter} {
+		n, _ := chars(s)
+		body = append(body, U16(uint16(n))...)
+		if s != "" {
+			strs = append(strs, Str(s)...)
+		}
+	}
+	return Rec(0x089C, Cat(body, strs)...)
+}

@@ -22,8 +22,9 @@ const soakCeiling = 3 << 30
 // TestSoak reads every file of the corpus, the hostile ones among them,
 // under several sets of options. Whatever the file: a valid document or
 // one of the shared errors; the same document however many sheets or
-// slides are read at a time; no more text than the limit allows; no file
-// that takes a minute; and a heap that stays under a ceiling.
+// slides are read at a time; a document that is the same once encoded as
+// JSON and decoded; no more text than the limit allows; no file that
+// takes a minute; and a heap that stays under a ceiling.
 func TestSoak(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads the whole corpus four times")
@@ -79,11 +80,13 @@ func TestSoak(t *testing.T) {
 			if !bytes.Equal(a, b) {
 				t.Errorf("file %d: the document differs with the number of workers", i)
 			}
+			roundTrip(t, i, "with spans and cells", one, a)
 		}
 		// A small limit on the text: a valid document within it.
 		small, err := read(data, gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: textLimit}})
 		checkOutcome(t, small, err)
 		if small != nil {
+			roundTrip(t, i, "within a limit on its text", small, nil)
 			if n := textOf(small); n > textLimit {
 				t.Errorf("file %d: %d bytes of text within a limit of %d", i, n, textLimit)
 			}
@@ -94,6 +97,9 @@ func TestSoak(t *testing.T) {
 		// The bytes of the pictures, within a megabyte decoded.
 		pictures, err := read(data, gofastcore.Options{Images: gofastcore.ImagesData, Limits: gofastcore.Limits{MaxDecodedBytes: 1 << 20}})
 		checkOutcome(t, pictures, err)
+		if pictures != nil {
+			roundTrip(t, i, "with the bytes of its pictures", pictures, nil)
+		}
 		if took := time.Since(start); took > slowest {
 			slowest = took
 			if took > time.Minute {
@@ -110,6 +116,34 @@ func TestSoak(t *testing.T) {
 	}
 	t.Logf("%d files, %d documents, each read four ways; %d encrypted with Excel's own password; %d cut by a limit of %d bytes of text; the slowest file took %v in all; the heap peaked at %d MiB",
 		files, documents, encrypted, cut, textLimit, slowest.Round(time.Millisecond), peak>>20)
+}
+
+// roundTrip checks that a document encoded as JSON and decoded is the
+// same document: encoded again, it is the same JSON. encoded is the
+// document's JSON where the caller has it. A document of more than 64
+// MiB of text is not checked: writing it out several times over is what
+// a hostile file that multiplies one string is after.
+func roundTrip(t *testing.T, i int, how string, doc *gofastcore.Document, encoded []byte) {
+	t.Helper()
+	if textOf(doc) > 64<<20 {
+		return
+	}
+	if encoded == nil {
+		var err error
+		if encoded, err = json.Marshal(doc); err != nil {
+			t.Errorf("file %d, %s: not encoded: %v", i, how, err)
+			return
+		}
+	}
+	var back gofastcore.Document
+	if err := json.Unmarshal(encoded, &back); err != nil {
+		t.Errorf("file %d, %s: its JSON is not decoded: %v", i, how, err)
+		return
+	}
+	again, err := json.Marshal(&back)
+	if err != nil || !bytes.Equal(again, encoded) {
+		t.Errorf("file %d, %s: the document does not survive its JSON form (%v)", i, how, err)
+	}
 }
 
 // textOf counts the text of a document and of the documents embedded in

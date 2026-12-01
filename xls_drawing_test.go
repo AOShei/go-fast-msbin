@@ -3,6 +3,7 @@ package gofastmsbin_test
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -114,5 +115,92 @@ func TestShapesPicturesAndCharts(tt *testing.T) {
 	}
 	if n != 2 {
 		tt.Errorf("%d pictures with their bytes", n)
+	}
+}
+
+// A chart whose categories are several columns of cells (or, where its
+// points run along rows, several rows) has categories in levels: a
+// column of the table for each, the outermost first, as go-fast-ooxml
+// gives the levels of an .xlsx file's chart. An outer level's label is
+// on its first point only, as the cells have it.
+func TestChartCategoryLevels(tt *testing.T) {
+	links := [][]byte{t.SupBookSelf(2), t.ExternSheet([3]uint16{0, 0, 0})}
+	// Down: years in A, quarters in B, values in C, rows 2 to 5.
+	down := t.Chart([][]byte{
+		t.ChartSeries("Sales", t.PtgArea3d(0, 1, 4, 2, 2), t.PtgArea3d(0, 1, 4, 0, 1)),
+		t.ChartType(0x1017, t.U16(0, 150, 0), false),
+	})
+	// Along: years in row 8, quarters in row 9, values in row 10,
+	// columns B to E.
+	along := t.Chart([][]byte{
+		t.ChartSeries("Costs", t.PtgArea3d(0, 9, 9, 1, 4), t.PtgArea3d(0, 7, 8, 1, 4)),
+		t.ChartType(0x1017, t.U16(0, 150, 0), false),
+	})
+	// Seventeen columns of categories, rows 13 and 14: the innermost
+	// sixteen are kept.
+	var wide [][]byte
+	for r, prefix := range []string{"L", "M"} {
+		for c := uint16(0); c < 17; c++ {
+			wide = append(wide, t.Label(uint16(12+r), c, xfGeneral, prefix+strconv.Itoa(int(c))))
+		}
+		wide = append(wide, t.Number(uint16(12+r), 17, xfGeneral, float64(r+1)))
+	}
+	deep := t.Chart([][]byte{
+		t.ChartSeries("Deep", t.PtgArea3d(0, 12, 13, 17, 17), t.PtgArea3d(0, 12, 13, 0, 16)),
+		t.ChartType(0x1017, t.U16(0, 150, 0), false),
+	})
+	sheet := [][]byte{
+		t.Label(1, 0, xfGeneral, "2001"), t.Label(1, 1, xfGeneral, "Q1"), t.Number(1, 2, xfGeneral, 10),
+		t.Label(2, 1, xfGeneral, "Q2"), t.Number(2, 2, xfGeneral, 11),
+		t.Label(3, 0, xfGeneral, "2002"), t.Label(3, 1, xfGeneral, "Q1"), t.Number(3, 2, xfGeneral, 12),
+		t.Label(4, 1, xfGeneral, "Q2"), t.Number(4, 2, xfGeneral, 13),
+
+		t.Label(7, 1, xfGeneral, "2001"), t.Label(7, 3, xfGeneral, "2002"),
+		t.Label(8, 1, xfGeneral, "Q1"), t.Label(8, 2, xfGeneral, "Q2"), t.Label(8, 3, xfGeneral, "Q1"), t.Label(8, 4, xfGeneral, "Q2"),
+		t.Number(9, 1, xfGeneral, 4), t.Number(9, 2, xfGeneral, 5), t.Number(9, 3, xfGeneral, 6), t.Number(9, 4, xfGeneral, 7),
+	}
+	sheet = append(sheet, wide...)
+	sheet = append(sheet,
+		t.MsoDrawing(t.ArtShape(1, 20, 0)), t.Obj(5, 1), down,
+		t.MsoDrawing(t.ArtShape(2, 20, 20)), t.Obj(5, 2), along,
+		t.MsoDrawing(t.ArtShape(3, 20, 40)), t.Obj(5, 3), deep,
+	)
+	doc := mustExtract(tt, book(links, t.Sheet{Name: "Data", Records: sheet}), nil)
+	var charts [][][]string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Attrs[gofastcore.AttrRole] == gofastcore.RoleChart {
+			charts = append(charts, b.Table.Rows)
+		}
+	}
+	quarters := [][]string{{"", "", "%s"}, {"2001", "Q1", "%d"}, {"", "Q2", "%d"}, {"2002", "Q1", "%d"}, {"", "Q2", "%d"}}
+	want := func(name string, first int) [][]string {
+		var out [][]string
+		for i, row := range quarters {
+			cell := name
+			if i > 0 {
+				cell = strconv.Itoa(first + i - 1)
+			}
+			out = append(out, []string{row[0], row[1], cell})
+		}
+		return out
+	}
+	if len(charts) != 3 {
+		tt.Fatalf("%d charts", len(charts))
+	}
+	if !reflect.DeepEqual(charts[0], want("Sales", 10)) {
+		tt.Errorf("categories down columns: %q", charts[0])
+	}
+	if !reflect.DeepEqual(charts[1], want("Costs", 4)) {
+		tt.Errorf("categories along rows: %q", charts[1])
+	}
+	var first, second []string
+	for c := 1; c < 17; c++ {
+		first, second = append(first, "L"+strconv.Itoa(c)), append(second, "M"+strconv.Itoa(c))
+	}
+	if want := [][]string{append(make([]string, 16), "Deep"), append(first, "1"), append(second, "2")}; !reflect.DeepEqual(charts[2], want) {
+		tt.Errorf("seventeen levels: %q", charts[2])
+	}
+	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != "levels of chart categories past 16 were not read (1 level)" {
+		tt.Errorf("warnings: %+v", doc.Parts[0].Warnings)
 	}
 }

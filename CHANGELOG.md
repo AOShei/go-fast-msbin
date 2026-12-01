@@ -7,6 +7,35 @@ minor version may change the API.
 
 ## [Unreleased]
 
+### Added
+
+- `input.external_reference` counts pictures linked to a file or an
+  address (the shape's `pibFlags` says the picture is linked), in the
+  three formats, and in Word documents the fields that bring in a file:
+  `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` and `IMPORT`, as
+  go-fast-rtf counts them. A linked picture that is the result of an
+  `INCLUDEPICTURE` field, and a `LINK` field whose object is a linked
+  object, are counted once. A `DDE` or `DDEAUTO` field of a Word
+  document is `input.active_content`. Nothing is fetched or run.
+- In a Word document of Word 97 to 2003, a header or footer the
+  document's own settings switch off is declared `hidden`, with the
+  field codes that follow it: a first-page one where no section that
+  uses it has a different first page, an even-page one where the
+  document does not have different odd and even pages, as go-fast-ooxml
+  declares them. A header or footer whose text is that of one that is
+  shown is given once, as before, and is shown.
+
+### Fixed
+
+- A chart of a workbook whose categories are taken from several columns
+  of cells, or several rows, gives each as a level of categories, a
+  column of the table each, the outermost first, as go-fast-ooxml gives
+  the levels of the same chart in an .xlsx file. Before, only the last
+  column was given, which for categories along rows was not the
+  categories at all. The points run as the series' values do; up to 16
+  levels are read, the innermost, and the rest are counted in
+  `limit.exceeded`.
+
 ## [0.2.10] - 2026-11-30
 
 ### Changed

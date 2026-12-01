@@ -19,6 +19,7 @@ type shape struct {
 	textbox int // the text box it holds, from 0; -1 for none
 	blip    int // the picture it shows, from 1 in the store; 0 for none
 	hidden  bool
+	linked  bool // its picture is linked to a file outside the document
 	alt     string
 }
 
@@ -32,6 +33,14 @@ type drawing struct {
 	anchors   []int64  // where shapes are anchored in the main text, in order
 	spids     []uint32 // and which shape each is
 	boxes     []int64  // where each text box's text begins, in the story of text boxes
+	// linked counts the shapes of the drawings whose pictures are linked
+	// to files outside the document, and hdrAnchors says where shapes are
+	// anchored in the headers and footers, counted from the start of the
+	// text: with the anchors in the main text, it tells which of those
+	// shapes stand in the result of an INCLUDEPICTURE field.
+	linked     int
+	hdrAnchors []int64
+	hdrSpids   []uint32
 }
 
 // Bounds on the drawing.
@@ -67,7 +76,8 @@ func (d *Doc) readDrawing() *drawing {
 				hidden bool
 			}
 			var groups []group
-			own := false // the shape being read is its group's own
+			own := false    // the shape being read is its group's own
+			linked := false // the shape being read has been counted as linked
 			officeart.Walk(dg.Body, func(r officeart.Rec, depth int) bool {
 				for len(groups) > 0 && depth <= groups[len(groups)-1].depth {
 					groups = groups[:len(groups)-1]
@@ -76,7 +86,7 @@ func (d *Doc) readDrawing() *drawing {
 				case officeart.SpgrContainer:
 					groups = append(groups, group{depth, len(groups) > 0 && groups[len(groups)-1].hidden})
 				case officeart.Sp:
-					cur, own = nil, false
+					cur, own, linked = nil, false, false
 					if len(r.Body) >= 4 && len(dr.shapes) < maxShapes {
 						cur = &shape{textbox: -1}
 						dr.shapes[le.Uint32(r.Body)] = cur
@@ -88,11 +98,18 @@ func (d *Doc) readDrawing() *drawing {
 						}
 					}
 				case officeart.OPT, officeart.SecondaryOPT, officeart.TertiaryOPT:
+					var p officeart.Props
+					p.ReadProps(r.Inst, r.Body)
+					if p.Linked() && !linked {
+						linked = true
+						dr.linked++
+						if cur != nil {
+							cur.linked = true
+						}
+					}
 					if cur == nil {
 						break
 					}
-					var p officeart.Props
-					p.ReadProps(r.Inst, r.Body)
 					// The text a shape holds is named by a number whose
 					// high half counts the text boxes from 1.
 					if v, ok := p.Value(officeart.PropTextID); ok && v>>16 > 0 {
@@ -129,6 +146,13 @@ func (d *Doc) readDrawing() *drawing {
 	for i := 0; i+1 < len(cps) && 26*i+4 <= len(data) && i < maxShapes; i++ {
 		dr.anchors = append(dr.anchors, cps[i])
 		dr.spids = append(dr.spids, le.Uint32(data[26*i:]))
+	}
+	// Where the shapes of the headers and footers are anchored: positions
+	// in their story.
+	cps, data = plc(f.part(d.table, fcPlcSpaHdr), 26)
+	for i := 0; i+1 < len(cps) && 26*i+4 <= len(data) && i < maxShapes; i++ {
+		dr.hdrAnchors = append(dr.hdrAnchors, d.hddAt+cps[i])
+		dr.hdrSpids = append(dr.hdrSpids, le.Uint32(data[26*i:]))
 	}
 	// The text of the text boxes: positions in their story.
 	dr.boxes, _ = plc(f.part(d.table, fcPlcftxbxTxt), 22)
@@ -234,8 +258,10 @@ func (r *reader) image(id string, blip officeart.Rec, alt string, mode gofastcor
 // inline makes the image block of a picture in the line of the text,
 // which is in the Data stream at the given place ([MS-DOC] 2.9.191,
 // PICFAndOfficeArtData: a length, the length of a header, the header,
-// and then a shape and the picture it shows).
-func (r *reader) inline(at uint32) (gofastcore.Block, bool) {
+// and then a shape and the picture it shows). A picture linked to a file
+// outside the document is counted, unless it is the result of an
+// INCLUDEPICTURE field (include), which is counted instead.
+func (r *reader) inline(at uint32, include bool) (gofastcore.Block, bool) {
 	data := r.d.dataStream()
 	if int64(at)+6 > int64(len(data)) {
 		return gofastcore.Block{}, false
@@ -272,6 +298,9 @@ func (r *reader) inline(at uint32) (gofastcore.Block, bool) {
 		}
 		return true
 	})
+	if props.Linked() && !include {
+		r.external++
+	}
 	if blip.Type == 0 {
 		return gofastcore.Block{}, false // a picture kept elsewhere, or an object's stand-in with none
 	}

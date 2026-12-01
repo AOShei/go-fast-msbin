@@ -96,6 +96,7 @@ type slideReader struct {
 	sawImage  bool
 	budget    bool
 	programs  int
+	linked    int      // pictures linked to files outside the presentation
 	damaged   []string // what could not be read
 	texts     []int    // where each text of the slide begins in the outline
 	indexed   bool
@@ -751,6 +752,11 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				if v, ok := props.Value(officeart.PropBlip); ok {
 					it.blip = int(v)
 				}
+				if props.Linked() {
+					// A picture linked to a file outside the
+					// presentation: counted, and nothing is fetched.
+					s.linked++
+				}
 				it.hidden = props.Hidden() || len(groups) > 0 && groups[len(groups)-1].hidden
 				if alt := props.String(officeart.PropDescription); alt != "" {
 					it.alt, _ = clean.String([]byte(alt), clean.Prose)
@@ -1092,7 +1098,7 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.UnmappedEquation(s.unmapped))
 	}
 	part.Finish()
-	return &unit.Result{Part: part, Tally: unit.Tally{Limited: s.cut || s.budget || capped, Programs: s.programs, Damaged: s.damaged}}
+	return &unit.Result{Part: part, Tally: unit.Tally{Limited: s.cut || s.budget || capped, Programs: s.programs, External: s.linked, Damaged: s.damaged}}
 }
 
 // masterOf returns what the slide's master says of a level of a kind of

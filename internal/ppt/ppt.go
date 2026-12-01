@@ -146,6 +146,7 @@ type Deck struct {
 	graphs           map[uint32]bool       // the storages that hold a Microsoft Graph chart
 	equations        map[uint32]bool       // the storages that are said to hold an equation
 	unread           map[string]int        // content of kinds that are not read: sounds, videos
+	linked           int                   // pictures of the masters linked to files outside
 	first            int                   // the number of the first slide
 	omitTitle        bool                  // title slides show no date, footer or number
 	slideHF, notesHF headFoot              // what slides and notes pages show at head and foot
@@ -533,6 +534,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 					}
 				}
 			}
+			d.linked += r.linked
 		}
 		d.masters[ref.id] = m
 		if i == 0 {
@@ -810,6 +812,11 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
+	}
+	// The pictures of the masters are the presentation's, whichever
+	// slides were read.
+	if d.linked > 0 {
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{External: d.linked})
 	}
 	return append(out, unit.Summarize(tallies, d.damaged)...)
 }

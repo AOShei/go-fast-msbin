@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/AOShei/go-fast-core"
@@ -241,7 +242,7 @@ func (f *File) reader() (*session, error) {
 			b, _, _ := unit.ReadAll(s, s.Size())
 			return b
 		}
-		cfg := doc.Config{HasStored: len(f.projects) > 0, Data: data, Equation: f.wordEquation,
+		cfg := doc.Config{HasStored: len(f.projects) > 0, Data: data, Equation: f.wordEquation, LinkedObject: f.wordLinked(),
 			Stored: func(ctx context.Context, part *stored.Part) { stored.Macros(ctx, f.cf, f.projects, part) }}
 		// The table stream the document names, read once.
 		table := func(name string) []byte {
@@ -310,6 +311,21 @@ func (f *File) graph(ctx context.Context, storage []byte) (blocks []gofastcore.B
 		}
 	}
 	return blocks, res.Tally.Limited, ok
+}
+
+// wordLinked returns a function that reports whether the object of a
+// Word document with the given number is a link to a file outside,
+// which the embedded objects count.
+func (f *File) wordLinked() func(id uint32) bool {
+	linked := map[uint32]bool{}
+	for _, o := range f.objects {
+		if o.Link && len(o.Path) == 2 && o.Path[0] == "ObjectPool" && strings.HasPrefix(o.Path[1], "_") {
+			if id, err := strconv.ParseUint(o.Path[1][1:], 10, 32); err == nil {
+				linked[uint32(id)] = true
+			}
+		}
+	}
+	return func(id uint32) bool { return linked[id] }
 }
 
 // wordEquation reads the equation of the object of a Word document with

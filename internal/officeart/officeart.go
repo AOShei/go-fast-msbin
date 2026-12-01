@@ -120,51 +120,82 @@ const (
 )
 
 // Props are the properties of a shape: numbers, and for some a value of
-// bytes besides.
+// bytes besides. A shape has a few dozen at most, so they are kept in a
+// slice, which Reset empties for the next shape without giving it back:
+// one Props read shape after shape allocates nothing once it has grown.
 type Props struct {
-	values  map[uint16]uint32
-	complex map[uint16][]byte
+	props []prop
+}
+
+// prop is one property: its number, and the bytes of a property that has
+// them (data, with complex set).
+type prop struct {
+	id      uint16
+	complex bool
+	v       uint32
+	data    []byte
+}
+
+// at returns the property with the given number, or nil.
+func (p *Props) at(id uint16) *prop {
+	for i := range p.props {
+		if p.props[i].id == id {
+			return &p.props[i]
+		}
+	}
+	return nil
 }
 
 // ReadProps reads a table of properties (the body of an OPT record with
 // the given instance, which is the number of properties) into p, adding
-// to what p holds.
+// to what p holds. A property read again takes its number from the later
+// table, and its bytes if that one has them.
 func (p *Props) ReadProps(inst uint16, body []byte) {
 	n := int(inst)
 	if n*6 > len(body) {
 		n = len(body) / 6
 	}
-	if p.values == nil {
-		p.values = map[uint16]uint32{}
-	}
 	data := body[n*6:]
 	for i := 0; i < n; i++ {
 		id, v := le.Uint16(body[i*6:]), le.Uint32(body[i*6+2:])
 		pid := id & 0x3FFF
-		p.values[pid] = v
+		q := p.at(pid)
+		if q == nil {
+			p.props = append(p.props, prop{id: pid})
+			q = &p.props[len(p.props)-1]
+		}
+		q.v = v
 		if id&0x8000 == 0 {
 			continue
 		}
 		// A property with a value of bytes: the number is their length,
 		// and they follow the table in the order of the properties.
 		size := int(min(uint64(v), uint64(len(data))))
-		if p.complex == nil {
-			p.complex = map[uint16][]byte{}
-		}
-		p.complex[pid] = data[:size]
+		q.data, q.complex = data[:size], true
 		data = data[size:]
 	}
 }
 
 // Value returns the number of a property.
 func (p *Props) Value(id uint16) (uint32, bool) {
-	v, ok := p.values[id]
-	return v, ok
+	if q := p.at(id); q != nil {
+		return q.v, true
+	}
+	return 0, false
+}
+
+// bytesOf returns the bytes of a property that has them.
+func (p *Props) bytesOf(id uint16) ([]byte, bool) {
+	if q := p.at(id); q != nil && q.complex {
+		return q.data, true
+	}
+	return nil, false
 }
 
 // String returns a property that is text: UTF-16, up to its terminator.
 func (p *Props) String(id uint16) string {
-	return wide(p.complex[id])
+	b, _ := p.bytesOf(id)
+	return wide(b)
 }
 
 // wide reads UTF-16 text up to its terminator.
@@ -184,7 +215,7 @@ func wide(b []byte) string {
 // fHidden of the group's booleans, where the bit that says it is set is
 // set too ([MS-ODRAW] 2.3.4.44).
 func (p *Props) Hidden() bool {
-	v := p.values[PropGroupBools]
+	v, _ := p.Value(PropGroupBools)
 	return v&0x00020000 != 0 && v&0x00000002 != 0
 }
 
@@ -194,7 +225,8 @@ func (p *Props) Hidden() bool {
 // file or address that pibName names. Where the flag msoblipflagDoNotSave
 // is set too, the document holds no copy of the picture.
 func (p *Props) Linked() bool {
-	return p.values[PropBlipFlags]&blipLinkToFile != 0
+	v, _ := p.Value(PropBlipFlags)
+	return v&blipLinkToFile != 0
 }
 
 // blipLinkToFile is msoblipflagLinkToFile.
@@ -202,8 +234,8 @@ const blipLinkToFile = 0x8
 
 // Reset empties p for another shape.
 func (p *Props) Reset() {
-	clear(p.values)
-	clear(p.complex)
+	clear(p.props) // what the bytes held is let go
+	p.props = p.props[:0]
 }
 
 // Picture is a picture of the store.

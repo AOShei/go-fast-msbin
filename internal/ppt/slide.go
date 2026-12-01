@@ -115,9 +115,10 @@ type slideReader struct {
 	// The working space of arrange, kept from one call to the next.
 	units, members []order.Item
 	order          []int
-	meta           []fieldAt // the working space of text
-	damaged        []string  // what could not be read
-	texts          []int     // where each text of the slide begins in the outline
+	meta           []fieldAt       // the working space of text
+	props          officeart.Props // the properties of the shape being read
+	damaged        []string        // what could not be read
+	texts          []int           // where each text of the slide begins in the outline
 	indexed        bool
 	inOutline      bool // the text being read is one of the outline's
 	number         int  // the slide's number, as the presentation counts
@@ -798,7 +799,10 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				} else {
 					it.unit = groups[len(groups)-1].unit
 				}
-				var props officeart.Props
+				// The shape's properties, in the reader's Props: one
+				// shape's at a time.
+				props := &s.props
+				props.Reset()
 				isGroup := false
 				var own []auto // the automatic numbers of the shape's own text
 				var child rect

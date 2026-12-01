@@ -137,7 +137,7 @@ func HyperlinkTarget(b []byte) string {
 // the class identifier of a hyperlink object, then the object), as
 // HyperlinkTarget gives it, or "" where it has none.
 func (p *Props) Hyperlink() string {
-	b, ok := p.complex[PropHyperlink]
+	b, ok := p.bytesOf(PropHyperlink)
 	if !ok || len(b) < 16 {
 		return ""
 	}

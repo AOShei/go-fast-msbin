@@ -82,8 +82,9 @@ func (d *Doc) readDrawing() *drawing {
 				hidden bool
 			}
 			var groups []group
-			own := false    // the shape being read is its group's own
-			linked := false // the shape being read has been counted as linked
+			own := false          // the shape being read is its group's own
+			linked := false       // the shape being read has been counted as linked
+			var p officeart.Props // kept from one table of properties to the next
 			officeart.Walk(dg.Body, func(r officeart.Rec, depth int) bool {
 				for len(groups) > 0 && depth <= groups[len(groups)-1].depth {
 					groups = groups[:len(groups)-1]
@@ -104,7 +105,8 @@ func (d *Doc) readDrawing() *drawing {
 						}
 					}
 				case officeart.OPT, officeart.SecondaryOPT, officeart.TertiaryOPT:
-					var p officeart.Props
+					// Each table of properties by itself.
+					p.Reset()
 					p.ReadProps(r.Inst, r.Body)
 					if p.Linked() && !linked {
 						linked = true

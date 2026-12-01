@@ -1064,3 +1064,63 @@ func TestNotesMasterContentCounted(tt *testing.T) {
 		tt.Errorf("embedded files: %s", got)
 	}
 }
+
+// An action that is active content is counted once for each link, as
+// go-fast-ooxml counts it and as core counts places: a link the file
+// writes in two runs (an InteractiveInfo and a range each, the ranges one
+// after the other, the actions the same) is one; the same action on two
+// separate ranges, or two actions on ranges one after the other, are two.
+// A shape whose click and mouse-over both start a program is one place.
+// An action on a master is counted once, however many slides show it,
+// and once when a text of the master with fields is read again for each
+// slide.
+func TestActionsCountedPerLink(tt *testing.T) {
+	text := "Open the report and the other one"
+	run := func(id uint32, from, to uint32) []byte { return t.PPTLinkTo(id, 4, 0x0A, from, to) }
+	hover := func(id uint32) []byte {
+		return t.PPTContainer(t.PPTInteractive, 1, t.PPTAtom(0x0FF3, 0, t.Cat(t.U32(0, id), []byte{2, 0, 0, 0, 0, 0, 0, 0})...))
+	}
+	title := func(n int) []byte {
+		return t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: n}.Bytes()
+	}
+	cases := []struct {
+		name  string
+		shape []byte
+		want  int
+	}{
+		{"one link in two runs", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 8), run(1, 8, 15))}.Bytes(), 1},
+		{"one action on two ranges apart", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 8), run(1, 20, 25))}.Bytes(), 2},
+		{"two actions one after the other", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 15), run(2, 15, 25))}.Bytes(), 2},
+		{"a click and a mouse-over on a shape", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "Run"),
+			Data: t.Cat(t.PPTClick(3, 2, 0), hover(3))}.Bytes(), 1},
+	}
+	for _, c := range cases {
+		deck := pptDeck{
+			doc:    [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "other.doc"), t.PPTHyperlink(3, "tool.exe"))},
+			slides: []pptSlide{{outline: t.PPTText(0, "One"), shapes: [][]byte{title(1), c.shape}, layout: 1}},
+		}
+		doc := mustExtract(tt, deck.bytes(), nil)
+		w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
+		if want := strconv.Itoa(c.want) + " actions that start a program"; !strings.HasPrefix(w.Message, want) {
+			tt.Errorf("%s: %q, want %q", c.name, w.Message, want)
+		}
+	}
+	// On a master, shown by three slides: one action for each of its two
+	// texts. The second has a field, and is read again for each slide.
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"))},
+		master: [][]byte{t.PPTShapes(
+			t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "The report", run(1, 4, 10))}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Slide * report", t.PPTField(0x0FD8, 6), run(1, 8, 14))}.Bytes(),
+		)},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{title(1)}, layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{title(1)}, layout: 1},
+			{outline: t.PPTText(0, "Three"), shapes: [][]byte{title(1)}, layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "2 actions") {
+		tt.Errorf("on a master: %q", w.Message)
+	}
+}

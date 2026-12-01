@@ -148,6 +148,7 @@ type Deck struct {
 	equations        map[uint32]bool       // the storages that are said to hold an equation
 	unread           map[string]int        // content of kinds that are not read: sounds, videos
 	linked           int                   // pictures of the masters linked to files outside
+	programs         int                   // actions of the masters and the notes master that are active content
 	first            int                   // the number of the first slide
 	omitTitle        bool                  // title slides show no date, footer or number
 	slideHF, notesHF headFoot              // what slides and notes pages show at head and foot
@@ -579,6 +580,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				}
 			}
 			d.linked += r.linked
+			d.programs += r.programs
 		}
 		d.masters[ref.id] = m
 		if i == 0 {
@@ -630,6 +632,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	// Its pictures linked to files outside are the presentation's, as
 	// those of a master are.
 	d.linked += r.linked
+	d.programs += r.programs
 }
 
 // unreadKind names what a shape of a notes page shows that is not read,
@@ -1001,7 +1004,9 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityWarning,
 			Message: "the Current User stream does not say where the last edit of the presentation is; the last edit in the PowerPoint Document stream is used"})
 	}
-	programs := 0
+	// The actions of the masters are counted once, as their linked
+	// pictures are: a master is one place, however many slides show it.
+	programs := d.programs
 	for _, t := range tallies {
 		programs += t.Programs
 	}

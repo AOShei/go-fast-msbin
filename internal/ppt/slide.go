@@ -175,6 +175,29 @@ func (s *slideReader) text(recs []byte, it *item) {
 	var links []link
 	href := ""
 	have := false
+	// An action that is active content is counted once for each link:
+	// a link the file writes in several runs, each with an InteractiveInfo
+	// and its range, the ranges one after the other and the actions the
+	// same, is one, as go-fast-ooxml counts consecutive runs with the
+	// same action and target as one. pending is the action read and not
+	// yet counted, last the active link counted last.
+	var pending, last struct {
+		key    string // the records of the action
+		to     int    // where its range ends
+		active bool
+		set    bool
+	}
+	count := func(from, to int) {
+		if pending.set && pending.active {
+			if !last.set || last.key != pending.key || last.to != from || from < 0 {
+				s.programs++
+			}
+			last = pending
+			last.to, last.set = to, from >= 0
+		}
+		pending.set = false
+	}
+	defer count(-1, -1)
 	field := func(r officeart.Rec, v string) {
 		if len(r.Body) >= 4 {
 			if meta == nil {
@@ -224,8 +247,16 @@ func (s *slideReader) text(recs []byte, it *item) {
 			// The date of the day the slide is shown: the file holds none.
 			field(r, "")
 		case rtInteractiveInfo:
-			href, _ = s.action(r)
+			count(-1, -1) // an action with no range of its own
+			var active bool
+			href, active = s.action(r)
+			pending.key, pending.active, pending.set = string(r.Body), active, true
 		case rtTxInteractiveInfo:
+			if len(r.Body) >= 8 {
+				count(int(int32(le.Uint32(r.Body))), int(int32(le.Uint32(r.Body[4:]))))
+			} else {
+				count(-1, -1)
+			}
 			if len(r.Body) >= 8 && href != "" && len(links) < 1<<12 {
 				links = append(links, link{int(int32(le.Uint32(r.Body))), int(int32(le.Uint32(r.Body[4:]))), href})
 			}
@@ -399,6 +430,15 @@ func (s *slideReader) text(recs []byte, it *item) {
 	}
 }
 
+// textAgain reads again, for a slide or a notes page, a text of a master
+// or of the notes master whose fields the page fills in. Its actions were
+// counted when the master was read, once.
+func (s *slideReader) textAgain(recs []byte, it *item) {
+	n := s.programs
+	s.text(recs, it)
+	s.programs = n
+}
+
 // linkToFile is the kind of link (hyperlinkType, [MS-PPT] 2.13.17
 // LinkToEnum) of an action that opens a file other than a presentation:
 // "Hyperlink to: Other File", ppaction://hlinkfile in a .pptx file.
@@ -419,9 +459,9 @@ func inPresentation(linkTo byte) bool {
 }
 
 // action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
-// it counts one that starts a program, opens a file or runs a macro
-// (active), and returns the address of one that follows a link, one that
-// opens a file among them.
+// it says whether it starts a program, opens a file or runs a macro
+// (active: the caller counts it), and returns the address of one that
+// follows a link, one that opens a file among them.
 func (s *slideReader) action(r officeart.Rec) (href string, active bool) {
 	officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 		if c.Type == rtInteractiveInfoAtom && len(c.Body) >= 9 {
@@ -443,9 +483,6 @@ func (s *slideReader) action(r officeart.Rec) (href string, active bool) {
 		}
 		return true
 	})
-	if active {
-		s.programs++
-	}
 	return href, active
 }
 
@@ -714,7 +751,8 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				var own []auto // the automatic numbers of the shape's own text
 				var child rect
 				hasChild := false
-				clicked := false // the shape says what a click on it does
+				clicked := false     // the shape says what a click on it does
+				shapeActive := false // what a click on it or the mouse over it does is active content
 				officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 					switch c.Type {
 					case 0xF009: // the group's own coordinates
@@ -752,8 +790,14 @@ func (s *slideReader) shapes(drawing []byte) []item {
 							if p.Type == rtInteractiveInfo {
 								// What a click on the shape does
 								// (instance 0; 1 is what the mouse
-								// passing over it does).
+								// passing over it does). An action of
+								// the shape that is active content is
+								// counted once for the shape, whether
+								// a click, the mouse passing over it, or
+								// both do one, as go-fast-ooxml counts
+								// it.
 								href, active := s.action(p)
+								shapeActive = shapeActive || active
 								if p.Inst == 0 {
 									clicked = true
 									if !active {
@@ -777,6 +821,9 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					}
 					return true
 				})
+				if shapeActive {
+					s.programs++
+				}
 				if isGroup {
 					// The group's own shape: where the group is, and
 					// whether it is a table.
@@ -1062,7 +1109,7 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 					// same, so that a master cannot make every slide
 					// read it for nothing without end.
 					again := item{at: it.at, placed: it.placed, placeholder: -1, textKind: -1, hidden: it.hidden, blip: it.blip, alt: it.alt}
-					s.text(it.raw, &again)
+					s.textAgain(it.raw, &again)
 					if it = &again; len(it.paras) == 0 && !s.take(gofastcore.BlockCost) {
 						break
 					}
@@ -1088,7 +1135,7 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 			// The master's text for it, with what the slide puts in its
 			// fields.
 			it := item{at: f.at, placed: f.placed, placeholder: f.placeholder, textKind: -1, hidden: f.hidden}
-			s.text(f.raw, &it)
+			s.textAgain(f.raw, &it)
 			if len(it.paras) == 0 && !s.take(gofastcore.BlockCost) {
 				break // as above: what comes to nothing is paid for
 			}
@@ -1239,7 +1286,7 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 			// number is the page's. A text that comes to nothing is paid
 			// for all the same, as a master's is.
 			again := item{placeholder: it.placeholder, textKind: -1, hidden: it.hidden, placed: it.placed, at: it.at}
-			s.text(it.raw, &again)
+			s.textAgain(it.raw, &again)
 			if len(again.paras) == 0 && !s.take(gofastcore.BlockCost) {
 				return
 			}

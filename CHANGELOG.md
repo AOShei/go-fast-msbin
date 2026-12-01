@@ -108,6 +108,17 @@ minor version may change the API.
   "3 links to files outside the document; nothing was fetched"). The
   number is the same. In the corpus 88 files of the development set and
   25 held out change wording only.
+- Actions of a presentation that are active content (start a program,
+  run a macro, open a file) are counted once per link, as go-fast-ooxml
+  counts them and as go-fast-core counts places: a link the file writes
+  in several runs, each with its action, the runs one after the other and
+  the actions the same, is one (it was one per run); a shape whose click
+  and mouse-over both are such actions is one (it was two); an action of
+  a master or of the notes master is counted once for the presentation,
+  as their linked pictures are (it was counted for each slide where the
+  master's text has fields to fill in, and not at all otherwise). No file
+  of the corpus changes: two presentations of the development set have
+  such an action, one each.
 - Requires `go-fast-core` v0.1.33 (was v0.1.32), which brings
   `Image.Href` and `ExternalReferenceMessage`.
 

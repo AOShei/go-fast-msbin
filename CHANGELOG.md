@@ -9,6 +9,14 @@ minor version may change the API.
 
 ### Added
 
+- The text of a WordArt shape in a Word document (`gtextUNICODE`: a
+  watermark is one, in a header) is the shape's text, a paragraph a line
+  after the paragraph it is anchored in, a line of the header in a
+  header, as the readers of workbooks and presentations give it and as
+  go-fast-ooxml and go-fast-rtf give theirs. It was left out without a
+  word. In the corpus 12 development documents gain it (11 header or
+  footer lines, 3 paragraphs; a watermark repeated in each section's
+  header is given once, as every header text is) and 2 held out.
 - Word's horizontal line (Format, Borders and Shading, Horizontal Line: a
   shape in the line of the text its properties mark one, `fHorizRule`)
   is a `thematic_break` in the body, as go-fast-ooxml gives `o:hr` and

@@ -3,6 +3,7 @@ package doc
 import (
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
@@ -25,6 +26,7 @@ type shape struct {
 	header  bool // it is of the drawing of the headers and footers
 	alt     string
 	href    string // where it leads when clicked (pihlShape), as the file gives it
+	word    string // the text of a WordArt shape (gtextUNICODE), cleaned
 }
 
 // drawing is what the drawing layer of a document says.
@@ -148,6 +150,9 @@ func (d *Doc) readDrawing() *drawing {
 					if href := p.Hyperlink(); href != "" {
 						cur.href = href
 					}
+					if word := p.String(officeart.PropUnicodeText); word != "" {
+						cur.word, _ = clean.String([]byte(word), clean.Prose)
+					}
 				}
 				return true
 			})
@@ -243,6 +248,23 @@ func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 		if sh.blip > 0 {
 			if b, ok := r.picture(sh.blip, sh.alt, sh.href); ok {
 				blocks = append(blocks, b)
+			}
+		}
+		if sh.word != "" {
+			// A WordArt shape draws its text as a picture of letters (a
+			// watermark is one, in a header): the text is the shape's,
+			// a paragraph each line, as the readers of workbooks and
+			// presentations give it and go-fast-ooxml and go-fast-rtf
+			// give theirs.
+			for _, line := range strings.Split(sh.word, "\n") {
+				if line = strings.TrimSpace(line); line == "" {
+					continue
+				}
+				if !r.room.Take(gofastcore.BlockCost + len(line)) {
+					r.cut = true
+					break
+				}
+				blocks = append(blocks, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: line})
 			}
 		}
 		hidden := sh.hidden

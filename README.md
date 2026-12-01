@@ -59,7 +59,9 @@ What is read:
   cells and header rows; footnotes and endnotes with their numbers;
   comments; tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as
-  anchors; text boxes at their anchors; pictures (one in a `HYPERLINK` field's
+  anchors; text boxes at their anchors; the text of WordArt shapes (a
+  watermark is one), as a paragraph a line, a header's line in a header;
+  pictures (one in a `HYPERLINK` field's
   result or with a hyperlink of its own is a link, `Image.Href`, with or
   without `Options.Spans`); document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,

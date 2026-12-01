@@ -3,6 +3,7 @@ package gofastmsbin_test
 import (
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -367,18 +368,8 @@ func TestWordHiddenTableRows(tt *testing.T) {
 // footnote, and its description is no line of the footnote's text.
 func TestWordPicturesInHiddenTextAndInNotes(tt *testing.T) {
 	hidden := t.Sprm(0x083C, 1)
-	// A picture in the Data stream: its length and its header's, then
-	// the shape that holds it, with its description and the picture.
-	picture := func(alt string) []byte {
-		blip := t.Art(0, 0x6E0, 0xF01E, t.Cat(make([]byte, 16), []byte{0xFF}, t.PNG(4, 3))...)
-		shape := t.ArtContainer(0xF004, t.ArtProps(t.ArtProp{ID: 0x0381, Text: alt}), blip)
-		const header = 68
-		return t.Cat(t.U32(uint32(header+len(shape))), t.U16(header), make([]byte, header-6), shape)
-	}
-	first, second := picture("in hidden text"), picture("in a note")
-	at := func(n int) []byte {
-		return t.Cat(t.Sprm(0x0855, 1), t.Sprm(0x6A03, byte(n), byte(n>>8), byte(n>>16), byte(n>>24)))
-	}
+	first, second := wordInlinePicture("in hidden text"), wordInlinePicture("in a note")
+	at := wordPictureAt
 	streams := t.WordStreams(t.DocFile{
 		Main: []t.DocPara{{Text: "Seen \x01 text.\x02", Runs: []t.DocRun{{Len: 5}, {Len: 1, Chpx: t.Cat(hidden, at(0))}, {Len: 7}}}},
 		Footnotes: [][]t.DocPara{{{Text: "\x02 Note \x01 end.",
@@ -398,6 +389,133 @@ func TestWordPicturesInHiddenTextAndInNotes(tt *testing.T) {
 	}
 	if b[3].Kind != gofastcore.KindImage || b[3].Text != "in a note" || b[3].Display != 0 {
 		tt.Errorf("the picture in the note: %+v", b[3])
+	}
+}
+
+// wordInlinePicture is a picture in the line of the text as the Data
+// stream keeps it: its length and its header's, then the shape that
+// holds it, with its description (none if alt is empty) and the picture.
+func wordInlinePicture(alt string) []byte {
+	blip := t.Art(0, 0x6E0, 0xF01E, t.Cat(make([]byte, 16), []byte{0xFF}, t.PNG(4, 3))...)
+	var props []t.ArtProp
+	if alt != "" {
+		props = append(props, t.ArtProp{ID: 0x0381, Text: alt})
+	}
+	shape := t.ArtContainer(0xF004, t.ArtProps(props...), blip)
+	const header = 68
+	return t.Cat(t.U32(uint32(header+len(shape))), t.U16(header), make([]byte, header-6), shape)
+}
+
+// wordPictureAt is the properties of the character that stands for a
+// picture in the line of the text, kept at n in the Data stream.
+func wordPictureAt(n int) []byte {
+	return t.Cat(t.Sprm(0x0855, 1), t.Sprm(0x6A03, byte(n), byte(n>>8), byte(n>>16), byte(n>>24)))
+}
+
+// A picture in a Word header or footer is an image block among the
+// header's blocks, after the paragraph it is in, with its description,
+// or none: go-fast-ooxml, go-fast-odf and go-fast-rtf keep a header's
+// pictures as pictures. One that stands in hidden text is hidden, and so
+// is every picture of a story the document's settings switch off. A
+// picture is given each time a story has it; the text, once.
+func TestWordPicturesInHeaders(tt *testing.T) {
+	hidden := t.Sprm(0x083C, 1)
+	logo, plain, gone, first := wordInlinePicture("Company logo"), wordInlinePicture(""), wordInlinePicture("in hidden text"), wordInlinePicture("first page")
+	at := []int{0, len(logo), len(logo) + len(plain), len(logo) + len(plain) + len(gone)}
+	pic := func(text string, before, n int, chpx ...byte) t.DocPara {
+		return t.DocPara{Text: text, Runs: []t.DocRun{{Len: before}, {Len: 1, Chpx: t.Cat(chpx, wordPictureAt(n))}, {Len: len(text) - before - 1}}}
+	}
+	headers := [][]t.DocPara{
+		// The header of even pages, of odd pages, the footers of both,
+		// and the header and footer of the first page.
+		nil,
+		{pic("Logo \x01 here", 5, at[0]), pic("\x01", 0, at[1]), pic("Hid \x01.", 4, at[2], hidden...)},
+		nil, {{Text: "Page footer"}},
+		// The first page's header, which no section shows.
+		{pic("Logo \x01 here", 5, at[3])},
+		nil,
+	}
+	streams := t.WordStreams(t.DocFile{Styles: docStyles, Main: []t.DocPara{{Text: "Body."}}, Headers: headers,
+		Sections: []t.DocSection{{CP: 0}}, Dop: []byte{0, 0, 0, 0}})
+	streams["Data"] = t.Cat(logo, plain, gone, first)
+	var got []string
+	for _, b := range mustExtract(tt, cfbtest.Compound(streams), nil).Parts[0].Blocks {
+		line := b.Kind.String() + " " + b.Text
+		if b.Image != nil {
+			line += " [" + b.Image.ID + "]"
+		}
+		if b.Display != 0 {
+			line += " (" + b.Display.String() + ")"
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"header Logo  here", "image Company logo [image-d0.png]",
+		"image  [image-d" + strconv.Itoa(at[1]) + ".png]",
+		"header Hid .", "image in hidden text [image-d" + strconv.Itoa(at[2]) + ".png] (hidden)",
+		"image first page [image-d" + strconv.Itoa(at[3]) + ".png] (hidden)",
+		"paragraph Body.", "footer Page footer",
+	}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// What is anchored in a Word header or footer, on the drawing of the
+// headers, is given there as go-fast-ooxml gives what a header part
+// anchors: after the paragraph it is anchored in, a picture as an image
+// block with its description, and the paragraphs of a text box as lines
+// of the header. A hidden shape is hidden, with its text. The text boxes
+// of the headers are counted apart from those of the main text: the
+// main text's text box of the same number, which no anchor holds, is
+// given after the text, and is not hidden with the header's.
+func TestWordShapesAnchoredInHeaders(tt *testing.T) {
+	box := func(n uint32) t.ArtProp { return t.ArtProp{ID: 0x0080, Value: n << 16} }
+	blip := func(n uint32) t.ArtProp { return t.ArtProp{ID: 0x0104, Value: n} }
+	alt := func(s string) t.ArtProp { return t.ArtProp{ID: 0x0381, Text: s} }
+	hid := t.ArtProp{ID: 0x03BF, Value: hiddenShape}
+	special := t.Sprm(0x0855, 1) // the characters that stand for shapes
+	// The store of pictures, then the drawing of the main text (0) and
+	// that of the headers (1).
+	png := t.Art(0, 0x6E0, 0xF01E, t.Cat(make([]byte, 16), []byte{0xFF}, t.PNG(4, 3))...)
+	entry := t.Art(2, 6, 0xF007, t.Cat([]byte{6, 6}, make([]byte, 16), t.U16(0xFF), t.U32(uint32(len(png))), t.U32(1), t.U32(0), []byte{0, 0, 0, 0}, png)...)
+	group := t.ArtContainer(0xF000, t.Art(0, 0, 0xF006, make([]byte, 16)...), t.ArtContainer(0xF001, entry))
+	drawing := func(shapes ...[]byte) []byte {
+		return t.ArtContainer(0xF002, t.ArtContainer(0xF003, append([][]byte{wordShape(1, true)}, shapes...)...))
+	}
+	main := drawing(wordShape(10, false, box(1)))
+	header := drawing(wordShape(20, false, blip(1), alt("Header logo")), wordShape(21, false, box(1), hid), wordShape(22, false, blip(1), hid))
+	data := wordFileOf(t.DocFile{
+		Main: []t.DocPara{{Text: "Body text."}},
+		// The odd pages' header: its two anchors in the first paragraph,
+		// one in the second.
+		Header: []t.DocPara{
+			{Text: "Top \x08\x08 line", Runs: []t.DocRun{{Len: 4}, {Len: 2, Chpx: special}, {Len: 5}}},
+			{Text: "Under \x08", Runs: []t.DocRun{{Len: 6}, {Len: 1, Chpx: special}}},
+		},
+		Drawing:      t.Cat(group, []byte{0}, main, []byte{1}, header),
+		HdrAnchors:   []t.DocAnchor{{CP: 4, Shape: 20}, {CP: 5, Shape: 21}, {CP: 18, Shape: 22}},
+		TextBoxes:    [][]t.DocPara{{{Text: "body box"}}},
+		HdrTextBoxes: [][]t.DocPara{{{Text: "header box"}, {Text: "second line"}}},
+	})
+	var got []string
+	for _, b := range mustExtract(tt, data, nil).Parts[0].Blocks {
+		line := b.Kind.String() + " " + b.Text
+		if b.Image != nil {
+			line += " [" + b.Image.ID + "]"
+		}
+		if b.Display != 0 {
+			line += " (" + b.Display.String() + ")"
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"header Top  line", "image Header logo [image1.png]", "header header box (hidden)", "header second line (hidden)",
+		"header Under", "image  [image1.png] (hidden)",
+		"paragraph Body text.", "paragraph body box",
+	}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

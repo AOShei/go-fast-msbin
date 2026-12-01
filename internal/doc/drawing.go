@@ -20,6 +20,7 @@ type shape struct {
 	blip    int // the picture it shows, from 1 in the store; 0 for none
 	hidden  bool
 	linked  bool // its picture is linked to a file outside the document
+	header  bool // it is of the drawing of the headers and footers
 	alt     string
 }
 
@@ -27,12 +28,13 @@ type shape struct {
 type drawing struct {
 	shapes map[uint32]*shape
 	store  []officeart.StoreEntry
-	// boxHidden says which text boxes are those of hidden shapes, by
-	// their number from 0.
+	// boxHidden says which text boxes of the main text are those of
+	// hidden shapes, by their number from 0.
 	boxHidden map[int]bool
 	anchors   []int64  // where shapes are anchored in the main text, in order
 	spids     []uint32 // and which shape each is
 	boxes     []int64  // where each text box's text begins, in the story of text boxes
+	hdrBoxes  []int64  // and each text box of the headers and footers, in theirs
 	// linked counts the shapes of the drawings whose pictures are linked
 	// to files outside the document, and hdrAnchors says where shapes are
 	// anchored in the headers and footers, counted from the start of the
@@ -57,11 +59,13 @@ func (d *Doc) readDrawing() *drawing {
 	f := d.f
 	// The drawings: the group, with the store of pictures, and then a
 	// drawing for the main text and one for the headers, each after a
-	// byte that says which it is.
+	// byte that says which it is: 1 for the headers (OfficeArtWordDrawing,
+	// its dgglbl).
 	b := f.part(d.table, fcDggInfo)
 	if group, rest, ok := officeart.Next(b); ok && group.Type == officeart.DggContainer {
 		dr.store, _ = officeart.Store(group.Body, maxPictures)
 		for len(rest) > 1 {
+			header := rest[0] == 1
 			dg, after, ok := officeart.Next(rest[1:])
 			if !ok {
 				break
@@ -88,7 +92,7 @@ func (d *Doc) readDrawing() *drawing {
 				case officeart.Sp:
 					cur, own, linked = nil, false, false
 					if len(r.Body) >= 4 && len(dr.shapes) < maxShapes {
-						cur = &shape{textbox: -1}
+						cur = &shape{textbox: -1, header: header}
 						dr.shapes[le.Uint32(r.Body)] = cur
 						if len(groups) > 0 {
 							// The first shape of a group is the group's
@@ -132,8 +136,10 @@ func (d *Doc) readDrawing() *drawing {
 			})
 		}
 	}
+	// The text boxes of the headers are counted apart from those of the
+	// main text: a shape of the headers says nothing of the main text's.
 	for _, sh := range dr.shapes {
-		if sh.hidden && sh.textbox >= 0 {
+		if sh.hidden && sh.textbox >= 0 && !sh.header {
 			if dr.boxHidden == nil {
 				dr.boxHidden = map[int]bool{}
 			}
@@ -154,34 +160,62 @@ func (d *Doc) readDrawing() *drawing {
 		dr.hdrAnchors = append(dr.hdrAnchors, d.hddAt+cps[i])
 		dr.hdrSpids = append(dr.hdrSpids, le.Uint32(data[26*i:]))
 	}
-	// The text of the text boxes: positions in their story.
+	// The text of the text boxes: positions in their story, and those of
+	// the headers and footers in theirs.
 	dr.boxes, _ = plc(f.part(d.table, fcPlcftxbxTxt), 22)
+	dr.hdrBoxes, _ = plc(f.part(d.table, fcPlcfHdrtxbxTxt), 22)
 	return dr
+}
+
+// boxStory says where the text of a text box is: from, and up to, in
+// the text of the document. header says it is one of the headers and
+// footers. ok is false for a box the file does not place.
+func (d *Doc) boxStory(box int, header bool) (from, to int64, ok bool) {
+	dr := d.drawing
+	base, length, boxes := d.ednAt+d.f.ccpEdn, d.f.ccpTxbx, dr.boxes
+	if header {
+		base, length, boxes = base+d.f.ccpTxbx, d.f.ccpHdrTxbx, dr.hdrBoxes
+	}
+	if box < 0 || box+1 >= len(boxes) {
+		return 0, 0, false
+	}
+	from, to = base+boxes[box], base+boxes[box+1]
+	return from, to, to > from && to <= base+length
 }
 
 // anchored returns the blocks of what is anchored in the paragraph whose
 // characters are cp0 up to end: the text of text boxes, and pictures.
+// The reader of a header or footer (hdr) finds them among the shapes of
+// the drawing of the headers, the root among those of the main text.
 func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 	dr := r.d.drawing
-	if dr == nil || len(dr.anchors) == 0 {
+	if dr == nil {
 		return nil
 	}
+	anchors, spids := dr.anchors, dr.spids
+	root := r
+	if r.hdr {
+		anchors, spids, root = dr.hdrAnchors, dr.hdrSpids, r.root
+	}
+	done := &root.boxDone
+	if r.hdr {
+		done = &root.hdrBoxDone
+	}
 	var out []gofastcore.Block
-	from := sort.Search(len(dr.anchors), func(i int) bool { return dr.anchors[i] >= cp0 })
-	for i := from; i < len(dr.anchors) && dr.anchors[i] <= end; i++ {
-		sh := dr.shapes[dr.spids[i]]
+	from := sort.Search(len(anchors), func(i int) bool { return anchors[i] >= cp0 })
+	for i := from; i < len(anchors) && anchors[i] <= end; i++ {
+		sh := dr.shapes[spids[i]]
 		if sh == nil {
 			continue
 		}
 		var blocks []gofastcore.Block
-		if sh.textbox >= 0 && sh.textbox+1 < len(dr.boxes) && !r.boxDone[sh.textbox] {
-			if r.boxDone == nil {
-				r.boxDone = map[int]bool{}
-			}
-			r.boxDone[sh.textbox] = true
-			base := r.d.ednAt + r.d.f.ccpEdn
-			lo, hi := base+dr.boxes[sh.textbox], base+dr.boxes[sh.textbox+1]
-			if hi > lo && hi <= base+r.d.f.ccpTxbx {
+		// A shape's text box is one of its drawing's.
+		if sh.textbox >= 0 && sh.header == r.hdr && !(*done)[sh.textbox] {
+			if lo, hi, ok := r.d.boxStory(sh.textbox, r.hdr); ok {
+				if *done == nil {
+					*done = map[int]bool{}
+				}
+				(*done)[sh.textbox] = true
 				c := r.child()
 				blocks = c.story(lo, hi)
 				r.merge(c)
@@ -195,7 +229,7 @@ func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 		hidden := sh.hidden
 		for _, run := range r.hid {
 			// A shape anchored in hidden text is hidden with it.
-			hidden = hidden || run[0] <= dr.anchors[i] && dr.anchors[i] < run[1]
+			hidden = hidden || run[0] <= anchors[i] && anchors[i] < run[1]
 		}
 		if hidden {
 			// The shape is hidden, and so all of each block in it: the

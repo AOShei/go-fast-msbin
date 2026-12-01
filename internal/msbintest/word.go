@@ -84,6 +84,12 @@ type DocFile struct {
 	Drawing   []byte
 	Anchors   []DocAnchor
 	TextBoxes [][]DocPara
+	// HdrAnchors says where the shapes of the drawing of the headers are
+	// anchored, by the character counted from the start of the headers'
+	// text (the first of the stories of Header or Headers), and
+	// HdrTextBoxes holds the text of the text boxes of the headers.
+	HdrAnchors   []DocAnchor
+	HdrTextBoxes [][]DocPara
 	// Narrow writes the text one byte to a character, which every
 	// character of it must fit.
 	Narrow bool
@@ -203,23 +209,27 @@ func WordStreams(d DocFile) map[string][]byte {
 		ccpHdd = len(units) - start
 		hdd = U32(append(at, uint32(ccpHdd-1), uint32(ccpHdd))...)
 	}
-	// The text boxes: each a story, and one character after the last.
-	ccpTxbx := 0
-	var txbx []byte
-	if len(d.TextBoxes) > 0 {
+	// The text boxes, of the main text and then of the headers: each a
+	// story, and one character after the last.
+	boxes := func(list [][]DocPara) (ccp int, plc []byte) {
+		if len(list) == 0 {
+			return 0, nil
+		}
 		start := len(units)
 		var at []uint32
-		for _, box := range d.TextBoxes {
+		for _, box := range list {
 			at = append(at, uint32(len(units)-start))
 			story(box)
 		}
 		units = append(units, 0x0D)
 		paras = append(paras, docRunAt{len(units), U16(0)})
 		runs = append(runs, docRunAt{len(units), nil})
-		ccpTxbx = len(units) - start
-		at = append(at, uint32(ccpTxbx-1), uint32(ccpTxbx))
-		txbx = append(U32(at...), make([]byte, 22*(len(at)-1))...)
+		ccp = len(units) - start
+		at = append(at, uint32(ccp-1), uint32(ccp))
+		return ccp, append(U32(at...), make([]byte, 22*(len(at)-1))...)
 	}
+	ccpTxbx, txbx := boxes(d.TextBoxes)
+	ccpHdrTxbx, hdrTxbx := boxes(d.HdrTextBoxes)
 	// Where the footnotes are referred to.
 	var refs []int
 	for i := 0; i < ccpText; i++ {
@@ -378,16 +388,22 @@ func WordStreams(d DocFile) map[string][]byte {
 	put(6, plcfSed)
 	put(11, hdd)
 	put(31, d.Dop)
-	if len(d.Anchors) > 0 {
+	anchors := func(index int, list []DocAnchor, end int) {
+		if len(list) == 0 {
+			return
+		}
 		var cps, spas []byte
-		for _, a := range d.Anchors {
+		for _, a := range list {
 			cps = append(cps, U32(uint32(a.CP))...)
 			spas = append(spas, append(U32(a.Shape), make([]byte, 22)...)...)
 		}
-		put(40, Cat(cps, U32(uint32(ccpText)), spas))
+		put(index, Cat(cps, U32(uint32(end)), spas))
 	}
+	anchors(40, d.Anchors, ccpText)
+	anchors(41, d.HdrAnchors, ccpHdd)
 	put(50, d.Drawing)
 	put(56, txbx)
+	put(58, hdrTxbx)
 	put(12, bteChpx)
 	put(13, btePapx)
 	// The piece table: one piece.
@@ -401,7 +417,7 @@ func WordStreams(d DocFile) map[string][]byte {
 	// The file information block.
 	fib := Cat(U16(0xA5EC, 0x00C1, 0, 0x0409, 0, 0x0200, 0x00BF, 0), make([]byte, 16), U16(14), make([]byte, 28), U16(22))
 	lw := make([]uint32, 22)
-	lw[3], lw[4], lw[5], lw[9] = uint32(ccpText), uint32(ccpFtn), uint32(ccpHdd), uint32(ccpTxbx)
+	lw[3], lw[4], lw[5], lw[9], lw[10] = uint32(ccpText), uint32(ccpFtn), uint32(ccpHdd), uint32(ccpTxbx), uint32(ccpHdrTxbx)
 	fib = append(fib, U32(lw...)...)
 	fib = append(fib, U16(93)...)
 	for i := range fc {

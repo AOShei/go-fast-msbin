@@ -25,7 +25,8 @@ What is read:
   with their place (`Loc.Range`), found as go-fast-ooxml finds them, so that
   a workbook saved in either format gives the same tables. Merged cells,
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
-  read; a comment or a drop-down list on a cell of a table follows that
+  read; a picture's own hyperlink is `Image.Href`, with or without
+  `Options.Spans`; a comment or a drop-down list on a cell of a table follows that
   table; with `Options.Cells` the type of each value and the stored value
   where the text does not show it in full. Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
@@ -49,7 +50,9 @@ What is read:
   cells and header rows; footnotes and endnotes with their numbers;
   comments; tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as
-  anchors; text boxes at their anchors; pictures; document variables in the
+  anchors; text boxes at their anchors; pictures (one in a `HYPERLINK` field's
+  result or with a hyperlink of its own is a link, `Image.Href`, with or
+  without `Options.Spans`); document variables in the
   stored part. With `Options.Spans`: bold, italic, underline, strike-through,
   super- and subscript. Declared: `hidden` for hidden text and hidden shapes,
   hidden text being what the hidden switch or the special hidden switch
@@ -106,7 +109,10 @@ What is read:
   then from the top down and from the left across. A Microsoft Graph chart is
   read with the slide that shows it, from its datasheet, as a chart's table.
   With `Options.Spans`, links: a link to another slide of the presentation
-  has no address and is not given, as in go-fast-ooxml. Declared: `hidden`
+  has no address and is not given, as in go-fast-ooxml. A picture a click
+  on follows a link is a link (`Image.Href`, with or without
+  `Options.Spans`), but not one whose click starts a program, runs a macro
+  or opens a file. Declared: `hidden`
   for a slide left out of the
   show, and for a shape that is hidden or in a hidden group, with what it
   holds (in a table made of a group's shapes, the cell of a hidden shape).

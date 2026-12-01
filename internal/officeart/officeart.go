@@ -164,7 +164,11 @@ func (p *Props) Value(id uint16) (uint32, bool) {
 
 // String returns a property that is text: UTF-16, up to its terminator.
 func (p *Props) String(id uint16) string {
-	b := p.complex[id]
+	return wide(p.complex[id])
+}
+
+// wide reads UTF-16 text up to its terminator.
+func wide(b []byte) string {
 	u := make([]uint16, 0, len(b)/2)
 	for i := 0; i+1 < len(b); i += 2 {
 		c := le.Uint16(b[i:])

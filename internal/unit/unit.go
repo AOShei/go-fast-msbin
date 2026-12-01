@@ -96,6 +96,14 @@ type Source interface {
 	Summary(tallies []*Tally) []gofastcore.Warning
 }
 
+// ImageHref reports whether an image that is itself a link is given where
+// it leads (Image.Href). It is given whatever the options say:
+// Options.Spans asks for links in Block.Spans, and Image.Href is a field
+// of the image, not a span, as go-fast-rtf gives it. The one place the
+// rule is made, for the three formats: "return opts != nil && opts.Spans"
+// would give it only with links.
+func ImageHref(opts *gofastcore.Options) bool { return true }
+
 // The kinds of content that are not read, as input.unread_content names
 // them with how many there are of each.
 const (

@@ -9,6 +9,27 @@ minor version may change the API.
 
 ### Added
 
+- **`Image.Href`** (go-fast-core v0.1.33): a picture that is itself a link
+  says where it leads, whether or not `Options.Spans` is set (it is a
+  field of the image, not a span, as go-fast-rtf gives it), and is charged
+  to the text budget with its description:
+  - on a slide or a master, a picture whose click follows a link
+    (InteractiveInfo, "Hyperlink to: URL" and the like), at the address
+    its text would be given; not what the mouse passing over it does,
+    nor a click that starts a program, runs a macro or opens a file
+    (active content), nor a jump to a slide of the presentation;
+  - in a Word document, a picture in the line of the text that stands in
+    the result of a `HYPERLINK` field, at the field's address; and a
+    picture (in the line or drawn over the page) with a hyperlink of its
+    own (`pihlShape`);
+  - on a sheet, a picture with a hyperlink of its own (`pihlShape`): an
+    address, or `#Sheet!A1` for a place in the workbook.
+  `Markdown()` writes the link around the picture. A hyperlink of the
+  drawing layer is read as a cell's (`HLink`) is, by one reader. In the
+  corpus 17 files of the development set gain 39 linked pictures (9
+  presentations 30, 7 Word documents 7: 6 by a `HYPERLINK` field and 1 by
+  `pihlShape` on a picture over the page, 1 workbook 2, to places in
+  it), and 5 held out gain 36.
 - `input.external_reference` counts pictures linked to a file or an
   address (the shape's `pibFlags` says the picture is linked), in the
   three formats (in a presentation, on its slides and masters and not on

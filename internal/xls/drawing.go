@@ -203,7 +203,11 @@ func (sh *sheet) picture() {
 	if err != nil {
 		sh.budget = true
 	}
-	sh.place(gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: img}, gofastcore.BlockCost+len(alt))
+	// A picture with a hyperlink of its own is a link.
+	if unit.ImageHref(sh.b.opts) {
+		img.Href = sh.lost.Address(sh.shape.props.Hyperlink())
+	}
+	sh.place(gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: img}, gofastcore.BlockCost+len(alt)+len(img.Href))
 }
 
 // wordArt adds the text of a shape that draws its text as a picture of

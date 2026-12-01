@@ -26,11 +26,12 @@ func ArtContainer(typ uint16, children ...[]byte) []byte {
 	return Art(0xF, 0, typ, Cat(children...)...)
 }
 
-// ArtProp is a property of a shape: a number, or text.
+// ArtProp is a property of a shape: a number, text, or bytes.
 type ArtProp struct {
 	ID    uint16
 	Value uint32
 	Text  string // for a property that is text; Value is then not used
+	Bytes []byte // for a property of bytes other than text (pihlShape)
 }
 
 // ArtProps is a shape's table of properties.
@@ -45,6 +46,10 @@ func ArtProps(props ...ArtProp) []byte {
 			}
 			id, v = id|0x8000, uint32(len(text))
 			data = append(data, text...)
+		}
+		if p.Bytes != nil {
+			id, v = id|0x8000, uint32(len(p.Bytes))
+			data = append(data, p.Bytes...)
 		}
 		table = append(table, Cat(U16(id), U32(v))...)
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-msbin/internal/media"
 	"github.com/AOShei/go-fast-msbin/internal/officeart"
+	"github.com/AOShei/go-fast-msbin/internal/unit"
 )
 
 // What a document holds besides the text of its stories: shapes drawn
@@ -22,6 +23,7 @@ type shape struct {
 	linked  bool // its picture is linked to a file outside the document
 	header  bool // it is of the drawing of the headers and footers
 	alt     string
+	href    string // where it leads when clicked (pihlShape), as the file gives it
 }
 
 // drawing is what the drawing layer of a document says.
@@ -131,6 +133,9 @@ func (d *Doc) readDrawing() *drawing {
 					if alt := p.String(officeart.PropDescription); alt != "" {
 						cur.alt, _ = clean.String([]byte(alt), clean.Prose)
 					}
+					if href := p.Hyperlink(); href != "" {
+						cur.href = href
+					}
 				}
 				return true
 			})
@@ -222,7 +227,7 @@ func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 			}
 		}
 		if sh.blip > 0 {
-			if b, ok := r.picture(sh.blip, sh.alt); ok {
+			if b, ok := r.picture(sh.blip, sh.alt, sh.href); ok {
 				blocks = append(blocks, b)
 			}
 		}
@@ -243,8 +248,9 @@ func (r *reader) anchored(cp0, end int64) []gofastcore.Block {
 	return out
 }
 
-// picture makes the image block of a picture of the store.
-func (r *reader) picture(number int, alt string) (gofastcore.Block, bool) {
+// picture makes the image block of a picture of the store; href is
+// where the shape that shows it leads, if it is a link.
+func (r *reader) picture(number int, alt, href string) (gofastcore.Block, bool) {
 	mode := gofastcore.ImagesMeta
 	if r.d.opts != nil {
 		mode = r.d.opts.Images
@@ -266,12 +272,19 @@ func (r *reader) picture(number int, alt string) (gofastcore.Block, bool) {
 			}
 		}
 	}
-	return r.image("image"+strconv.Itoa(number), blip, alt, mode)
+	return r.image("image"+strconv.Itoa(number), blip, alt, href, mode)
 }
 
-// image makes an image block of a picture record.
-func (r *reader) image(id string, blip officeart.Rec, alt string, mode gofastcore.ImageMode) (gofastcore.Block, bool) {
-	if !r.room.Take(gofastcore.BlockCost + len(alt)) {
+// image makes an image block of a picture record. href is where the
+// picture leads, if it is a link (unit.ImageHref says whether it is
+// given).
+func (r *reader) image(id string, blip officeart.Rec, alt, href string, mode gofastcore.ImageMode) (gofastcore.Block, bool) {
+	if !unit.ImageHref(r.d.opts) {
+		href = ""
+	} else {
+		href = r.lost.Address(href)
+	}
+	if !r.room.Take(gofastcore.BlockCost + len(alt) + len(href)) {
 		r.cut = true
 		return gofastcore.Block{}, false
 	}
@@ -286,6 +299,7 @@ func (r *reader) image(id string, blip officeart.Rec, alt string, mode gofastcor
 		ext = img.ID[i:]
 	}
 	img.ID = id + ext
+	img.Href = href
 	return gofastcore.Block{Kind: gofastcore.KindImage, Text: alt, Image: img}, true
 }
 
@@ -294,8 +308,10 @@ func (r *reader) image(id string, blip officeart.Rec, alt string, mode gofastcor
 // PICFAndOfficeArtData: a length, the length of a header, the header,
 // and then a shape and the picture it shows). A picture linked to a file
 // outside the document is counted, unless it is the result of an
-// INCLUDEPICTURE field (include), which is counted instead.
-func (r *reader) inline(at uint32, include bool) (gofastcore.Block, bool) {
+// INCLUDEPICTURE field (include), which is counted instead. href is where
+// the link the picture stands in leads (a HYPERLINK field's result), if
+// it stands in one; otherwise the picture's own hyperlink is taken.
+func (r *reader) inline(at uint32, include bool, href string) (gofastcore.Block, bool) {
 	data := r.d.dataStream()
 	if int64(at)+6 > int64(len(data)) {
 		return gofastcore.Block{}, false
@@ -343,7 +359,10 @@ func (r *reader) inline(at uint32, include bool) (gofastcore.Block, bool) {
 		return gofastcore.Block{}, false
 	}
 	alt, _ = clean.String([]byte(props.String(officeart.PropDescription)), clean.Prose)
-	b, ok := r.image("image-d"+strconv.FormatUint(uint64(at), 10), blip, alt, mode)
+	if href == "" {
+		href = props.Hyperlink()
+	}
+	b, ok := r.image("image-d"+strconv.FormatUint(uint64(at), 10), blip, alt, href, mode)
 	if ok && props.Hidden() {
 		b.SetDisplayWhole(gofastcore.DisplayHidden)
 	}

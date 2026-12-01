@@ -77,6 +77,7 @@ type item struct {
 	object      uint32 // the storage of the embedded object it shows, or 0
 	media       bool   // it plays a sound or a video
 	alt         string
+	href        string // where the shape leads when clicked, if it is a link and not active content
 	hidden      bool
 	rows        [][]string                // of a table
 	name        string                    // of a table: the name the file gives its group (wzName), as it is
@@ -222,7 +223,7 @@ func (s *slideReader) text(recs []byte, it *item) {
 			// The date of the day the slide is shown: the file holds none.
 			field(r, "")
 		case rtInteractiveInfo:
-			href = s.action(r)
+			href, _ = s.action(r)
 		case rtTxInteractiveInfo:
 			if len(r.Body) >= 8 && href != "" && len(links) < 1<<12 {
 				links = append(links, link{int(int32(le.Uint32(r.Body))), int(int32(le.Uint32(r.Body[4:]))), href})
@@ -417,16 +418,15 @@ func inPresentation(linkTo byte) bool {
 }
 
 // action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
-// it counts one that starts a program, opens a file or runs a macro, and
-// returns the address of one that follows a link, one that opens a file
-// among them.
-func (s *slideReader) action(r officeart.Rec) string {
-	href := ""
+// it counts one that starts a program, opens a file or runs a macro
+// (active), and returns the address of one that follows a link, one that
+// opens a file among them.
+func (s *slideReader) action(r officeart.Rec) (href string, active bool) {
 	officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 		if c.Type == rtInteractiveInfoAtom && len(c.Body) >= 9 {
 			switch c.Body[8] {
 			case 1, 2:
-				s.programs++
+				active = true
 			case 4:
 				switch {
 				case len(c.Body) < 13:
@@ -435,14 +435,17 @@ func (s *slideReader) action(r officeart.Rec) string {
 				default:
 					href = s.d.links[le.Uint32(c.Body[4:])]
 					if c.Body[12] == linkToFile {
-						s.programs++
+						active = true
 					}
 				}
 			}
 		}
 		return true
 	})
-	return href
+	if active {
+		s.programs++
+	}
+	return href, active
 }
 
 // charRuns reads the character runs of a StyleTextPropAtom, which follow
@@ -710,6 +713,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				var own []auto // the automatic numbers of the shape's own text
 				var child rect
 				hasChild := false
+				clicked := false // the shape says what a click on it does
 				officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 					switch c.Type {
 					case 0xF009: // the group's own coordinates
@@ -745,7 +749,16 @@ func (s *slideReader) shapes(drawing []byte) []item {
 								it.media = s.d.media[le.Uint32(p.Body)]
 							}
 							if p.Type == rtInteractiveInfo {
-								s.action(p)
+								// What a click on the shape does
+								// (instance 0; 1 is what the mouse
+								// passing over it does).
+								href, active := s.action(p)
+								if p.Inst == 0 {
+									clicked = true
+									if !active {
+										it.href = href
+									}
+								}
 								return false
 							}
 							return true
@@ -791,6 +804,11 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				}
 				if v, ok := props.Value(officeart.PropBlip); ok {
 					it.blip = int(v)
+				}
+				if !clicked {
+					// A hyperlink of the drawing layer's own, as Word and
+					// Excel keep it.
+					it.href = clean.Address(props.Hyperlink())
 				}
 				if props.Linked() && !s.onNotes {
 					// A picture linked to a file outside the
@@ -1668,7 +1686,12 @@ func (s *slideReader) picture(part *gofastcore.Part, it *item, place func(*gofas
 		s.sawImage = true
 		return
 	}
-	if !s.take(gofastcore.BlockCost + len(it.alt)) {
+	href := ""
+	if unit.ImageHref(s.d.opts) {
+		// A picture that is a link is given where it leads.
+		href = it.href
+	}
+	if !s.take(gofastcore.BlockCost + len(it.alt) + len(href)) {
 		return
 	}
 	var blip officeart.Rec
@@ -1687,6 +1710,7 @@ func (s *slideReader) picture(part *gofastcore.Part, it *item, place func(*gofas
 	if err != nil {
 		s.budget = true
 	}
+	img.Href = href
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: it.alt, Image: img}
 	place(&b)
 	part.Blocks = append(part.Blocks, b)

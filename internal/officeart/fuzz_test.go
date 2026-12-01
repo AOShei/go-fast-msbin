@@ -17,6 +17,8 @@ func FuzzRecords(f *testing.F) {
 	f.Add(t.ArtContainer(DgContainer, t.ArtContainer(SpgrContainer, shape, t.ArtShape(3, 1, 1, t.ArtProp{ID: PropUnicodeText, Text: "words"}))))
 	group, pictures := t.PPTPictures(t.PNG(4, 3))
 	f.Add(t.Cat(group[8:], pictures))
+	// A shape with a hyperlink of its own (pihlShape).
+	f.Add(t.ArtShape(4, 1, 1, t.ArtProp{ID: PropHyperlink, Bytes: t.Hyperlink("https://example.com/", "place")}))
 	// A metafile kept compressed, and one that says it is not.
 	f.Add(t.Art(0, 0x3D4, blipEMF, t.Cat(make([]byte, 16), make([]byte, 32), []byte{0, 0xFE}, []byte{0x78, 0x9C, 3, 0, 0, 0, 0, 1})...))
 	f.Add(t.Art(0, 0x216, blipWMF, t.Cat(make([]byte, 16), make([]byte, 32), []byte{0xFE, 0xFE}, []byte("not compressed"))...))
@@ -37,6 +39,7 @@ func FuzzRecords(f *testing.F) {
 				_ = p.String(PropBlipName)
 				p.Hidden()
 				p.Linked()
+				p.Hyperlink()
 			case r.Type >= blipFirst && r.Type <= blipLast && !r.Container():
 				pic, err := Blip(r, true, limit)
 				if int64(len(pic.Data)) > limit && pic.Compressed {
@@ -45,6 +48,8 @@ func FuzzRecords(f *testing.F) {
 			}
 			return true
 		})
+		// A hyperlink object read from anywhere ends, with any target.
+		_ = HyperlinkTarget(b)
 		entries, past := Store(b, 16)
 		if len(entries) > 16 || past < 0 {
 			tt.Fatalf("%d entries and %d past a limit of 16", len(entries), past)

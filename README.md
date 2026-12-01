@@ -50,7 +50,11 @@ What is read:
   Not read: the records of a pivot cache whose source is gone, and the text
   boxes of Excel 5/95.
 - **Word documents**: one `body` part. Headings, list items with their
-  labels, quotations and code, by go-fast-ooxml's rules; tables with merged
+  labels, quotations and code, by go-fast-ooxml's rules (a style's name
+  read by go-fast-core's `KindOfStyle`, as in every library: Title,
+  Subtitle, Heading 1 to 10, Quote, Preformatted Text and the rest; an
+  empty paragraph of the Horizontal Line style in the body is a
+  `thematic_break`); tables with merged
   cells and header rows; footnotes and endnotes with their numbers;
   comments; tracked deletions as notes; the results of fields as text and
   their codes as notes; links; headers and footers once each; bookmarks as

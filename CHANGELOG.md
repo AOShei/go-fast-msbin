@@ -59,6 +59,15 @@ minor version may change the API.
 
 ### Changed
 
+- The names of a Word document's paragraph styles are read by
+  go-fast-core's `KindOfStyle`, the one table every library uses: as
+  before for Title, Subtitle, Heading 1 to 9, the quotation and the code
+  styles; new, LibreOffice's Heading 10 (a heading clamped to level 6,
+  its level in `Attrs["level"]`), its escaped names
+  (`Preformatted_20_Text`), and an empty paragraph of the Horizontal
+  Line style in the body, a `thematic_break`. No file of the corpus
+  changes. Word 6/95 documents keep knowing headings by their built-in
+  style numbers.
 - Embedded objects of Word documents and workbooks are read with
   go-fast-core's `oleobject` (the code moved there from this library's
   `internal/embed`, which keeps finding the storages and handing the

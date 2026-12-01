@@ -10,6 +10,7 @@ import (
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/clean"
+	"github.com/AOShei/go-fast-core/fieldcode"
 	"github.com/AOShei/go-fast-core/symbol"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"github.com/AOShei/go-fast-msbin/internal/warn"
@@ -49,6 +50,11 @@ type field struct {
 	inResult bool
 	href     string
 	equation bool // the field of an embedded equation that was read: its result, a picture, is left out
+	// flt is the type number the file stores where the field begins, if
+	// it is one [MS-DOC] lists (typed); the field is known by it in any
+	// language its instruction is written in.
+	flt   byte
+	typed bool
 	// include says the field is an INCLUDEPICTURE field: a picture in
 	// its result is the picture it brings in, counted with the field.
 	include bool
@@ -721,14 +727,18 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 				if len(r.fields) >= maxFieldDepth {
 					r.lost.Add(warn.CapFieldDepth, 1)
 				}
-				r.fields = append(r.fields, field{})
+				f := field{}
+				if flt, ok := r.d.fieldType(cp); ok && fieldcode.KnownNumber(flt) {
+					f.flt, f.typed = flt, true
+				}
+				r.fields = append(r.fields, f)
 				continue
 			case chFieldSep:
 				if n := len(r.fields); n > 0 && !r.fields[n-1].inResult {
 					f := &r.fields[n-1]
 					f.inResult = true
 					f.href = hyperlink(f.code)
-					f.include = strings.EqualFold(firstWord(f.code), "INCLUDEPICTURE")
+					f.include = f.isIncludePicture()
 					if c.hasPic && !c.data && (c.ole2 || c.obj) && r.d.cfg.LinkedObject != nil {
 						f.linkedObject = r.d.cfg.LinkedObject(c.pic)
 					}
@@ -946,35 +956,45 @@ func (r *reader) symbolIn(font symbol.Font, code rune) {
 }
 
 // fieldRefers counts a field that has ended if it refers to a file
-// outside the document or runs a program, by the first word of its code,
-// as go-fast-rtf counts the same fields of Word's field language:
-// INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK and IMPORT bring in a file;
-// DDE and DDEAUTO ask a program for data. A field whose result is an
-// embedded object that is itself a link is counted with the object, not
-// again.
+// outside the document or runs a program, as go-fast-ooxml and
+// go-fast-rtf count the same fields of Word's field language
+// (fieldcode): INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK and IMPORT
+// bring in a file; DDE and DDEAUTO ask a program for data. A field whose
+// result is an embedded object that is itself a link is counted with the
+// object, not again.
 func (r *reader) fieldRefers(f *field) {
-	switch strings.ToUpper(firstWord(f.code)) {
-	case "INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "LINK", "IMPORT":
+	switch f.kind() {
+	case fieldcode.External:
 		if !f.linkedObject {
 			r.external++
 		}
-	case "DDE", "DDEAUTO":
+	case fieldcode.Active:
 		r.programs++
 	}
 }
 
-// firstWord returns the first word of a field's code.
-func firstWord(code []byte) string {
-	i := 0
-	for i < len(code) && (code[i] == ' ' || code[i] == '\t' || code[i] == '\n') {
-		i++
+// kind is what the field does: by the type number the file stores for
+// it where there is one, which does not depend on the language of the
+// instruction (Word in French writes INCLUREIMAGE), else by the first
+// word of its instruction.
+func (f *field) kind() fieldcode.Kind {
+	if f.typed {
+		return fieldcode.KindOfNumber(f.flt)
 	}
-	j := i
-	for j < len(code) && code[j] != ' ' && code[j] != '\t' && code[j] != '\n' && code[j] != '\\' && code[j] != '"' {
-		j++
-	}
-	return string(code[i:j])
+	return fieldcode.KindOf(fieldcode.Type(f.code))
 }
+
+// isIncludePicture reports whether the field is an INCLUDEPICTURE field,
+// by its type number or else its first word.
+func (f *field) isIncludePicture() bool {
+	if f.typed {
+		return f.flt == fltIncludePicture
+	}
+	return fieldcode.Type(f.code) == "INCLUDEPICTURE"
+}
+
+// fltIncludePicture is the type number of INCLUDEPICTURE ([MS-DOC] 2.9.90).
+const fltIncludePicture = 0x43
 
 // inInclude reports whether the character being read is in the result
 // of an INCLUDEPICTURE field.

@@ -36,8 +36,23 @@ minor version may change the API.
   to 2003 writes no names, so most tables of such files have none. In the
   corpus 9 tables of 7 presentations gain a name; 450 have none.
 
+### Changed
+
+- go-fast-core v0.1.32.
+
 ### Fixed
 
+- In a Word document of Word 97 to 2003, a field is known by the type
+  number the file stores where it begins ([MS-DOC] `flt`, in the field
+  tables of the main text, notes, comments, headers and text boxes),
+  which does not depend on the language of its instruction: the fields
+  of a localized Word now count in `input.external_reference` and
+  `input.active_content` as English ones do (`INCLUREIMAGE` of a French
+  Word is `INCLUDEPICTURE`). Where the file stores no known type, the
+  first word of the instruction decides, read with go-fast-core's
+  `fieldcode` package, as go-fast-ooxml and go-fast-rtf read it. In the
+  corpus one document gains 13 links to files outside, its French
+  `INCLUREIMAGE` fields; nothing else changes.
 - In a Word document of Word 97 to 2003, text the special hidden switch
   marks (`sprmCFSpecVanish`, which Word sets on a line break that parts
   a paragraph's styles) is declared `hidden`, toggling what its style

@@ -81,7 +81,8 @@ minor version may change the API.
   said "actions on slides that start a program or run a macro"). In the
   corpus one presentation of the development set and one held out gain
   the warning, and one changes only its wording.
-- go-fast-core v0.1.32.
+- Requires `go-fast-core` v0.1.33 (was v0.1.32), which brings
+  `Image.Href` and `ExternalReferenceMessage`.
 
 ### Fixed
 

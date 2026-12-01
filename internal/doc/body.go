@@ -62,6 +62,10 @@ type field struct {
 	// linkedObject says the mark before its result names an embedded
 	// object that is a link to a file outside, which is counted as such.
 	linkedObject bool
+	// ffdata is where the data of a form field is in the Data stream
+	// (hasFF), named by a character 0x01 of its code.
+	ffdata uint32
+	hasFF  bool
 }
 
 // Bounds on fields.
@@ -163,8 +167,9 @@ type reader struct {
 	high     rune // the first half of a surrogate pair
 	dels     []deletion
 	fields   []field
-	codes    []string // the codes of the fields that ended in it
-	inCell   bool     // it is in a table cell: its text is charged with the table
+	codes    []string           // the codes of the fields that ended in it
+	choices  []gofastcore.Block // the entries of drop-down form fields that ended in it
+	inCell   bool               // it is in a table cell: its text is charged with the table
 
 	// The properties of the run read last, by what they were made from.
 	lastStyle *style
@@ -785,16 +790,17 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// shows carries as a link: it is no note. An .docx
 					// file keeps a link as an element, not as a field.
 					if code := strings.TrimSpace(string(f.code)); code != "" && n <= maxFieldDepth && hyperlink(f.code) == "" {
+						r.codes = append(r.codes, code)
 						// A drop-down list of a form: what is chosen is
 						// the field's result, and so is text; the entries
-						// to choose from are in the Data stream, not read.
+						// to choose from, in the form field's data, are a
+						// choices note after the field's code, with the
+						// field's name, as go-fast-rtf and go-fast-odf
+						// give theirs. Where its data cannot be read, the
+						// list is counted.
 						if strings.HasPrefix(code, "FORMDROPDOWN") {
-							if r.unread == nil {
-								r.unread = map[string]int{}
-							}
-							r.unread[unit.UnreadDropDowns]++
+							r.dropDown(&f)
 						}
-						r.codes = append(r.codes, code)
 					}
 				}
 				continue
@@ -817,6 +823,11 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 						f = &r.fields[k]
 						break
 					}
+				}
+				if u == chPicture && c.spec && c.data && c.hasPic {
+					// The data of a form field: where it is in the Data
+					// stream.
+					f.ffdata, f.hasFF = c.pic, true
 				}
 				if u >= 0x20 && !c.spec && u < 0xD800 {
 					if len(f.code) < maxFieldCode {
@@ -938,6 +949,35 @@ func (r *reader) equation(a attrs, id uint32) bool {
 	r.unmappedEq += eq.unmapped
 	r.removed += eq.removed
 	return true
+}
+
+// dropDown gives the entries of a drop-down form field as a choices note
+// with the field's name, or counts the list where its data cannot be read.
+func (r *reader) dropDown(f *field) {
+	if f.hasFF {
+		if ff, ok := readFormField(r.d.dataStream(), f.ffdata); ok && ff.kind == 2 {
+			var lines []string
+			for _, e := range ff.entries {
+				if e, _ = clean.String([]byte(e), clean.Prose); e != "" {
+					lines = append(lines, e)
+				}
+			}
+			if len(lines) == 0 {
+				return
+			}
+			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: strings.Join(lines, "\n"),
+				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteChoices}}
+			if name, _ := clean.String([]byte(ff.name), clean.Prose); name != "" {
+				b.Attrs[gofastcore.AttrField] = r.lost.Name(name)
+			}
+			r.choices = append(r.choices, b)
+			return
+		}
+	}
+	if r.unread == nil {
+		r.unread = map[string]int{}
+	}
+	r.unread[unit.UnreadDropDowns]++
 }
 
 // isGraph reports whether a field's code embeds a Microsoft Graph chart
@@ -1227,6 +1267,10 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode}})
 	}
 	r.codes = r.codes[:0]
+	for _, b := range r.choices {
+		add(b)
+	}
+	r.choices = r.choices[:0]
 	// Pictures in the line of the text.
 	for _, pic := range r.pics {
 		if b, ok := r.inline(pic.at, pic.include, pic.href); ok {

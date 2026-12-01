@@ -9,6 +9,13 @@ minor version may change the API.
 
 ### Added
 
+- A drop-down form field of a Word document gives its entries as a
+  `choices` note after its paragraph, one per line, with the field's name
+  in `field`, from its form field data, as go-fast-rtf and go-fast-odf
+  give theirs; what was chosen is the field's result, text, as before.
+  They were counted in `input.unread_content`, as they still are where
+  the data cannot be read. In the corpus 7 development documents gain 17
+  lists.
 - A Microsoft Graph chart embedded in a Word document (`EMBED
   MSGraph.Chart.8`) is read in place from its datasheet, as on a slide: a
   chart table after the paragraph where its picture stands, in place of

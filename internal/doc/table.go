@@ -94,14 +94,29 @@ func (t *tableBuilder) row(def []byte, header, hidden bool) {
 			for i := range r.edges {
 				r.edges[i] = int16(le.Uint16(b[2*i:]))
 			}
-			b = b[2*(n+1):]
-			r.flags = make([]uint16, n)
-			for i := 0; i < n && 20*i+2 <= len(b); i++ {
-				r.flags[i] = le.Uint16(b[20*i:])
-			}
+			r.flags = cellFlags(def)
 		}
 	}
 	t.rows = append(t.rows, r)
+}
+
+// cellFlags returns the flags of the cells of a row's definition, or
+// nil where it has none.
+func cellFlags(def []byte) []uint16 {
+	if len(def) < 3 {
+		return nil
+	}
+	n := int(def[2])
+	b := def[3:]
+	if len(b) < 2*(n+1) {
+		return nil
+	}
+	b = b[2*(n+1):]
+	flags := make([]uint16, n)
+	for i := 0; i < n && 20*i+2 <= len(b); i++ {
+		flags[i] = le.Uint16(b[20*i:])
+	}
+	return flags
 }
 
 // block makes the table's block. ok is false for a table with no text.

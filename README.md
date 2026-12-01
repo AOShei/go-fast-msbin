@@ -14,7 +14,7 @@ limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
 |---|---|---|---|
 | Excel 97-2003 (BIFF8), Excel 5/95 (BIFF5) | `.xls`, `.xlt`, `.xla` | `xls` | read |
 | Word 97-2003 | `.doc`, `.dot` | `doc` | read |
-| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes, lists of bullets; hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans` (a run's and its character style's, not its paragraph style's). Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes, comments, headers and footers (comments and headers or footers with text are counted in `input.unread_content`, until the Word 6 specification is to hand) |
+| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes, lists of bullets (in a table cell the bullet is text of the cell); hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans` (a run's and its character style's, not its paragraph style's). Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes, comments, headers and footers (comments and headers or footers with text are counted in `input.unread_content`, until the Word 6 specification is to hand) |
 | PowerPoint 97-2003 | `.ppt`, `.pps`, `.pot` | `ppt` | read |
 
 What is read:
@@ -56,7 +56,11 @@ What is read:
   empty paragraph of the Horizontal Line style in the body is a
   `thematic_break`, and so is Word's horizontal line, a shape marked one,
   as go-fast-ooxml and go-fast-rtf give it); tables with merged
-  cells and header rows; footnotes and endnotes with their numbers (in the format, from the first number and restarting as the document and its sections say, as go-fast-ooxml numbers them);
+  cells and header rows (a list item in a cell keeps its label as text
+  of the cell, the label alone where the item has no text, as Word shows
+  a numbered column; one in a cell merged into the one above it is
+  neither numbered nor counted, as Word shows it; in the body an item
+  with only its label gives no block); footnotes and endnotes with their numbers (in the format, from the first number and restarting as the document and its sections say, as go-fast-ooxml numbers them);
   comments (with their dates where the file keeps them, Word 2002 on);
   tracked deletions as notes; the results of fields as text and
   their codes as notes; the entries of a drop-down form field as a

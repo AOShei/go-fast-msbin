@@ -60,9 +60,13 @@ type DocStyle struct {
 // the texts of its footnotes, each referred to by a character 0x02 in
 // the main text, in order.
 type DocFile struct {
-	Styles    []DocStyle
-	Main      []DocPara
-	Footnotes [][]DocPara
+	Styles []DocStyle
+	// Lists and ListOverrides are the list table with its levels
+	// (PlfLst) and the overrides that paragraphs name (PlfLfo), as they
+	// stand in the table stream.
+	Lists, ListOverrides []byte
+	Main                 []DocPara
+	Footnotes            [][]DocPara
 	// Header is the paragraphs of the header of the odd pages of the
 	// first section.
 	Header []DocPara
@@ -525,6 +529,8 @@ func WordStreams(d DocFile) map[string][]byte {
 	put(58, hdrTxbx)
 	put(12, bteChpx)
 	put(13, btePapx)
+	put(73, d.Lists)
+	put(74, d.ListOverrides)
 	// The piece table: one piece, or those given, after the lists of
 	// changes the pieces name.
 	pieces := d.Pieces

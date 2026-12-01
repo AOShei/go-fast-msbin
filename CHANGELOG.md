@@ -314,6 +314,31 @@ minor version may change the API.
 
 ### Fixed
 
+- **A list item in a table cell keeps its label as text of the cell,
+  even where the label is all the cell holds** (Andrew's decision; as
+  go-fast-rtf does): a numbered column, "1." to "84.", which Word shows.
+  Such a cell was empty, and a table whose only text was such labels
+  was not given. In the body an item with only its label still gives no
+  block, and still counts in its list.
+  - **Word 97 to 2003:** a list item in a cell merged into the one above
+    it is neither numbered nor counted, as Word shows the column (the
+    second merged cell of LibreOffice's tdf49102 test shows "2."); it
+    counted, so numbers after it ran on (1., 4., 7.).
+  - **Word 6/95:** a paragraph of a list of bullets in a cell keeps its
+    bullet, in front of its text or alone; it had none in a cell. A
+    numbered paragraph still has no number in this version.
+  - **In the corpus** (907 Word documents): 3 development and 2
+    held-out documents change, and nothing outside their tables. 11
+    empty cells gain their label (1 development, a bullet; 10 held
+    out); 3 development cells gain the number of an empty numbered
+    heading on a line before their text (7.4.15 before 7.4.16); the
+    table of LibreOffice's tdf49102 test is given, numbered 1. to 4.;
+    47 held-out cells of one document are numbered without the items
+    of merged cells; 3 held-out Word 6/95 cells gain their bullet in
+    front of their text. Against the .docx twins read by go-fast-ooxml,
+    all 60 changed held-out cells now match one of the twin's cells (18
+    did before).
+
 - In a Word document of Word 97 to 2003, footnotes and endnotes are
   numbered as the document says: in its format (Arabic, Roman, letters,
   Chicago's *, †, ‡, §), from its first number, restarting in each

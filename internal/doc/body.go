@@ -170,6 +170,9 @@ type reader struct {
 	codes    []string           // the codes of the fields that ended in it
 	choices  []gofastcore.Block // the entries of drop-down form fields that ended in it
 	inCell   bool               // it is in a table cell: its text is charged with the table
+	// merged says the paragraph is in a cell merged into the one above
+	// it, whose list items Word neither numbers nor shows a label for.
+	merged bool
 
 	// The properties of the run read last, by what they were made from.
 	lastStyle *style
@@ -270,6 +273,9 @@ func (r *reader) lines(from, to int64) (text string, spans []gofastcore.Span, di
 // paragraphs (flatten).
 func cellText(b *gofastcore.Block) string {
 	if b.Marker != "" && b.Kind != gofastcore.KindFootnote {
+		if b.Text == "" {
+			return b.Marker // a list item with no text: its label alone
+		}
 		return b.Marker + " " + b.Text
 	}
 	return b.Text
@@ -1352,8 +1358,14 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 	var out []gofastcore.Block
 	var tbl *tableBuilder
 	var pending []gofastcore.Block // what follows paragraphs of a table, given after it
+	// The flags of the cells of the table row being read and of the row
+	// before, read from the row's definition, which is on the mark that
+	// ends it, where a list item in a cell needs them.
+	var rowFlags, aboveFlags []uint16
+	rowKnown := false
 	t := &r.d.txt
 	flush := func() {
+		rowFlags, aboveFlags, rowKnown = nil, nil, false
 		if tbl != nil {
 			if b, ok := tbl.block(r); ok {
 				out = append(out, b)
@@ -1386,6 +1398,18 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		p, st := r.paraProps(min(end, limit-1))
 		inTable := p.inTable || p.itap > 0
 		r.inCell = inTable
+		r.merged = false
+		if inTable && p.itap <= 1 && !p.ttp && p.ilfo > 0 && p.ilfo != 0x07FF {
+			if !rowKnown {
+				rowFlags, rowKnown = r.rowFlags(cp, limit), true
+			}
+			at := 0
+			if tbl != nil {
+				at = len(tbl.cur)
+			}
+			r.merged = at < len(rowFlags) && rowFlags[at]&(tcVertMerge|tcVertRestart) == tcVertMerge &&
+				at < len(aboveFlags) && aboveFlags[at]&tcVertMerge != 0
+		}
 		r.chars(cp, end, st)
 		b, ok := r.finish(&p, st, cp, end)
 		notes := r.after(cp, end)
@@ -1415,6 +1439,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 				// The mark that ends the row has properties as any
 				// character has: hidden, it hides the row.
 				tbl.row(p.table, p.header, r.markHidden(end, st))
+				aboveFlags, rowFlags, rowKnown = cellFlags(p.table), nil, false
 			default:
 				tbl.text(cellText(&b), ok, b.Display)
 				if mark == chCell {
@@ -1508,6 +1533,27 @@ func (r *reader) markHidden(cp int64, st *style) bool {
 	return c.vanish
 }
 
+// rowFlags returns the flags of the cells of the table row that has
+// the paragraph at cp, from the definition on the mark that ends the
+// row, or nil where the row has none before limit.
+func (r *reader) rowFlags(cp, limit int64) []uint16 {
+	for cp < limit {
+		end, _ := r.paraEnd(cp, limit)
+		q, _ := r.paraProps(min(end, limit-1))
+		if !q.inTable && q.itap == 0 {
+			return nil
+		}
+		if q.ttp && q.itap <= 1 {
+			return cellFlags(q.table)
+		}
+		if end < cp {
+			return nil
+		}
+		cp = end + 1
+	}
+	return nil
+}
+
 // finish makes the block of the paragraph just read. ok is false for a
 // paragraph with no text, which is spacing.
 func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bool) {
@@ -1515,14 +1561,25 @@ func (r *reader) finish(p *pap, st *style, cp0, end int64) (gofastcore.Block, bo
 	before := r.bt.Removed
 	text, spans, display := r.bt.Finish()
 	r.removed += r.bt.Removed - before
-	listed := p.ilfo > 0 && p.ilfo != 0x07FF
+	// A list item in a cell merged into the one above it is neither
+	// counted nor labelled, as Word shows it.
+	listed := p.ilfo > 0 && p.ilfo != 0x07FF && !r.merged
 	if text == "" {
 		// An empty paragraph is spacing. A numbered one still counts in
-		// its list, as it does in Word. One of the Horizontal Line style
-		// in the body is a thematic break, as go-fast-core reads that
-		// style.
+		// its list, as it does in Word; in a table cell its label is
+		// text of the cell, as Word shows it (a column of numbers), and
+		// is given as a list item with no text, which only a cell uses.
+		// One of the Horizontal Line style in the body is a thematic
+		// break, as go-fast-core reads that style.
 		if listed {
-			r.label(p, st)
+			marker, ordered, ok := r.label(p, st)
+			if ok && marker != "" && r.inCell {
+				if !r.room.Take(len(marker)) {
+					r.cut = true
+					return gofastcore.Block{}, false
+				}
+				return gofastcore.Block{Kind: gofastcore.KindListItem, Ordered: ordered, Marker: marker, Display: display}, true
+			}
 		}
 		if st != nil && st.role == roleBreak && r.inBody() && r.room.Take(gofastcore.BlockCost) {
 			return gofastcore.Block{Kind: gofastcore.KindThematicBreak, Origin: gofastcore.OriginNative, Display: display}, true

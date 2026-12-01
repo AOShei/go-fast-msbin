@@ -546,13 +546,14 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			if tbl == nil {
 				tbl = &tableBuilder{}
 			}
-			if lastCell && text == "" {
+			cell := d.cellText6(fc, text, r.inNote)
+			if lastCell && cell == "" {
 				// The mark that ends the row: hidden, it hides the row.
 				tbl.row(nil, false, d.marks && d.hidden6(r.runG, &style))
 				lastCell = false
 			} else {
-				if text != "" && r.room.Take(len(text)) {
-					tbl.text(text, true, display)
+				if cell != "" && r.room.Take(len(cell)) {
+					tbl.text(cell, true, display)
 				}
 				tbl.cell()
 				lastCell = true
@@ -564,8 +565,8 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		lastCell = false
 		if tbl != nil && len(tbl.cur) > 0 {
 			// A paragraph inside a cell.
-			if text != "" && r.room.Take(len(text)) {
-				tbl.text(text, true, display)
+			if cell := d.cellText6(fc, text, r.inNote); cell != "" && r.room.Take(len(cell)) {
+				tbl.text(cell, true, display)
 			}
 			pending = append(pending, after(start, end, &style)...)
 			start = cp

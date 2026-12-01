@@ -141,24 +141,32 @@ type Deck struct {
 	damaged          []string
 	found            bool // the last edit was found by looking through the stream
 	docLost          warn.Lost
-	symbols          []symbol.Font         // of each font, if it is a symbol font
-	links            map[uint32]string     // the addresses of the links, by number
-	byRef            map[uint32]uint32     // the storage of each embedded object, by the number shapes name it by
-	graphs           map[uint32]bool       // the storages that hold a Microsoft Graph chart
-	equations        map[uint32]bool       // the storages that are said to hold an equation
-	unread           map[string]int        // content of kinds that are not read: sounds, videos
-	linked           int                   // pictures of the masters linked to files outside
-	programs         int                   // actions of the masters and the notes master that are active content
-	first            int                   // the number of the first slide
-	omitTitle        bool                  // title slides show no date, footer or number
-	slideHF, notesHF headFoot              // what slides and notes pages show at head and foot
-	fonts            []string              // the names of the fonts, by number
-	masters          map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
-	outline9         map[outlineKey][]auto // the automatic numbers of the outline's texts
-	paperHeight      float64               // of a notes page, in points; 0 where not said
-	notesMaster      []item                // what the notes master puts on every notes page, in its order
-	notesOnly        map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
-	media            map[uint32]bool       // the numbers shapes name sounds and videos by
+	symbols          []symbol.Font     // of each font, if it is a symbol font
+	links            map[uint32]string // the addresses of the links, by number
+	byRef            map[uint32]uint32 // the storage of each embedded object, by the number shapes name it by
+	graphs           map[uint32]bool   // the storages that hold a Microsoft Graph chart
+	equations        map[uint32]bool   // the storages that are said to hold an equation
+	unread           map[string]int    // content of kinds that are not read: sounds, videos
+	linked           int               // pictures of the masters linked to files outside
+	programs         int               // actions of the masters and the notes master that are active content
+	first            int               // the number of the first slide
+	omitTitle        bool              // title slides show no date, footer or number
+	slideHF, notesHF headFoot          // what slides and notes pages show at head and foot
+	// notesHFSaid says the presentation has a record of what notes pages
+	// show at head and foot (NotesHeadersFootersContainer). [MS-PPT]
+	// makes the record optional and says nothing of what holds without
+	// it; then nothing says the notes master's header and footer are
+	// not shown, and they are given as shown, as go-fast-ooxml gives
+	// them where a .pptx notes master has no p:hf (whose attributes are
+	// all true by default).
+	notesHFSaid bool
+	fonts       []string              // the names of the fonts, by number
+	masters     map[uint32]*master    // what each master gives its slides, by its number; 0 is the first
+	outline9    map[outlineKey][]auto // the automatic numbers of the outline's texts
+	paperHeight float64               // of a notes page, in points; 0 where not said
+	notesMaster []item                // what the notes master puts on every notes page, in its order
+	notesOnly   map[uint32]bool       // the storages of charts and equations shown on notes pages and on no slide
+	media       map[uint32]bool       // the numbers shapes name sounds and videos by
 	// mediaKind is the kind each sound or video of the list of objects
 	// is counted as in input.unread_content (sounds, videos), by its
 	// number; one shown on notes pages and on no slide is counted there
@@ -368,7 +376,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			case 3:
 				d.slideHF = readHeadFoot(r)
 			case 4:
-				d.notesHF = readHeadFoot(r)
+				d.notesHF, d.notesHFSaid = readHeadFoot(r), true
 			}
 		case rtSlideListWithText:
 			d.slideList(r)

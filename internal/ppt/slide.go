@@ -1278,12 +1278,12 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 				continue
 			}
 			// Shown where the presentation says; declared hidden where not.
-			kind, hidden = gofastcore.KindHeader, d.notesHF.flags&hfHeader == 0
+			kind, hidden = gofastcore.KindHeader, d.notesHFSaid && d.notesHF.flags&hfHeader == 0
 		case it.placeholder == phMasterFooter:
 			if own[1] {
 				continue
 			}
-			hidden = d.notesHF.flags&hfFooter == 0
+			hidden = d.notesHFSaid && d.notesHF.flags&hfFooter == 0
 		case it.placed && d.paperHeight > 0 && (it.at.y0+it.at.y1)/2 < d.paperHeight/2:
 			kind = gofastcore.KindHeader // text of its own, at the top of the page
 		}

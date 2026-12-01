@@ -1128,3 +1128,30 @@ func TestActionsCountedPerLink(tt *testing.T) {
 		tt.Errorf("on a master: %q", w.Message)
 	}
 }
+
+// A presentation with no record of what notes pages show at head and foot
+// (NotesHeadersFootersContainer, optional in [MS-PPT], which says nothing
+// of what holds without it) gives the notes master's header and footer as
+// shown, as go-fast-ooxml gives them where a .pptx notes master has no
+// p:hf; with the record, they are hidden where it says so.
+func TestNotesHeaderFooterWithoutRecord(tt *testing.T) {
+	master := t.PPTShapes(
+		t.PPTShape{Top: 0, Left: 100, Right: 2000, Bottom: 200, Placeholder: 10, Text: t.PPTText(4, "Course 101")}.Bytes(),
+		t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Placeholder: 9, Text: t.PPTText(4, "Draft")}.Bytes(),
+	)
+	slide := pptSlide{outline: t.PPTText(0, "One"),
+		shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()},
+		notes:  t.PPTShapes(t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Say this.")}.Bytes()),
+		layout: 1}
+	without := pptDeck{notesMaster: master, slides: []pptSlide{slide}}
+	doc := mustExtract(tt, without.bytes(), nil)
+	wantLines(tt, "no record", slideLines(&doc.Parts[0]), []string{
+		"heading1 One", "note Say this. type=speaker", "header Course 101", "footer Draft",
+	})
+	// The record shows neither.
+	with := pptDeck{doc: [][]byte{t.PPTContainer(t.PPTHeadFoot, 4, t.PPTHeadFootAtom(0))}, notesMaster: master, slides: []pptSlide{slide}}
+	doc = mustExtract(tt, with.bytes(), nil)
+	wantLines(tt, "a record that shows neither", slideLines(&doc.Parts[0]), []string{
+		"heading1 One", "note Say this. type=speaker", "header hidden Course 101", "footer hidden Draft",
+	})
+}

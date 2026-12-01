@@ -95,7 +95,7 @@ What is read:
   as `header` and `footer`, then the notes master's header and footer
   (where the page has none of its own) and its own text, by whether it is
   in the upper or lower half of the page; a header or footer the
-  presentation does not show is declared `hidden`. Not given: the picture
+  presentation does not show is declared `hidden` (a presentation with no record of what notes pages show, which [MS-PPT] makes optional and gives no default for, shows them, as a .pptx notes master with no `p:hf` does). Not given: the picture
   of the slide, and the date and page-number placeholders, which Office
   fills in when it prints. Pictures, Microsoft Graph charts, sounds and
   videos and other embedded objects (equations among them) on a notes

@@ -133,6 +133,14 @@ minor version may change the API.
 
 ### Fixed
 
+- A presentation with no record of what its notes pages show at head and
+  foot (`NotesHeadersFootersContainer`) gives the notes master's header
+  and footer as shown, where they were declared `hidden`. [MS-PPT]
+  (2.4.15.6, v10.1 of 2024-11-12) makes the record optional and says
+  nothing of what holds without it; nothing then says they are not
+  shown, and a .pptx notes master with no `p:hf` shows them (its
+  attributes are true by default), as go-fast-ooxml gives them. With the
+  record, its flags decide, as before. No file of the corpus changes.
 - Pictures, Microsoft Graph charts, sounds and videos and other embedded
   objects on the notes master of a presentation are counted in
   `input.unread_content` by the kinds of a notes page ("picture in

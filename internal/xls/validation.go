@@ -155,7 +155,7 @@ func (sh *sheet) choices() []grid.Placed {
 		}
 		if !sh.room.Take(gofastcore.BlockCost + sb.Len() + where.Len()) {
 			if sh.g.Cut == "" {
-				sh.g.Cut = "the limit on the amount of text was reached"
+				sh.g.Cut = warn.TextLimit
 			}
 			break
 		}

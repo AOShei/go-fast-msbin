@@ -12,12 +12,16 @@ import (
 
 // ErrText is what a reader ends with when the document has taken all the
 // text it may hold (gofastcore.Limits.MaxTextBytes).
-var ErrText = errors.New("the limit on the amount of text was reached")
+var ErrText = errors.New(TextLimit)
+
+// TextLimit says the text budget ran out, worded by go-fast-core as in
+// every library; what it cut follows it in a message of its own.
+var TextLimit = gofastcore.TextLimitMessage("")
 
 // TextCut is the message of the limit.exceeded warning on a part cut off
 // for that reason; what stands for "part" is the kind of part.
 func TextCut(noun string) string {
-	return "the limit on the amount of text was reached; the " + noun + " is cut off there"
+	return gofastcore.TextLimitMessage("the " + noun + " is cut off there")
 }
 
 // Unmapped is the message of gofastcore.WarnTextUnmappedGlyphs: n codes of

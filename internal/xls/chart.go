@@ -608,7 +608,7 @@ func (sh *sheet) chartBlocks(ch *chart.Chart, row, col int32, placed, hidden boo
 	if cut {
 		sh.shapesFull = true
 		if sh.g.Cut == "" {
-			sh.g.Cut = "the limit on the amount of text was reached"
+			sh.g.Cut = warn.TextLimit
 		}
 	}
 }

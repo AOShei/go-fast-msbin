@@ -56,6 +56,8 @@ type File struct {
 	metaTo      int                  // to here
 	opened      []gofastcore.Warning // warnings about the document known when it was opened
 	projects    [][]string           // the storages that hold a VBA project
+	vba         int                  // VBA projects, said as active content
+	metaDamaged []string             // the property streams that could not be read to their end
 	objects     []embed.Object       // the embedded objects
 	wordData    []byte               // a Word document's data stream, where it had to be decrypted
 	deck        []byte               // a presentation's stream of records
@@ -175,14 +177,14 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 			"the compound file is damaged, and was read as far as it could be: "+clean.Label(cf.Damaged))
 	}
 	var ws []gofastcore.Warning
-	f.meta, ws = metadata(f.hasStream, f.stream)
+	f.meta, ws, f.metaDamaged = metadata(f.hasStream, f.stream)
 	f.metaFrom = len(f.opened)
 	f.opened = append(f.opened, ws...)
 	f.metaTo = len(f.opened)
 	f.projects = stored.Projects(cf)
-	if len(f.projects) > 0 {
-		warn(gofastcore.SeverityInfo, gofastcore.WarnInputActiveContent, "a VBA project (macros); its code is read as text into the stored part, and none of it is run")
-	}
+	// A VBA project is said with the document's other active content
+	// (vba), in one input.active_content.
+	f.vba = len(f.projects)
 	var past int64
 	f.objects, past = embed.Find(cf)
 	if past > 0 {
@@ -197,11 +199,22 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 	}
 	f.sess, f.clean = sess, !sess.src.Limited()
 	if deck, ok := sess.src.(*ppt.Deck); ok && deck.Macros() && len(f.projects) == 0 {
-		warn(gofastcore.SeverityInfo, gofastcore.WarnInputActiveContent, "a VBA project (macros); its code is read as text into the stored part, and none of it is run")
+		f.vba = 1
 	}
 	f.parts, f.noun = sess.src.Len(), sess.src.Noun()
 	f.stored = sess.src.Stored()
 	return f, nil
+}
+
+// fileTally is what the file as a whole holds that is said with what its
+// parts give rise to, each shared code once: its VBA project (active
+// content) and the property streams that could not be read to their end.
+func (f *File) fileTally() *unit.Tally {
+	t := &unit.Tally{Damaged: f.metaDamaged}
+	if f.vba > 0 {
+		t.Active = []gofastcore.Active{unit.Count(unit.ActiveVBA, f.vba)}
+	}
+	return t
 }
 
 // warnCap is the message for the embedded objects past the bound on
@@ -657,7 +670,7 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 	tally.Warnings = lost.Warnings()
 	if res.Limited {
 		tally.Warnings = append(tally.Warnings, gofastcore.Warning{Code: gofastcore.WarnLimitExceeded, Severity: gofastcore.SeverityError,
-			Message: "the decompressed size limit was reached; the embedded files from there on are listed and not read"})
+			Message: gofastcore.DecodeLimitMessage("the embedded files from there on are listed and not read")})
 	}
 	f.mu.Lock()
 	f.handed = tally
@@ -995,7 +1008,8 @@ func (f *File) Document(ctx context.Context) (*gofastcore.Document, error) {
 	}
 	children, handed := f.hand(ctx, limited)
 	doc.Children = children
-	warnAll(doc, sess.src.Summary(append(tallies, handed)))
+	warnAll(doc, sess.src.Summary(append(tallies, handed, f.fileTally())))
+	doc.Warnings = oneEach(doc.Warnings)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -1089,12 +1103,36 @@ func (f *File) Warnings() []gofastcore.Warning {
 		warnAll(&doc, []gofastcore.Warning{f.capped(asked, len(selected))})
 	}
 	sess, tallies := f.known()
-	warnAll(&doc, sess.src.Summary(tallies))
-	return doc.Warnings
+	warnAll(&doc, sess.src.Summary(append(tallies[:len(tallies):len(tallies)], f.fileTally())))
+	return oneEach(doc.Warnings)
 }
 
 // warnAll adds ws to doc through Document.Warn, which bounds how many a
 // document keeps.
+// oneEach makes each shared code a single warning, as go-fast-core asks:
+// where the file and its reading raise one twice for different reasons
+// (a damaged compound file, and a presentation whose last edit had to be
+// looked for), they are one warning naming both, at the higher severity.
+// limit.exceeded is said once per bound, and stays as it is.
+func oneEach(ws []gofastcore.Warning) []gofastcore.Warning {
+	out := ws[:0:0]
+	at := map[string]int{}
+	for _, w := range ws {
+		if w.Code == gofastcore.WarnLimitExceeded || w.Code == gofastcore.WarnWarningsOmitted {
+			out = append(out, w)
+			continue
+		}
+		if i, ok := at[w.Code]; ok {
+			out[i].Message += "; " + w.Message
+			out[i].Severity = max(out[i].Severity, w.Severity)
+			continue
+		}
+		at[w.Code] = len(out)
+		out = append(out, w)
+	}
+	return out
+}
+
 func warnAll(doc *gofastcore.Document, ws []gofastcore.Warning) {
 	for _, w := range ws {
 		doc.Warn(w.Severity, w.Code, w.Message)

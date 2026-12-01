@@ -24,9 +24,7 @@ const linkedProperty = 0x01000000
 // streams: has says whether there is a stream of a name, and open opens
 // it. A stream that is missing gives nothing; one that is damaged gives
 // what could be read of it, and a warning.
-func metadata(has func(name string) bool, open func(name string) (unit.Stream, error)) (gofastcore.Metadata, []gofastcore.Warning) {
-	var m gofastcore.Metadata
-	var ws []gofastcore.Warning
+func metadata(has func(name string) bool, open func(name string) (unit.Stream, error)) (m gofastcore.Metadata, ws []gofastcore.Warning, damaged []string) {
 	var lost warn.Lost
 	removed, undecoded, custom := 0, 0, 0
 	text := func(v oleps.Value) string {
@@ -50,13 +48,13 @@ func metadata(has func(name string) bool, open func(name string) (unit.Stream, e
 		label := strings.TrimPrefix(name, "\x05")
 		s, err := open(name)
 		if err != nil {
-			ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnInputStreamDamaged, Severity: gofastcore.SeverityWarning, Message: propertyStream(label)})
+			damaged = append(damaged, propertyStream(label))
 			continue
 		}
 		data, cut, err := unit.ReadAll(s, oleps.MaxStream)
 		res := oleps.Read(data)
 		if res.Damaged || cut || err != nil {
-			ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnInputStreamDamaged, Severity: gofastcore.SeverityWarning, Message: propertyStream(label)})
+			damaged = append(damaged, propertyStream(label))
 		}
 		undecoded += res.Undecoded
 		lost.AddCut(warn.CapPropertyValue, res.ValuesCut, res.ValueBytes)
@@ -151,7 +149,7 @@ func metadata(has func(name string) bool, open func(name string) (unit.Stream, e
 		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnTextControlCharactersRemoved, Severity: gofastcore.SeverityInfo,
 			Message: fmt.Sprintf("%d in document properties", removed)})
 	}
-	return m, ws
+	return m, ws, damaged
 }
 
 // propertyStream is the message of input.stream_damaged for a stream of

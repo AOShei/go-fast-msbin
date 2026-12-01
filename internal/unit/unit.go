@@ -58,6 +58,9 @@ type Tally struct {
 	// hyperlinks; Programs, actions that start a program, open a file or
 	// run a macro.
 	External, Programs int
+	// Active is active content the part (or the document as a whole)
+	// holds, by kind: all of it is said in one input.active_content.
+	Active []gofastcore.Active
 	// Macros says the part is a sheet of macros.
 	Macros bool
 	// Limited says a limit cut the reading short, in this part or in
@@ -149,13 +152,35 @@ var unreadMany = map[string]string{
 	UnreadNotesMedia:    "audio or video clips in speaker notes",
 }
 
+// The kinds of active content, as input.active_content names them, the
+// same in every go-fast library (go-fast-ooxml names its the same).
+var (
+	ActiveVBA        = gofastcore.Active{One: "VBA project (macros)", Many: "VBA projects (macros)", Stored: true}
+	ActiveMacroSheet = gofastcore.Active{One: "macro sheet (Excel 4.0 macros)", Many: "macro sheets (Excel 4.0 macros)", Stored: true}
+	ActiveAction     = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro", Many: "actions that start a program, open a file or run a macro"}
+	ActiveDDE        = gofastcore.Active{One: "DDE field, which asks another program for data", Many: "DDE fields, which ask another program for data"}
+)
+
+// Count returns kind with the count n.
+func Count(kind gofastcore.Active, n int) gofastcore.Active {
+	kind.N = n
+	return kind
+}
+
 // Summarize turns what the tallies hold, and the names of what else could
-// not be read, into the warnings every format gives for it: links to
+// not be read, into the warnings every format gives for it: active
+// content (one warning for every kind, each tally's Active), links to
 // files outside, content of kinds that are not read, and what could not
-// be read to its end. Actions that start a program (Programs) and macro
-// sheets (Macros) are worded by the format that has them.
+// be read to its end.
 func Summarize(tallies []*Tally, damaged []string) []gofastcore.Warning {
 	var out []gofastcore.Warning
+	var active []gofastcore.Active
+	for _, t := range tallies {
+		active = append(active, t.Active...)
+	}
+	if msg := gofastcore.ActiveContentMessage(active); msg != "" {
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo, Message: msg})
+	}
 	unread := map[string]int{}
 	damaged = append([]string(nil), damaged...)
 	for _, t := range tallies {

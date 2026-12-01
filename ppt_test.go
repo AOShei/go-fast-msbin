@@ -447,7 +447,7 @@ func TestOpenFileAction(tt *testing.T) {
 		tt.Errorf("spans: %+v", b.Spans)
 	}
 	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-	if !ok || w.Message != "4 actions that start a program, open a file or run a macro; none was run" || w.Severity != gofastcore.SeverityInfo {
+	if !ok || w.Message != "4 actions that start a program, open a file or run a macro; none of it is run" || w.Severity != gofastcore.SeverityInfo {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); ok {
@@ -1107,7 +1107,7 @@ func TestActionsCountedPerLink(tt *testing.T) {
 		w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
 		want := strconv.Itoa(c.want) + " actions that start a program"
 		if c.want == 1 {
-			want = "1 action that starts a program, opens a file or runs a macro; none was run"
+			want = "1 action that starts a program, opens a file or runs a macro; none of it is run"
 		}
 		if !strings.HasPrefix(w.Message, want) {
 			tt.Errorf("%s: %q, want %q", c.name, w.Message, want)

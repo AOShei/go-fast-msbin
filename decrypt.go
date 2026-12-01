@@ -303,11 +303,11 @@ func (f *File) encryptedProperties(key *crypt.Key) {
 		}
 		return f.stream(name)
 	}
-	meta, ws := metadata(has, open)
+	meta, ws, broken := metadata(has, open)
 	if damaged {
-		ws = append(ws, gofastcore.Warning{Code: gofastcore.WarnInputStreamDamaged, Severity: gofastcore.SeverityWarning, Message: propertyStream(summaryStream)})
+		broken = append(broken, propertyStream(summaryStream))
 	}
-	f.meta = meta
+	f.meta, f.metaDamaged = meta, broken
 	f.opened = append(f.opened[:f.metaFrom:f.metaFrom], append(ws, f.opened[f.metaTo:]...)...)
 	f.metaTo = f.metaFrom + len(ws)
 }

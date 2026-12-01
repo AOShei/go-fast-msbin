@@ -59,6 +59,25 @@ minor version may change the API.
 
 ### Changed
 
+- **One warning per shared code, worded by go-fast-core v0.2.0.** Active
+  content is one `input.active_content` for the document, worded by
+  `ActiveContentMessage` with the kinds go-fast-ooxml names ("1 VBA
+  project (macros) (read as text into the stored part), 2 DDE fields,
+  which ask another program for data; none of it is run"); a workbook
+  with a VBA project and macro sheets gave two. The property streams that
+  could not be read to their end are named in the one
+  `input.stream_damaged` with the other streams ("2 streams could not be
+  read to their end (the property stream SummaryInformation, ...)"),
+  where each gave a warning of its own; `input.repaired` for a damaged
+  compound file and for a presentation's edits found by search is one
+  warning naming both. The text and decode budgets' `limit.exceeded` is
+  worded by `TextLimitMessage` and `DecodeLimitMessage` ("the limit on
+  text (Limits.MaxTextBytes) was reached; the sheet is cut off there").
+  In the corpus 162 development and 45 held-out files change wording;
+  16 development files lose a second `input.stream_damaged` and 3 a
+  second `input.repaired`, 1 a second `input.active_content`.
+- Requires `go-fast-core` v0.2.0 (schema 0.3).
+
 - Reading a presentation takes fewer instructions and allocations, with
   the same output: the reading order works in buffers the slide's reader
   keeps and sorts indices, not copies of the shapes; the fields of a text

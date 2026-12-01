@@ -207,7 +207,7 @@ func TestEncryptedPresentation(tt *testing.T) {
 	whole := streams["EncryptedSummary"]
 	streams["EncryptedSummary"] = whole[:len(whole)-30]
 	doc = opens(tt, "presentation with a damaged list", cfbtest.Compound(streams), "hello", "RC4 CryptoAPI")
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != "the property stream EncryptedSummary" || doc.Metadata.Title != "" && doc.Metadata.Title != "Kept from view" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != "1 stream could not be read to its end (the property stream EncryptedSummary)" || doc.Metadata.Title != "" && doc.Metadata.Title != "Kept from view" {
 		tt.Errorf("a damaged list: %+v, %+v", doc.Metadata, doc.Warnings)
 	}
 	// One that points outside the stream, or is noise: no more than that.

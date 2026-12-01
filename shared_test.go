@@ -151,7 +151,7 @@ func TestMetadataDamaged(t *testing.T) {
 	good := msbintest.PropertyStream(msbintest.Section{Format: msbintest.FmtSummary, CodePage: 1252, Props: []msbintest.Prop{
 		{ID: 2, Value: "The title"}, {ID: 4, Value: "The author"}}})
 	doc := mustExtract(t, cfbtest.Compound(with(wordFile(), map[string][]byte{"\x05SummaryInformation": good[:len(good)-6]})), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != "the property stream SummaryInformation" || doc.Metadata.Title != "The title" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputStreamDamaged); !ok || w.Message != "1 stream could not be read to its end (the property stream SummaryInformation)" || doc.Metadata.Title != "The title" {
 		t.Errorf("%+v, %+v", doc.Metadata, doc.Warnings)
 	}
 	// Every cut and every changed byte gives a valid document.

@@ -622,13 +622,14 @@ func (b *Book) Read(ctx context.Context, index int) *unit.Result {
 // about the document.
 func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	out := b.docLost.Warnings()
-	macros := false
+	macros := 0 // the macro sheets read
 	for _, t := range tallies {
-		macros = macros || t.Macros
+		if t.Macros {
+			macros++
+		}
 	}
-	if macros {
-		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputActiveContent, Severity: gofastcore.SeverityInfo,
-			Message: "macro sheets (Excel 4.0 macros); what their cells show is read, the macros are not"})
+	if macros > 0 {
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveMacroSheet, macros)}})
 	}
 	// The links to other workbooks are the document's, whichever sheets
 	// were read.

@@ -50,6 +50,7 @@ document there with a `limit.exceeded` warning; which, is in the table.
 | Cells of one table of a Word document | 4 million | fixed | The table is cut there, and said |
 | A formula turned back into text | 32 KiB | fixed | The formula is not read back, and counted in `input.unread_content` |
 | Points of one series of a chart; of all the series of a chart | 1 million; 2 million | fixed | Cut there, and said |
+| Levels of a chart's categories | 16 | fixed | The innermost are kept; the rest are left out, and said |
 | Embedded objects; the nesting of the storages of one | 4,096; 64 | fixed | Objects past the number are not listed; one nested deeper is listed and not handed on. Both are said |
 | VBA projects; modules of a project | 16; 4,096 | fixed | Those past it are not read, and said |
 | Nesting of fields in a Word document; of groups of shapes | 64 | fixed | What is deeper is read as text, or not read |

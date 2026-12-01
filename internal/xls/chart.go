@@ -429,34 +429,90 @@ func (sh *sheet) readChart() *chart.Chart {
 	// chart shows, as they show it; what the chart keeps of them is used
 	// where it does not say, or the cells are not this workbook's.
 	found := sh.lookup(series)
+	// cells gives the cells of a range in order, down a column or along a
+	// row: each level of it, the outermost first. A range of several
+	// columns and rows is categories in levels: where its points run down
+	// the columns, each column is a level; where they run along the rows,
+	// each row is. They run as the series' values do, in a column or in a
+	// row; where the values say neither, along the longer side, down for a
+	// square.
+	cells := func(r cellRange, values cellRange) [][]string {
+		at := r.at
+		down := true
+		switch v := values.at; {
+		case at.C1 == at.C0: // one column
+		case at.R1 == at.R0: // one row
+			down = false
+		case values.ok && v.C0 == v.C1 && v.R1 > v.R0: // values down a column
+		case values.ok && v.R0 == v.R1 && v.C1 > v.C0: // values along a row
+			down = false
+		default:
+			down = at.R1-at.R0 >= at.C1-at.C0
+		}
+		// The points along one side, the levels along the other.
+		p0, p1, l0, l1 := at.R0, at.R1, at.C0, at.C1
+		if !down {
+			p0, p1, l0, l1 = at.C0, at.C1, at.R0, at.R1
+		}
+		levels := int(l1 - l0 + 1)
+		if levels > warn.MaxChartLevels {
+			// The innermost levels are kept, as go-fast-ooxml keeps them.
+			sh.lost.Add(warn.CapChartLevels, int64(levels-warn.MaxChartLevels))
+			l0 = l1 - warn.MaxChartLevels + 1
+			levels = warn.MaxChartLevels
+		}
+		n := int(p1 - p0 + 1)
+		if n > chart.MaxPoints {
+			sh.lost.Add(warn.CapChartPoints, int64(n-chart.MaxPoints))
+			n = chart.MaxPoints
+		}
+		if levels*n > warn.MaxChartTotal {
+			sh.lost.Add(warn.CapChartTotal, 1)
+			n = warn.MaxChartTotal / levels
+		}
+		out := make([][]string, levels)
+		for l := range out {
+			level := make([]string, n)
+			for i := range level {
+				p, q := p0+int32(i), l0+int32(l)
+				if !down {
+					p, q = q, p
+				}
+				level[i] = found[cellKey{r.sheet, pos{p, q}}]
+			}
+			out[l] = level
+		}
+		return out
+	}
+	// Where a series says which cells its data is, the cells are what the
+	// chart shows, as they show it; what the chart keeps of them is used
+	// where it does not say, or the cells are not this workbook's.
 	data := func(i, kind int, format uint16) []string {
 		s := &series[i]
 		if r := s.refs[kind]; r.ok && found != nil {
-			// The cells in order: down a column, or along a row; of a
-			// range of several columns and rows the last column, which
-			// holds the innermost of several levels of categories.
-			at := r.at
-			if at.R1 > at.R0 && at.C1 > at.C0 {
-				at.C0 = at.C1
+			// The values of a range of several columns and rows are those
+			// of its last column.
+			if r.at.R1 > r.at.R0 && r.at.C1 > r.at.C0 {
+				r.at.C0 = r.at.C1
 			}
-			n := int(at.R1-at.R0+1) * int(at.C1-at.C0+1)
-			if n > chart.MaxPoints {
-				sh.lost.Add(warn.CapChartPoints, int64(n-chart.MaxPoints))
-				n = chart.MaxPoints
-			}
-			vals := make([]string, 0, n)
-			for row := at.R0; row <= at.R1 && len(vals) < n; row++ {
-				for col := at.C0; col <= at.C1 && len(vals) < n; col++ {
-					vals = append(vals, found[cellKey{r.sheet, pos{row, col}}])
-				}
-			}
-			return vals
+			return cells(r, cellRange{})[0]
 		}
-		points := cache[kind][uint16(i)]
-		if points == nil && kind == 2 {
+		return show(cache[kind][uint16(i)], format)
+	}
+	// The categories, in levels.
+	categories := func(i int, format uint16) [][]string {
+		s := &series[i]
+		if r := s.refs[2]; r.ok && found != nil {
+			return cells(r, s.refs[1])
+		}
+		points := cache[2][uint16(i)]
+		if points == nil {
 			points = cache[2][0] // the series share the categories of the first
 		}
-		return show(points, format)
+		if cats := show(points, format); cats != nil {
+			return [][]string{cats}
+		}
+		return nil
 	}
 	if len(datasheet) > 0 {
 		// A Microsoft Graph chart: its datasheet is its data. The first
@@ -505,7 +561,7 @@ func (sh *sheet) readChart() *chart.Chart {
 			for i, c := range across {
 				vals[i] = cell(r, c)
 			}
-			out.Series = append(out.Series, chart.Series{Name: cell(r, 0), Cats: cats, Vals: [][]string{vals}})
+			out.Series = append(out.Series, chart.Series{Name: cell(r, 0), Cats: [][]string{cats}, Vals: [][]string{vals}})
 		}
 		return &out
 	}
@@ -514,7 +570,7 @@ func (sh *sheet) readChart() *chart.Chart {
 			continue
 		}
 		ser := chart.Series{Name: s.name}
-		ser.Cats = data(i, 2, s.catFormat)
+		ser.Cats = categories(i, s.catFormat)
 		if vals := data(i, 1, s.valFormat); vals != nil {
 			ser.Vals = append(ser.Vals, vals)
 		} else {

@@ -33,7 +33,9 @@ What is read:
   parallel; the result does not depend on how many at a time.
   Beyond cells: formulas as text (`Options.Cells`), drop-down lists (`note`,
   `choices`), text boxes, pictures (`image`), charts (a `caption` and a
-  `table` with `role` `chart`, as go-fast-ooxml gives them), pivot tables
+  `table` with `role` `chart`, as go-fast-ooxml gives them: categories
+  taken from several columns of cells, or several rows, are levels, a
+  column of the table each, the outermost first), pivot tables
   (`role` `pivot`). The stored part has the defined names and the formulas
   of macro sheets. Links to other workbooks are `input.external_reference`.
   Not read: the records of a pivot cache whose source is gone, and the text

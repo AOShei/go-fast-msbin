@@ -25,6 +25,17 @@ minor version may change the API.
   declares them. A header or footer whose text is that of one that is
   shown is given once, as before, and is shown.
 
+### Fixed
+
+- A chart of a workbook whose categories are taken from several columns
+  of cells, or several rows, gives each as a level of categories, a
+  column of the table each, the outermost first, as go-fast-ooxml gives
+  the levels of the same chart in an .xlsx file. Before, only the last
+  column was given, which for categories along rows was not the
+  categories at all. The points run as the series' values do; up to 16
+  levels are read, the innermost, and the rest are counted in
+  `limit.exceeded`.
+
 ## [0.2.10] - 2026-11-30
 
 ### Changed

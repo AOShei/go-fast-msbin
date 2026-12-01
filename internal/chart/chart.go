@@ -9,6 +9,7 @@
 package chart
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/AOShei/go-fast-core"
@@ -43,7 +44,11 @@ type Chart struct {
 // values, as shown.
 type Series struct {
 	Name string
-	Cats []string
+	// Cats are the categories, in levels: one for most charts, several
+	// where the categories are taken from several columns (or rows) of
+	// cells, the outermost level first. Each level has a label for each
+	// point, empty where the cell is.
+	Cats [][]string
 	// Vals are the sets of values: one for most kinds; a bubble chart's
 	// sizes are a second.
 	Vals   [][]string
@@ -61,19 +66,21 @@ func (c *Chart) Kind(k string) {
 }
 
 // Table is a table of a chart's data: a header row with the names of the
-// series, a column of categories, and a column of values for each series.
+// series, a column of categories for each of their levels, the outermost
+// first, and a column of values for each series, as go-fast-ooxml gives
+// it.
 type Table struct {
 	Rows [][]string
 	// Filtered: the file declares the series filtered out of the chart.
 	Filtered bool
 }
 
-func sameCats(a, b []string) bool {
+func sameCats(a, b [][]string) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if a[i] != b[i] {
+		if !slices.Equal(a[i], b[i]) {
 			return false
 		}
 	}
@@ -106,11 +113,11 @@ func tables(list []Series, cut *bool) []Table {
 
 func table(group []*Series, hidden bool, cut *bool) Table {
 	cats := group[0].Cats
-	levels := 0
-	if len(cats) > 0 {
-		levels = 1
+	levels := len(cats)
+	n := 0
+	for _, level := range cats {
+		n = max(n, len(level))
 	}
-	n := len(cats)
 	cols := levels
 	for _, s := range group {
 		for k := range s.Vals {
@@ -133,8 +140,10 @@ func table(group []*Series, hidden bool, cut *bool) Table {
 	rows = append(rows, head)
 	for i := 0; i < n; i++ {
 		row := make([]string, cols)
-		if levels > 0 && i < len(cats) {
-			row[0] = cats[i]
+		for l, level := range cats {
+			if i < len(level) {
+				row[l] = level[i]
+			}
 		}
 		c := levels
 		for _, s := range group {

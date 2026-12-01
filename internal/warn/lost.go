@@ -49,6 +49,7 @@ const (
 	CapChartPoints
 	CapChartTitle
 	CapChartTotal
+	CapChartLevels
 	CapCharts
 	CapShapes
 	CapPictures
@@ -103,6 +104,7 @@ var caps = [numCaps]capInfo{
 	CapChartPoints:    {"chart points at an index past " + itoa(MaxChartPoints) + " were not read", "point", "points"},
 	CapChartTitle:     {"chart and series titles longer than " + itoa(MaxChartTitle) + " bytes were cut there", "title", "titles"},
 	CapChartTotal:     {"charts holding more than " + itoa(MaxChartTotal) + " points were cut there", "chart", "charts"},
+	CapChartLevels:    {"levels of chart categories past " + itoa(MaxChartLevels) + " were not read", "level", "levels"},
 	CapCharts:         {"charts of a sheet past " + itoa(MaxCharts) + " were not read", "chart", "charts"},
 	CapShapes:         {"shapes of a sheet with text past " + itoa(MaxShapes) + " were not read", "shape", "shapes"},
 	CapPictures:       {"pictures of the document past " + itoa(MaxPictures) + " were not read; shapes that show them are given with no picture", "picture", "pictures"},
@@ -149,6 +151,7 @@ const (
 	MaxChartPoints    = 1 << 20
 	MaxChartTitle     = 4096
 	MaxChartTotal     = 1 << 21
+	MaxChartLevels    = 16
 	MaxCharts         = 1 << 12
 	MaxSlides         = 1 << 16
 	MaxSlideShapes    = 1 << 14

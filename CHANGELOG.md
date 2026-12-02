@@ -7,6 +7,10 @@ minor version may change the API.
 
 ## [0.3.0] - 2026-12-02
 
+- **The command's message for an embedded file it does not read names
+  `gofast`**: such a file is listed with `child.unsupported`, and the
+  message now ends "the command gofast of github.com/AOShei/go-fast reads
+  embedded files of every go-fast format", as in every go-fast command.
 ### Added
 
 - **Excel: page headers and footers** (M10), as go-fast-ooxml gives a

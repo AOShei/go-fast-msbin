@@ -5,7 +5,7 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-02
 
 ### Added
 
@@ -264,8 +264,15 @@ minor version may change the API.
   embedded Office Open XML files with go-fast-ooxml at the commit that
   moved it to core v0.2.0 (a pseudo-version,
   v0.7.7-0.20261201190836-bb27233ba9e7): v0.7.6 imports core's package
-  `hidden`, which v0.2.0 removes. The release pins go-fast-ooxml's next
-  tag in its place.
+  `hidden`, which v0.2.0 removes. The release pins go-fast-ooxml v0.8.0
+  in its place.
+- **The command says where files of other formats are read.** An
+  embedded file that is neither a binary Office file nor an Office Open
+  XML file is still listed only (`child.unsupported`); the command's
+  documentation and the README now name the umbrella command `gofast` of
+  go-fast, which reads documents with files of other formats in them.
+  Library commands hand embedded files only to the extractors they
+  already import, one way (go-fast-core's README, Dependencies).
 - **Word list numbering is go-fast-core's `numbering`** (core v0.2.1),
   the engine go-fast-ooxml and go-fast-rtf count lists with too. This
   library still reads the list table and its overrides (PlfLst, PlfLfo)

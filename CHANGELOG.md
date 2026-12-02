@@ -8,6 +8,33 @@ minor version may change the API.
 ## [Unreleased]
 
 - **Requires Go 1.26** (was 1.25), the oldest Go release still supported, as every module of the series now does (go-fast-core's README, Series conventions: the minimum follows Go's supported releases). CI tests Go 1.26 and the latest stable release.
+- **Pins go-fast-core v0.2.4; the command writes its JSON with core's
+  `AppendJSON`** (`Document.AppendJSON` for the document's own fields
+  and what follows its parts, `Part.AppendJSON` and `Block.AppendJSON`
+  for each part and block, indented to the depth they stand at), in
+  place of `encoding/json`. Core has no call for a row of a table, so
+  the cells are written as before: as they are where they need no
+  escaping, through `encoding/json` where they do. The go-fast-ooxml pin
+  is unchanged. The command still writes a part at a time, a block at a
+  time and a table a row at a time, never the whole document's encoding,
+  and the output is the same bytes: the command at the previous main and
+  this one, run over the 2,531 .doc, .xls and .ppt files of the corpus
+  (the shared corpus has none) (one input indented; 40 inputs to a run,
+  one line each; with `-spans`, `-cells` and `-workers 4`; Markdown),
+  wrote the same standard output, standard error and exit status in all
+  5,260 runs of each. The command keeps one buffer from one document to
+  the next, dropped after a document that grew it past 64 MiB; it holds
+  about one block's encoding. Whole-command instructions (every
+  instruction of the process, one worker, each batch in runs of 100
+  files, the fewest of 5 rounds), against the previous main: .doc (908
+  files) −15.8%, .xls (1,112) −5.5%, .ppt (511) −15.6%. Of that, core
+  v0.2.4 with the command as it was gives −0.8%, −1.4% and −0.7%; the
+  JSON writing alone −15.1%, −4.2% and −15.0%. Peak resident memory, the
+  least of 5 runs: `large.xls` 94.5 MiB before and after, `large.doc`
+  69.6 to 67.6 MiB, the largest .ppt that reads (17 MB) 40.4 to 40.6
+  MiB, all with one worker; over each batch's runs, the largest peak
+  went from 75.8 to 78.0 MiB (.doc), 201.5 to 205.7 MiB (.xls) and 63.8
+  to 66.0 MiB (.ppt).
 
 ## [0.3.0] - 2026-12-02
 

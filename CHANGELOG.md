@@ -274,6 +274,20 @@ minor version may change the API.
   v0.2.1. Over the 907 Word documents of the corpus the output is byte
   for byte the same.
 
+- **A shape with a large table of properties is read in time in
+  proportion to it** (F3 of the second benchmark): each property of an
+  OfficeArt table (an OPT record, up to 4,095 properties) was looked for
+  among those read before it, so a large table took time in the square
+  of its size. Past 32 properties on a shape, a mark of the numbers it
+  has (a bitset, allocated once per reader) lets a new property be added
+  without a search; a property given again still keeps the later value.
+  Smaller tables are read as before. Measured in-process with one worker
+  (user-space instructions, base and head in turns, best of six rounds):
+  `001016.ppt` 16.00 to 3.66 million instructions (-77%), `003653.ppt`
+  5.17 to 2.61 million (-49%), the 510 presentations of the corpus -1.5%,
+  `large.ppt` unchanged (+0.08%, within the spread of the runs);
+  allocations of the batch +0.01%. The output of every file of the
+  corpus is byte for byte the same, with and without spans and images.
 - Reading a presentation takes fewer instructions and allocations, with
   the same output: the reading order works in buffers the slide's reader
   keeps and sorts indices, not copies of the shapes; the fields of a text

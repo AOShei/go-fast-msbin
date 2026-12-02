@@ -123,9 +123,20 @@ const (
 // bytes besides. A shape has a few dozen at most, so they are kept in a
 // slice, which Reset empties for the next shape without giving it back:
 // one Props read shape after shape allocates nothing once it has grown.
+// A table may hold up to 4,095 properties, though: once a shape has more
+// than linearProps, seen marks the numbers it has, so that a property not
+// yet there is added without a search through the others.
 type Props struct {
 	props []prop
+	seen  *[(maxPropID + 1) / 64]uint64 // allocated once, the first time it is needed
 }
+
+// maxPropID is the largest number of a property: fourteen bits.
+const maxPropID = 0x3FFF
+
+// linearProps is how many properties a shape has before their numbers
+// are marked in seen: below it, a search is as cheap as a mark.
+const linearProps = 32
 
 // prop is one property: its number, and the bytes of a property that has
 // them (data, with complex set).
@@ -146,6 +157,13 @@ func (p *Props) at(id uint16) *prop {
 	return nil
 }
 
+// unmark clears the marks of p's numbers.
+func (p *Props) unmark() {
+	for _, q := range p.props {
+		p.seen[q.id>>6] &^= 1 << (q.id & 63)
+	}
+}
+
 // ReadProps reads a table of properties (the body of an OPT record with
 // the given instance, which is the number of properties) into p, adding
 // to what p holds. A property read again takes its number from the later
@@ -155,10 +173,20 @@ func (p *Props) ReadProps(inst uint16, body []byte) {
 	if n*6 > len(body) {
 		n = len(body) / 6
 	}
+	if p.seen == nil && len(p.props)+n > linearProps {
+		p.seen = new([(maxPropID + 1) / 64]uint64)
+		for _, q := range p.props {
+			p.seen[q.id>>6] |= 1 << (q.id & 63)
+		}
+	}
+	if p.seen != nil {
+		p.readMarked(n, body)
+		return
+	}
 	data := body[n*6:]
 	for i := 0; i < n; i++ {
 		id, v := le.Uint16(body[i*6:]), le.Uint32(body[i*6+2:])
-		pid := id & 0x3FFF
+		pid := id & maxPropID
 		q := p.at(pid)
 		if q == nil {
 			p.props = append(p.props, prop{id: pid})
@@ -170,6 +198,34 @@ func (p *Props) ReadProps(inst uint16, body []byte) {
 		}
 		// A property with a value of bytes: the number is their length,
 		// and they follow the table in the order of the properties.
+		size := int(min(uint64(v), uint64(len(data))))
+		q.data, q.complex = data[:size], true
+		data = data[size:]
+	}
+}
+
+// readMarked is ReadProps for a shape whose numbers seen marks: a
+// property not yet there is added without a search through the others.
+func (p *Props) readMarked(n int, body []byte) {
+	data := body[n*6:]
+	for i := 0; i < n; i++ {
+		id, v := le.Uint16(body[i*6:]), le.Uint32(body[i*6+2:])
+		pid := id & maxPropID
+		w, bit := &p.seen[pid>>6], uint64(1)<<(pid&63)
+		var q *prop
+		if *w&bit != 0 {
+			q = p.at(pid) // there is one already
+		} else {
+			*w |= bit
+		}
+		if q == nil {
+			p.props = append(p.props, prop{id: pid})
+			q = &p.props[len(p.props)-1]
+		}
+		q.v = v
+		if id&0x8000 == 0 {
+			continue
+		}
 		size := int(min(uint64(v), uint64(len(data))))
 		q.data, q.complex = data[:size], true
 		data = data[size:]
@@ -243,6 +299,9 @@ const blipLinkToFile = 0x8
 
 // Reset empties p for another shape.
 func (p *Props) Reset() {
+	if p.seen != nil {
+		p.unmark()
+	}
 	clear(p.props) // what the bytes held is let go
 	p.props = p.props[:0]
 }

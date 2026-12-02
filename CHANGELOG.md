@@ -8,13 +8,17 @@ minor version may change the API.
 ## [Unreleased]
 
 - **Requires Go 1.26** (was 1.25), the oldest Go release still supported, as every module of the series now does (go-fast-core's README, Series conventions: the minimum follows Go's supported releases). CI tests Go 1.26 and the latest stable release.
-- **Pins go-fast-core v0.2.4; the command writes its JSON with core's
+- **Pins go-fast-core v0.2.5; the command writes its JSON with core's
   `AppendJSON`** (`Document.AppendJSON` for the document's own fields
   and what follows its parts, `Part.AppendJSON` and `Block.AppendJSON`
   for each part and block, indented to the depth they stand at), in
-  place of `encoding/json`. Core has no call for a row of a table, so
-  the cells are written as before: as they are where they need no
-  escaping, through `encoding/json` where they do. The go-fast-ooxml pin
+  place of `encoding/json`, and the cells of a table with core's
+  `AppendJSONString` (v0.2.5), straight into the output's buffer, so the
+  whole document is in the form `AppendJSON` writes on every toolchain
+  (built by Go 1.26, `encoding/json` would write a byte that is not
+  UTF-8 in a cell as `\ufffd`, and U+FFFD everywhere else). The command
+  no longer encodes with `encoding/json`, and the program is about 1 MB
+  smaller. The go-fast-ooxml pin
   is unchanged. The command still writes a part at a time, a block at a
   time and a table a row at a time, never the whole document's encoding,
   and the output is the same bytes: the command at the previous main and
@@ -34,7 +38,11 @@ minor version may change the API.
   69.6 to 67.6 MiB, the largest .ppt that reads (17 MB) 40.4 to 40.6
   MiB, all with one worker; over each batch's runs, the largest peak
   went from 75.8 to 78.0 MiB (.doc), 201.5 to 205.7 MiB (.xls) and 63.8
-  to 66.0 MiB (.ppt).
+  to 66.0 MiB (.ppt). The cells written with `AppendJSONString` in place
+  of `encoding/json` (measured last, against the main that already had
+  the rest): writing the rows of every sheet of the .xls batch (22.1
+  million cells) takes the same instructions (+0.1%), the whole command
+  .doc −1.1%, .xls −0.2%, .ppt −0.9%; the same bytes in all 5,260 runs.
 
 ## [0.3.0] - 2026-12-02
 

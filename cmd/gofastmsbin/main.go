@@ -124,7 +124,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		opts.Parts = gofastcore.PartRange{First: a, Last: b}
 	}
 	extractor := &gofastmsbin.Extractor{MaxCells: *maxCells}
-	opts.Child = children(extractor)
+	opts.Child = pointToGofast(children(extractor))
 
 	// The inputs: the files named, and the Office files in the
 	// directories named.
@@ -333,3 +333,22 @@ func children(extractor *gofastmsbin.Extractor) gofastcore.ChildFunc {
 		return nil, fmt.Errorf("gofastmsbin: an embedded file that is neither a binary Office file nor an Office Open XML file: %w", gofastcore.ErrUnsupported)
 	}
 }
+
+// pointToGofast ends the message of an embedded file the command does not
+// read (ErrUnsupported, listed with child.unsupported) by naming the
+// command that reads it: library commands read their own formats, and the
+// formats of the extractors they import one way (go-fast-core's README,
+// Dependencies).
+func pointToGofast(child gofastcore.ChildFunc) gofastcore.ChildFunc {
+	return func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
+		doc, err := child(ctx, name, mime, r, size, o)
+		if errors.Is(err, gofastcore.ErrUnsupported) {
+			err = fmt.Errorf("%w; %s", err, readByGofast)
+		}
+		return doc, err
+	}
+}
+
+// readByGofast ends the message of an embedded file the command does not
+// read.
+const readByGofast = "the command gofast of github.com/AOShei/go-fast reads embedded files of every go-fast format"

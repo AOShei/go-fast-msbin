@@ -231,7 +231,7 @@ func TestMacros(t *testing.T) {
 		}
 		b := blocks[0]
 		if b.Kind != gofastcore.KindCode || b.Text != "Attribute VB_Name = \"Module1\"\nSub Hello()\n    MsgBox \"Café\"\nEnd Sub" ||
-			b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Attrs[gofastcore.AttrName] != "Module1" || b.Attrs[gofastcore.AttrLanguage] != "vba" {
+			b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Attrs[gofastcore.AttrName] != "Module1" || b.Language != "vba" {
 			t.Errorf("%s: %+v", name, b)
 		}
 		if blocks[1].Attrs[gofastcore.AttrName] != "ThisDocument" {

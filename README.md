@@ -197,7 +197,7 @@ What is read:
   `name` ("Checked By: Someone"). Text is decoded from the code page the
   stream names.
 - **Macros**: a VBA project is `input.active_content`, and the source of each
-  module is a `code` block in the stored part (`stored` `macro`, `language`
+  module is a `code` block in the stored part (`stored` `macro`, `Language`
   `vba`). Nothing is run.
 - **Embedded files** (`Children`, through `Options.Child`): a file wrapped by
   the object packager, an Office Open XML package, the content another

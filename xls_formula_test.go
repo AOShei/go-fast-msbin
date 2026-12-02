@@ -135,7 +135,7 @@ func TestMacroSheet(tt *testing.T) {
 		tt.Fatalf("%d parts", len(doc.Parts))
 	}
 	b := doc.Parts[2].Blocks[0]
-	if b.Kind != gofastcore.KindCode || b.Attrs[gofastcore.AttrLanguage] != "excel4" || b.Attrs[gofastcore.AttrName] != "Macro1" ||
+	if b.Kind != gofastcore.KindCode || b.Language != "excel4" || b.Attrs[gofastcore.AttrName] != "Macro1" ||
 		b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro {
 		tt.Errorf("%+v", b)
 	}

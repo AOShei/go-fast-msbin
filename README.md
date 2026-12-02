@@ -5,7 +5,7 @@ Extracts the binary Office formats (Word `.doc`, Excel `.xls` and PowerPoint
 model, [`gofastcore.Document`](https://github.com/AOShei/go-fast-core).
 Standard library and go-fast modules only.
 
-**Status: v0.2.10.** The three
+**Status: v0.3.0 (2026-12-02), on go-fast-core v0.2.2 (schema 0.3).** The three
 formats are read, encrypted files with their password.
 [`SECURITY.md`](SECURITY.md) says what a hostile file cannot do and lists the
 limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
@@ -328,7 +328,7 @@ only; a program that uses it decides what reads embedded files, through
 | Path | Content |
 |---|---|
 | `extract.go`, `file.go` | The public entry points: `Extract`, `ExtractFile`, `Extractor`; `Open` and `File`, for a part at a time |
-| `cmd/gofastmsbin` | The command: JSON, Markdown or text for files and directories; embedded Office Open XML files read with go-fast-ooxml |
+| `cmd/gofastmsbin` | The command: JSON, Markdown or text for files and directories; embedded Office Open XML files read with go-fast-ooxml; files of other formats are listed only (the umbrella command `gofast` of [go-fast](https://github.com/AOShei/go-fast) reads them) |
 | `internal/xls` | The Excel reader: records, shared strings, cell formats, sheets, formulas, lists, shapes, charts |
 | `internal/doc` | The Word reader: pieces, properties, styles, lists, tables, notes, fields, text boxes, pictures; Word 6/95 |
 | `internal/ppt` | The PowerPoint reader: edits and the persist directory, masters and their text styles, slides, shapes, text, notes, comments |

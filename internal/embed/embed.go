@@ -120,11 +120,11 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 		name, mime, size := obj.Name, obj.MIME, obj.Size
 		if opts == nil || opts.Child == nil {
 			// Listed, not read: there is nobody to read it.
-			res.Children = append(res.Children, opts.ExtractChild(ctx, name, mime, nil, size))
+			res.add(o, opts.ExtractChild(ctx, name, mime, nil, size))
 			continue
 		}
 		if !read || res.Limited || ctx.Err() != nil {
-			res.Children = append(res.Children, listed(name, mime, size))
+			res.add(o, listed(name, mime, size))
 			continue
 		}
 		left := int64(1) << 62
@@ -139,11 +139,11 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 		case err == nil:
 		case errors.Is(err, cfb.ErrDeep):
 			res.Deep++
-			res.Children = append(res.Children, listed(name, mime, size))
+			res.add(o, listed(name, mime, size))
 			continue
 		case errors.Is(err, cfb.ErrLimit):
 			res.Limited = true
-			res.Children = append(res.Children, listed(name, mime, size))
+			res.add(o, listed(name, mime, size))
 			continue
 		default:
 			// What was read before the damage, if anything, is handed on.
@@ -154,12 +154,12 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 		}
 		if !decoded.Take(int64(len(data))) {
 			res.Limited = true
-			res.Children = append(res.Children, listed(name, mime, size))
+			res.add(o, listed(name, mime, size))
 			continue
 		}
 		// data is the object's own: Read makes it (or writes the storage
 		// out) for this call, and nothing writes into it again.
-		res.Children = append(res.Children, opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data))))
+		res.add(o, opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data))))
 	}
 	return res
 }
@@ -172,4 +172,16 @@ func listed(name, mime string, size int64) *gofastcore.Document {
 	doc.Source.Name, doc.Source.MIME, doc.Source.Size = name, mime, size
 	doc.Warn(gofastcore.SeverityWarning, gofastcore.WarnChildNotExtracted, "a limit was reached before this file could be read")
 	return doc
+}
+
+// add adds a document handed on for obj, which stands in the compound file
+// as its storage (Source.Origin's Loc.Path, its path as the file names
+// it; the caller gives the part that embeds it, where it knows it).
+func (res *Result) add(obj Object, d *gofastcore.Document) {
+	if d != nil && d.Source.Origin == nil {
+		if path := strings.Join(obj.Path, "/"); path != "" && strings.IndexFunc(path, func(c rune) bool { return c < 0x20 || c == 0x7F }) < 0 {
+			d.Source.Origin = &gofastcore.ChildPlace{Loc: gofastcore.Location{Path: path}}
+		}
+	}
+	res.Children = append(res.Children, d)
 }

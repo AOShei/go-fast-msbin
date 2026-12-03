@@ -1229,3 +1229,27 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 	}
 	return d.slide(ctx, index)
 }
+
+// ObjectSlides returns, for each embedded object (by its ID, as Objects
+// gives it), the number of the first slide that shows it, from 1: where
+// it stands (Source.Origin). An object no slide shows is not in it.
+func (d *Deck) ObjectSlides() map[uint32]int {
+	out := map[uint32]int{}
+	for i, ref := range d.slides {
+		obj, ok := d.object(ref.persist)
+		if !ok || obj.Type != rtSlide {
+			continue
+		}
+		officeart.Walk(drawingOf(obj), func(c officeart.Rec, _ int) bool {
+			if c.Type == rtExObjRefAtom && len(c.Body) >= 4 {
+				if at, ok := d.byRef[le.Uint32(c.Body)]; ok {
+					if _, seen := out[at]; !seen {
+						out[at] = i + 1
+					}
+				}
+			}
+			return true
+		})
+	}
+	return out
+}

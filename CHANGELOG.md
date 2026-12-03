@@ -5,9 +5,9 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-03
 
-- **A macro's language is `Block.Language` (go-fast-core v0.3.0, schema 0.4)**, `"language"` on the block in JSON, where it was `Attrs["language"]`: VBA modules (`vba`) and Excel 4 macro sheets (`excel4`) in the stored part. The command needs a go-fast-ooxml release on core v0.3.0.
+- **A macro's language is `Block.Language` (go-fast-core v0.3.0, schema 0.4)**, `"language"` on the block in JSON, where it was `Attrs["language"]`: VBA modules (`vba`) and Excel 4 macro sheets (`excel4`) in the stored part. Pins go-fast-ooxml v0.10.0 for the command.
 
 ## [0.4.0] - 2026-12-02
 

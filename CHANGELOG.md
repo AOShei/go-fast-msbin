@@ -5,6 +5,11 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.5.2] - 2026-12-03
+
+- **Word 95 files with extended characters are read in full.** A Word 6 or 95 file whose header sets the flag fExtChar, saved with a piece table, holds its text as Word 97 does: in UTF-16, but in a piece that says it is of bytes. Every piece was read as bytes, so such a file gave half its text, garbled (`poi/test-data/document/Bug51944.doc` of the corpus: 1,661 characters, against 3,294 now, word for word those of its LibreOffice twin but three, where the file holds the code units U+350D and U+1092, which LibreOffice shows as "5" and "’"). Characters past ASCII and pairs of surrogates are read as they are; runs, paragraphs and notes, whose places count characters, fall where they should (`TestWord6WideText`). A file without that flag, or without a piece table, is read as before: no other `.doc` of the corpus changes (dev and held-out, held-out run and counted only).
+- **Word 6 and 95 text is read faster**: the piece that holds a character is looked for only past the end of the last one, not for each character. 17% fewer instructions over the corpus's other 33 dev Word 6/95 files; output unchanged.
+
 ## [0.5.1] - 2026-12-03
 
 - **Pins go-fast-core v0.3.1; embedded objects are handed over with `OwnedBytes`.** The file of an embedded object (of a Word file or an Excel workbook, read by core's `oleobject` into a buffer of its own) and an object of a presentation (expanded for the call, or a record of the presentation's stream, which is read into a buffer of its own and not written into after it is decrypted) are given to `Options.Child` as `gofastcore.OwnedBytes(data)` instead of `bytes.NewReader(data)`, so that go-fast-pdf reads an embedded PDF in place, without a second copy. The output is unchanged.

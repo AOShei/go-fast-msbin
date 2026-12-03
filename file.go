@@ -732,7 +732,10 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 			if o.Data == nil || !handing {
 				res.Children = append(res.Children, f.opts.ExtractChild(ctx, name, mime, nil, o.Size))
 			} else {
-				res.Children = append(res.Children, f.opts.ExtractChild(ctx, name, mime, bytes.NewReader(o.Data), o.Size))
+				// o.Data is expanded for this call, or is a record of the
+				// presentation's stream, which is read into a buffer of
+				// its own and, once decrypted, never written into again.
+				res.Children = append(res.Children, f.opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(o.Data), o.Size))
 			}
 		}
 	}

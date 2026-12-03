@@ -5,6 +5,10 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.5.1] - 2026-12-03
+
+- **Pins go-fast-core v0.3.1; embedded objects are handed over with `OwnedBytes`.** The file of an embedded object (of a Word file or an Excel workbook, read by core's `oleobject` into a buffer of its own) and an object of a presentation (expanded for the call, or a record of the presentation's stream, which is read into a buffer of its own and not written into after it is decrypted) are given to `Options.Child` as `gofastcore.OwnedBytes(data)` instead of `bytes.NewReader(data)`, so that go-fast-pdf reads an embedded PDF in place, without a second copy. The output is unchanged.
+
 ## [0.5.0] - 2026-12-03
 
 - **A macro's language is `Block.Language` (go-fast-core v0.3.0, schema 0.4)**, `"language"` on the block in JSON, where it was `Attrs["language"]`: VBA modules (`vba`) and Excel 4 macro sheets (`excel4`) in the stored part. Pins go-fast-ooxml v0.10.0 for the command.

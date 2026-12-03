@@ -187,6 +187,10 @@ func FuzzWord(f *testing.F) {
 		Prcs:   [][]byte{msbintest.Sprm(0x0835, 1)},
 		Pieces: []msbintest.DocPiece{{CP: 0, Prm: 1}, {CP: 5, Prm: 0x5C<<1 | 1<<8}, {CP: 10, Prm: 0x56<<1 | 1<<8}, {CP: 17}, {CP: 23, Prm: 0x78<<1 | 1<<8}}})
 	f.Add(fast["WordDocument"], fast["1Table"])
+	// Word 95 with extended characters: UTF-16 pieces.
+	wide := msbintest.Word6Doc{Lid: 0x0409, Wide: true, Text: "Caf\u00e9 \U0001F600 \x13 PAGE \x14 7\x15 end.\x02\r",
+		Footnotes: []string{"\x02 note"}, Runs: []msbintest.Word6Run{{Len: 5}, {Len: 3, Chpx: []byte{94, 1}}}}.Stream()
+	f.Add(wide, []byte(nil))
 	f.Fuzz(func(t *testing.T, word, table []byte) {
 		if len(word)+len(table) > 1<<20 {
 			return

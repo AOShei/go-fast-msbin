@@ -31,6 +31,7 @@ type fib struct {
 // Flags of the FIB.
 const (
 	fibComplex   = 0x0004
+	fib6ExtChar  = 0x1000 // Word 6 and 95: the text has extended characters (Word 97: always set)
 	fibEncrypted = 0x0100
 	fibWhichTbl  = 0x0200
 )

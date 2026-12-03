@@ -426,7 +426,7 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 		any = any || sym || d.attrs6(s.g, style) != (attrs{})
 	}
 	if !any {
-		text, undecoded := charset.DecodeCodePage(d.cp, c.raw)
+		text, undecoded := d.decode6(c.raw)
 		r.undecoded += undecoded
 		text, removed := clean.String([]byte(text), clean.Prose)
 		r.removed += removed
@@ -456,7 +456,7 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 					end = from + k
 				}
 			}
-			text, undecoded := charset.DecodeCodePage(d.cp, c.raw[from:end])
+			text, undecoded := d.decode6(c.raw[from:end])
 			r.undecoded += undecoded
 			r.bt.AppendString(text, blocktext.Keep)
 			if end < to {
@@ -490,4 +490,13 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	text, spans, display = r.bt.Finish()
 	r.removed += r.bt.Removed - before
 	return text, spans, display
+}
+
+// decode6 decodes text gathered by story: in the document's code page, or
+// in a wide file, where it was gathered as UTF-8, as it is.
+func (d *Doc6) decode6(raw []byte) (string, int) {
+	if d.wide {
+		return string(raw), 0
+	}
+	return charset.DecodeCodePage(d.cp, raw)
 }

@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/blocktext"
@@ -33,6 +35,11 @@ type Doc6 struct {
 	opts   *gofastcore.Options
 	cfg    Config
 	cp     int // the code page of its text
+	// wide says the file has the flag fExtChar and a piece table, whose
+	// pieces are then as in Word 97: UTF-16 but where a piece says it is
+	// of bytes (some files of Word 95 hold their text so). Its text is
+	// gathered as UTF-8.
+	wide   bool
 	pieces []piece
 	bins   bins6
 	// The pages of the properties of characters, the styles' own, and
@@ -168,10 +175,13 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	d.ccpAtn, d.ccpEdn = long(fib6CcpText+16), long(fib6CcpText+20)
 	total := d.ccpText + d.ccpFtn + d.ccpHdd + long(fib6CcpText+12) + d.ccpAtn + d.ccpEdn + long(fib6CcpText+24) + long(fib6CcpText+28)
 	fcMin := int64(le.Uint32(stream[fib6FcMin:]))
-	if le.Uint16(stream[10:])&fibComplex != 0 {
-		// Saved fast: a piece table, whose pieces are where they say.
+	if flags := le.Uint16(stream[10:]); flags&fibComplex != 0 {
+		// Saved fast: a piece table, whose pieces are where they say: of
+		// bytes, but in a file with extended characters, where they are
+		// as in Word 97.
+		d.wide = flags&fib6ExtChar != 0
 		var damaged bool
-		d.pieces, _, damaged = readPieces(part(fib6Clx), int64(len(stream)), true)
+		d.pieces, _, damaged = readPieces(part(fib6Clx), int64(len(stream)), !d.wide)
 		if damaged || len(d.pieces) == 0 {
 			d.damaged = append(d.damaged, "the piece table")
 		}
@@ -460,23 +470,46 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		out = append(out, pending...)
 		pending = nil
 	}
+	var p *piece // the piece of the last character, looked for again only past it
 	for n := 0; cp < limit && !r.cut; n++ {
 		if n&4095 == 4095 && r.ctx.Err() != nil {
 			break
 		}
-		p := d.find(cp)
-		if p == nil {
-			break
+		if p == nil || cp < p.cp || cp >= p.end() {
+			if p = d.find(cp); p == nil {
+				break
+			}
 		}
 		fc := p.fcOf(cp)
-		b := d.stream[fc]
-		cp++
+		// b is the character, or for one past ASCII in a wide file, 0 and
+		// the character in u (otherwise -1).
+		var b byte
+		u := rune(-1)
+		if p.narrow && !d.wide {
+			b = d.stream[fc]
+			cp++
+		} else {
+			b, u = d.char6(p, cp)
+			cp += int64(len16(u))
+		}
 		if d.marks && (fc < r.runFrom || fc >= r.runTo) {
 			g, from, to, ok := d.chpx6(fc)
 			if !ok {
 				g, from, to = nil, fc, fc+1
 			}
 			r.runG, r.runFrom, r.runTo, r.runGone = g, from, to, removed6(g)
+		}
+		if u >= 0 {
+			// Text, or of a field's code.
+			var e [utf8.UTFMax]byte
+			for _, c := range e[:utf8.EncodeRune(e[:], u)] {
+				if r.inCode() {
+					code = append(code, c)
+				} else {
+					put(c)
+				}
+			}
+			continue
 		}
 		switch {
 		case b == chFieldBeg:
@@ -697,4 +730,47 @@ func (t *tableBuilder) block6(r *reader6) (gofastcore.Block, bool) {
 		}
 	}
 	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: t.hideRows(tbl, declared)}, true
+}
+
+// char6 returns the character cp of the piece p: as b, a byte of the
+// code page; or, in a wide file, past ASCII, as u, with b 0 (u is -1
+// where b is the character). A character of two UTF-16 code units takes
+// both (len16).
+func (d *Doc6) char6(p *piece, cp int64) (b byte, u rune) {
+	fc := p.fcOf(cp)
+	if p.narrow {
+		b = d.stream[fc]
+		if !d.wide || b < utf8.RuneSelf {
+			return b, -1
+		}
+		// A piece of bytes in a wide file: in the document's code page.
+		text, _ := charset.DecodeCodePage(d.cp, []byte{b})
+		r, _ := utf8.DecodeRuneInString(text)
+		return 0, r
+	}
+	if fc+2 > int64(len(d.stream)) {
+		return 0, utf8.RuneError
+	}
+	c := le.Uint16(d.stream[fc:])
+	if c < utf8.RuneSelf {
+		return byte(c), -1
+	}
+	if utf16.IsSurrogate(rune(c)) {
+		if c < 0xDC00 && cp+1 < p.end() && fc+4 <= int64(len(d.stream)) {
+			if r := utf16.DecodeRune(rune(c), rune(le.Uint16(d.stream[fc+2:]))); r != utf8.RuneError {
+				return 0, r
+			}
+		}
+		return 0, utf8.RuneError
+	}
+	return 0, rune(c)
+}
+
+// len16 is how many characters (UTF-16 code units) u took: two for one
+// past the Basic Multilingual Plane, else one.
+func len16(u rune) int {
+	if u > 0xFFFF {
+		return 2
+	}
+	return 1
 }

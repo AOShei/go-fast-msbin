@@ -5,7 +5,7 @@ Extracts the binary Office formats (Word `.doc`, Excel `.xls` and PowerPoint
 model, [`gofastcore.Document`](https://github.com/AOShei/go-fast-core).
 Standard library and go-fast modules only.
 
-**Status: v0.5.1 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4).** The three
+**Status: v0.5.2 (2026-12-03), on go-fast-core v0.3.1 (schema 0.4).** The three
 formats are read, encrypted files with their password.
 [`SECURITY.md`](SECURITY.md) says what a hostile file cannot do and lists the
 limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
@@ -14,7 +14,7 @@ limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
 |---|---|---|---|
 | Excel 97-2003 (BIFF8), Excel 5/95 (BIFF5) | `.xls`, `.xlt`, `.xla` | `xls` | read |
 | Word 97-2003 | `.doc`, `.dot` | `doc` | read |
-| Word 6/95 | `.doc` | `doc` | text, headings, tables, footnotes, lists of bullets (in a table cell the bullet is text of the cell); hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans` (a run's and its character style's, not its paragraph style's). Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes, comments, headers and footers (comments and headers or footers with text are counted in `input.unread_content`, until the Word 6 specification is to hand) |
+| Word 6/95 | `.doc` | `doc` | text (in the code page of its language, or, in a file with extended characters, in UTF-16), headings, tables, footnotes, lists of bullets (in a table cell the bullet is text of the cell); hidden text and hidden rows declared; text a tracked change removed given as notes; formatting with `Options.Spans` (a run's and its character style's, not its paragraph style's). Not read: the numbers of numbered paragraphs (Word counts them; they are not in the file), links, field codes, comments, headers and footers (comments and headers or footers with text are counted in `input.unread_content`, until the Word 6 specification is to hand) |
 | PowerPoint 97-2003 | `.ppt`, `.pps`, `.pot` | `ppt` | read |
 
 What is read:

@@ -639,6 +639,11 @@ type Word6Doc struct {
 	// ChpxPage, where set, stands in place of the page of the
 	// characters' properties: bytes that may be no such page.
 	ChpxPage []byte
+	// Wide writes the text in UTF-16, as one piece of a piece table, with
+	// the flags fComplex and fExtChar set: as some files of Word 95 hold
+	// it. The text is then read as UTF-8, and the Len of Runs and Paras
+	// count characters (UTF-16 code units).
+	Wide bool
 }
 
 // Word6Stream returns the WordDocument stream of a document of Word 6 or
@@ -655,26 +660,50 @@ func Word6Stream(lid uint16, text string, footnotes ...string) []byte {
 func (d Word6Doc) Stream() []byte {
 	lid, text, footnotes := d.Lid, d.Text, d.Footnotes
 	le := binary.LittleEndian
+	// width is the bytes of a character; units the characters of s, and
+	// enc its bytes.
+	width := 1
+	units := func(s string) []uint16 {
+		u := make([]uint16, len(s))
+		for i := 0; i < len(s); i++ {
+			u[i] = uint16(s[i])
+		}
+		return u
+	}
+	if d.Wide {
+		width = 2
+		units = func(s string) []uint16 { return utf16.Encode([]rune(s)) }
+	}
+	count := func(s string) int { return len(units(s)) }
+	enc := func(s string) []byte {
+		if !d.Wide {
+			return []byte(s)
+		}
+		var out []byte
+		for _, u := range units(s) {
+			out = le.AppendUint16(out, u)
+		}
+		return out
+	}
 	const at = 0x400
 	b := make([]byte, at)
 	le.PutUint16(b, 0xA5DC)
 	le.PutUint16(b[2:], 104)
 	le.PutUint16(b[6:], lid)
 	le.PutUint32(b[0x18:], at)
-	le.PutUint32(b[0x34:], uint32(len(text)))
-	body := []byte(text)
+	le.PutUint32(b[0x34:], uint32(count(text)))
+	body := enc(text)
 	var refs, starts []uint32
-	for i := range body {
-		if body[i] == 0x02 {
+	for i, u := range units(text) {
+		if u == 0x02 {
 			refs = append(refs, uint32(i))
 		}
 	}
 	notes := 0
 	for _, f := range footnotes {
 		starts = append(starts, uint32(notes))
-		body = append(body, f...)
-		body = append(body, 0x0D)
-		notes += len(f) + 1
+		body = append(body, enc(f+"\r")...)
+		notes += count(f) + 1
 	}
 	le.PutUint32(b[0x38:], uint32(notes))
 	// The stories of the headers and footers, after the notes, each with
@@ -683,9 +712,8 @@ func (d Word6Doc) Stream() []byte {
 	headers := 0
 	for _, h := range d.Headers {
 		hdd = append(hdd, uint32(headers))
-		body = append(body, h...)
-		body = append(body, 0x0D)
-		headers += len(h) + 1
+		body = append(body, enc(h+"\r")...)
+		headers += count(h) + 1
 	}
 	le.PutUint32(b[0x3C:], uint32(headers))
 	b = append(b, body...)
@@ -702,13 +730,13 @@ func (d Word6Doc) Stream() []byte {
 		for i := 0; i < d.Comments; i++ {
 			cps = append(cps, uint32(i))
 		}
-		plc := append(U32(append(cps, uint32(len(text)))...), make([]byte, 20*d.Comments)...)
+		plc := append(U32(append(cps, uint32(count(text)))...), make([]byte, 20*d.Comments)...)
 		le.PutUint32(b[0x78:], uint32(len(b)))
 		le.PutUint32(b[0x7C:], uint32(len(plc)))
 		b = append(b, plc...)
 	}
 	if len(refs) > 0 {
-		ref := append(U32(refs...), U32(uint32(len(text)))...)
+		ref := append(U32(refs...), U32(uint32(count(text)))...)
 		for range refs {
 			ref = append(ref, U16(1)...)
 		}
@@ -744,13 +772,13 @@ func (d Word6Doc) Stream() []byte {
 		for _, r := range runs {
 			covered += r.Len
 		}
-		if covered < len(body) {
-			runs = append(append([]Word6Run(nil), runs...), Word6Run{Len: len(body) - covered})
+		if covered < len(body)/width {
+			runs = append(append([]Word6Run(nil), runs...), Word6Run{Len: len(body)/width - covered})
 		}
 		n, top, fc := len(runs), 510, at
 		le.PutUint32(p, uint32(fc))
 		for i, r := range runs {
-			fc += r.Len
+			fc += r.Len * width
 			le.PutUint32(p[4*(i+1):], uint32(fc))
 			if len(r.Chpx) > 0 {
 				top = (top - 1 - len(r.Chpx)) &^ 1
@@ -791,13 +819,13 @@ func (d Word6Doc) Stream() []byte {
 		for _, q := range paras {
 			covered += q.Len
 		}
-		if covered < len(body) {
-			paras = append(append([]Word6Para(nil), paras...), Word6Para{Len: len(body) - covered})
+		if covered < len(body)/width {
+			paras = append(append([]Word6Para(nil), paras...), Word6Para{Len: len(body)/width - covered})
 		}
 		n, top, fc := len(paras), 510, at
 		le.PutUint32(p, uint32(fc))
 		for i, q := range paras {
-			fc += q.Len
+			fc += q.Len * width
 			le.PutUint32(p[4*(i+1):], uint32(fc))
 			papx := append([]byte{0, 0}, q.Papx...)
 			if len(papx)%2 != 0 {
@@ -833,6 +861,17 @@ func (d Word6Doc) Stream() []byte {
 		le.PutUint32(b[0x60:], uint32(len(b)))
 		le.PutUint32(b[0x64:], uint32(len(stsh)))
 		b = append(b, stsh...)
+	}
+	if d.Wide {
+		// fComplex and fExtChar; the piece table: one piece, all the
+		// characters, at the text, its fc without the bit 0x40000000 that
+		// would say it is of bytes.
+		le.PutUint16(b[10:], le.Uint16(b[10:])|0x0004|0x1000)
+		plc := Cat(U32(0, uint32(len(body)/2)), U16(0), U32(at), U16(0))
+		clx := Cat([]byte{2}, U32(uint32(len(plc))), plc)
+		le.PutUint32(b[0x160:], uint32(len(b)))
+		le.PutUint32(b[0x164:], uint32(len(clx)))
+		b = append(b, clx...)
 	}
 	return b
 }

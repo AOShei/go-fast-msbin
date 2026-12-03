@@ -11,7 +11,6 @@
 package embed
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -158,7 +157,9 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 			res.Children = append(res.Children, listed(name, mime, size))
 			continue
 		}
-		res.Children = append(res.Children, opts.ExtractChild(ctx, name, mime, bytes.NewReader(data), int64(len(data))))
+		// data is the object's own: Read makes it (or writes the storage
+		// out) for this call, and nothing writes into it again.
+		res.Children = append(res.Children, opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(data), int64(len(data))))
 	}
 	return res
 }

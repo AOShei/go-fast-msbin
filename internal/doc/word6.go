@@ -580,6 +580,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			if tbl == nil {
 				tbl = &tableBuilder{}
 			}
+			tbl.place(start, cp)
 			cell := d.cellText6(fc, text, r.inNote)
 			if lastCell && cell == "" {
 				// The mark that ends the row: hidden, it hides the row.
@@ -599,6 +600,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		lastCell = false
 		if tbl != nil && len(tbl.cur) > 0 {
 			// A paragraph inside a cell.
+			tbl.place(start, cp)
 			if cell := d.cellText6(fc, text, r.inNote); cell != "" && r.room.Take(len(cell)) {
 				tbl.text(cell, true, display)
 			}
@@ -612,7 +614,9 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				r.cut = true
 				break
 			}
-			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display}
+			// Its characters, the mark that ends it included.
+			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display,
+				Loc: gofastcore.Location{Chars: start, CharsLength: cp - start}}
 			// A paragraph of a list of bullets: its bullet. A numbered
 			// paragraph has no number here (word6list.go).
 			if mark, ok := d.bullet6(d.papx6(fc)); ok && !r.inNote {
@@ -729,7 +733,20 @@ func (t *tableBuilder) block6(r *reader6) (gofastcore.Block, bool) {
 			}
 		}
 	}
-	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: t.hideRows(tbl, declared)}, true
+	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: t.hideRows(tbl, declared)}
+	if t.placed {
+		b.Loc = gofastcore.Location{Chars: t.from, CharsLength: max(t.to-t.from, 1)}
+		for i := range tbl.Rows {
+			if t.rows[i].loc != (gofastcore.Location{}) {
+				tbl.RowLocs = make([]gofastcore.Location, len(tbl.Rows))
+				for j := range tbl.RowLocs {
+					tbl.RowLocs[j] = t.rows[j].loc
+				}
+				break
+			}
+		}
+	}
+	return b, true
 }
 
 // char6 returns the character cp of the piece p: as b, a byte of the

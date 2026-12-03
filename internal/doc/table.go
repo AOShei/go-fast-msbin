@@ -20,7 +20,8 @@ type tableRow struct {
 	edges  []int16              // the positions of the cells' edges, one more than cells
 	flags  []uint16             // of each cell: merged with the one before, or with the one above
 	header bool
-	gone   bool // the row is hidden: the mark that ends it is hidden text
+	gone   bool                // the row is hidden: the mark that ends it is hidden text
+	loc    gofastcore.Location // its characters, the mark that ends it included
 }
 
 // Flags of a cell's definition.
@@ -41,6 +42,22 @@ type tableBuilder struct {
 	any   bool               // the cell being read has text
 	join  string             // what parts the next text from what the cell holds
 	n     int                // cells in all
+	// The characters the table and the row being read cover (character
+	// positions, from the first of their first paragraph to the end of
+	// the mark that ends their last), when placed is set.
+	from, to, rowFrom int64
+	placed, rowPlaced bool
+}
+
+// place widens the table's characters and its row's to [from, to).
+func (t *tableBuilder) place(from, to int64) {
+	if !t.placed {
+		t.from, t.placed = from, true
+	}
+	t.to = max(t.to, to)
+	if !t.rowPlaced {
+		t.rowFrom, t.rowPlaced = from, true
+	}
 }
 
 // text adds a paragraph's text to the cell being read, with what the
@@ -83,6 +100,10 @@ func (t *tableBuilder) row(def []byte, header, hidden bool) {
 		t.cell() // text after the last cell mark: a cell of its own
 	}
 	r := tableRow{cells: t.cur, hidden: t.curD, header: header, gone: hidden}
+	if t.rowPlaced {
+		r.loc = gofastcore.Location{Chars: t.rowFrom, CharsLength: max(t.to-t.rowFrom, 1)}
+	}
+	t.rowPlaced = false
 	t.cur, t.curD = nil, nil
 	// The definition: a length, the number of cells, the positions of
 	// their edges, and twenty bytes for each cell, which begin with its
@@ -302,7 +323,20 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 			tbl.Merges = append(tbl.Merges, gofastcore.Merge{Row: m.row, Col: m.col, RowSpan: m.rows, ColSpan: m.cols})
 		}
 	}
-	return gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}, true
+	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}
+	if t.placed {
+		b.Loc = gofastcore.Location{Chars: t.from, CharsLength: max(t.to-t.from, 1)}
+		for i := range tbl.Rows {
+			if t.rows[i].loc != (gofastcore.Location{}) {
+				tbl.RowLocs = make([]gofastcore.Location, len(tbl.Rows))
+				for j := range tbl.RowLocs {
+					tbl.RowLocs[j] = t.rows[j].loc
+				}
+				break
+			}
+		}
+	}
+	return b, true
 }
 
 // hideRows declares the hidden rows of a table: each a region of the

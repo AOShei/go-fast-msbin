@@ -5,6 +5,11 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.7.0] - 2026-12-03
+
+- **Every embedded object says where it stands, as far as the file says** (`Source.Origin`, go-fast-core v0.4; the source-traceability audit's fix 9): a Word document's object its body and its storage in the compound file (`Loc.Path`, `ObjectPool/_989232967`); a workbook's its storage; a presentation's the first slide that shows it (`Part`), from the shapes that refer to it. Over the dev files: every `.doc` (368) and `.xls` (37) object, and 446 of the 471 `.ppt` objects (the others are shown on no slide: on notes pages or masters). Not yet: the picture an object shows in a Word document naming its document, and a workbook object's sheet. `TestObjectOrigins`. Pins go-fast-core v0.4.1.
+- **The command writes embedded objects as documents of their own with `-children=separate`**, each after its file with its `source.origin`; JSON is then a document a line rather than a part at a time.
+
 ## [0.6.0] - 2026-12-03
 
 - **Every block of a Word document has its place, as character positions** (`Loc.Chars`/`CharsLength`, go-fast-core v0.4.0; the source-traceability audit's fix 6: `.doc` blocks had no place but a bookmark, 2.6%). Word counts a document's text in character positions (UTF-16 code units), one count over all its stories; a `.doc` has no byte place a reader opens. A paragraph covers its characters, its mark included; a table and **each row** (`Table.RowLocs`, new) from its first paragraph to the mark that ends its last row; a footnote, endnote or comment its story's characters; a field's code note its field from begin to end mark (a table of contents' over all its paragraphs); a picture, text a tracked change removed, a drop-down field's entries, the characters of their paragraph; a run of code paragraphs joined into one block, all of them. Word 6 and 95 too.

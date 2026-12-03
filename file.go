@@ -701,6 +701,15 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 		}
 	}
 	res := embed.Hand(ctx, f.cf, &f.opts, objects, read)
+	if f.info.Format == detect.Doc {
+		// A Word document's objects stand in its body, the one part with
+		// text (its headers and notes are read into it).
+		for _, c := range res.Children {
+			if o := c.Source.Origin; o != nil && o.Part == 0 {
+				o.Part = 1
+			}
+		}
+	}
 	// A presentation keeps its embedded objects in records of its
 	// stream, each a compound file.
 	f.mu.Lock()
@@ -710,6 +719,8 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 		handing := read && f.opts.Child != nil
 		objects, limited := deck.Objects(ctx, handing)
 		res.Limited = res.Limited || limited
+		slideOf := deck.ObjectSlides()
+		first := len(res.Children)
 		for _, o := range objects {
 			name, mime := "object"+strconv.FormatUint(uint64(o.ID), 10), "application/x-ole-storage"
 			// What it is, from the streams its directory names. An object
@@ -736,6 +747,14 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 				// presentation's stream, which is read into a buffer of
 				// its own and, once decrypted, never written into again.
 				res.Children = append(res.Children, f.opts.ExtractChild(ctx, name, mime, gofastcore.OwnedBytes(o.Data), o.Size))
+			}
+		}
+		// Each stands on the first slide that shows it.
+		for n, o := range objects {
+			if at := first + n; at < len(res.Children) {
+				if slide := slideOf[o.ID]; slide > 0 && res.Children[at].Source.Origin == nil {
+					res.Children[at].Source.Origin = &gofastcore.ChildPlace{Part: slide}
+				}
 			}
 		}
 	}

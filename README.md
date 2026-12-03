@@ -5,7 +5,7 @@ Extracts the binary Office formats (Word `.doc`, Excel `.xls` and PowerPoint
 model, [`gofastcore.Document`](https://github.com/AOShei/go-fast-core).
 Standard library and go-fast modules only.
 
-**Status: v0.4.0 (2026-12-02), on go-fast-core v0.2.5 (schema 0.3).** The three
+**Status: v0.5.0 (2026-12-03), on go-fast-core v0.3.0 (schema 0.4).** The three
 formats are read, encrypted files with their password.
 [`SECURITY.md`](SECURITY.md) says what a hostile file cannot do and lists the
 limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
@@ -197,7 +197,7 @@ What is read:
   `name` ("Checked By: Someone"). Text is decoded from the code page the
   stream names.
 - **Macros**: a VBA project is `input.active_content`, and the source of each
-  module is a `code` block in the stored part (`stored` `macro`, `language`
+  module is a `code` block in the stored part (`stored` `macro`, `Language`
   `vba`). Nothing is run.
 - **Embedded files** (`Children`, through `Options.Child`): a file wrapped by
   the object packager, an Office Open XML package, the content another

@@ -258,7 +258,7 @@ func (b *Book) readStored(ctx context.Context, index int) *unit.Result {
 			continue
 		}
 		p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code,
-			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: ref.name, gofastcore.AttrLanguage: "excel4"}})
+			Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro, gofastcore.AttrName: ref.name}, Language: "excel4"})
 	}
 	if b.cfg.Stored != nil {
 		b.cfg.Stored(ctx, p)

@@ -2,6 +2,7 @@ package doc
 
 import (
 	"sort"
+	"unicode/utf16"
 )
 
 // piece is a run of the document's text: its characters, by number, and
@@ -146,6 +147,21 @@ func (t *text) unit(cp int64) (uint16, bool) {
 		return uint16(cp1252[t.stream[at]]), true
 	}
 	return le.Uint16(t.stream[at:]), true
+}
+
+// TextAt returns the document's characters from cp, n of them, as they
+// stand in its text (marks and field codes included; a character no piece
+// holds is U+FFFD): what a Location's Chars and CharsLength name.
+func (d *Doc) TextAt(cp, n int64) string {
+	u := make([]uint16, 0, max(min(n, 1<<20), 0))
+	for i := int64(0); i < n && i < 1<<20; i++ {
+		c, ok := d.txt.unit(cp + i)
+		if !ok {
+			c = 0xFFFD
+		}
+		u = append(u, c)
+	}
+	return string(utf16.Decode(u))
 }
 
 // cp1252 is what the bytes of a piece of one-byte characters stand for:

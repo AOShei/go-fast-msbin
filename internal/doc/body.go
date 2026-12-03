@@ -47,6 +47,7 @@ type attrs struct {
 // field is a field being read: its code, and once the code has ended,
 // where its result leads if it is a link.
 type field struct {
+	from     int64 // the character position of its begin mark
 	code     []byte
 	inResult bool
 	href     string
@@ -168,7 +169,7 @@ type reader struct {
 	high     rune // the first half of a surrogate pair
 	dels     []deletion
 	fields   []field
-	codes    []string           // the codes of the fields that ended in it
+	codes    []fieldCode        // the codes of the fields that ended in it
 	choices  []gofastcore.Block // the entries of drop-down form fields that ended in it
 	inCell   bool               // it is in a table cell: its text is charged with the table
 	// merged says the paragraph is in a cell merged into the one above
@@ -386,7 +387,7 @@ func (r *reader) headersFooters() (headers, footers []gofastcore.Block) {
 			// uses). A cell declared hidden is a span of that text.
 			r.joined.AddTable(b.Table, b.DisplayWhole())
 			text, spans, display := r.joined.Finish()
-			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display})
+			add(gofastcore.Block{Kind: kind, Text: text, Spans: spans, Display: display, Loc: b.Loc})
 		}
 		r.merge(c)
 	}
@@ -766,7 +767,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 				if len(r.fields) >= maxFieldDepth {
 					r.lost.Add(warn.CapFieldDepth, 1)
 				}
-				f := field{}
+				f := field{from: cp}
 				if flt, ok := r.d.fieldType(cp); ok && fieldcode.KnownNumber(flt) {
 					f.flt, f.typed = flt, true
 				}
@@ -804,7 +805,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// shows carries as a link: it is no note. An .docx
 					// file keeps a link as an element, not as a field.
 					if code := strings.TrimSpace(string(f.code)); code != "" && n <= maxFieldDepth && hyperlink(f.code) == "" {
-						r.codes = append(r.codes, code)
+						r.codes = append(r.codes, fieldCode{code: code, from: f.from, to: cp + 1})
 						// A drop-down list of a form: what is chosen is
 						// the field's result, and so is text; the entries
 						// to choose from, in the form field's data, are a
@@ -1274,11 +1275,14 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		add(b)
 	}
 	r.dels = r.dels[:0]
-	for _, code := range r.codes {
-		code, removed := clean.String([]byte(code), clean.Prose)
+	for _, fc := range r.codes {
+		code, removed := clean.String([]byte(fc.code), clean.Prose)
 		r.removed += removed
+		// Its place: the field, from its begin mark to its end mark, in
+		// however many paragraphs.
 		add(gofastcore.Block{Kind: gofastcore.KindNote, Text: code,
-			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode}})
+			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode},
+			Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}})
 	}
 	r.codes = r.codes[:0]
 	for _, b := range r.choices {
@@ -1326,7 +1330,8 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 				marker = r.rootReader().noteNumber(kind, n.refs[i])
 			}
 			text, spans, display, beside := r.lines(lo, hi)
-			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
+			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker,
+				Loc: gofastcore.Location{Chars: lo, CharsLength: hi - lo}})
 			out = append(out, beside...)
 		}
 	}
@@ -1339,7 +1344,8 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			continue
 		}
 		text, spans, display, beside := r.lines(lo, hi)
-		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment}}
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment},
+			Loc: gofastcore.Location{Chars: lo, CharsLength: hi - lo}}
 		if who := int(d.atnAuthor[i]); who < len(d.authors) {
 			if author := name(d.authors[who]); author != "" {
 				b.Attrs[gofastcore.AttrAuthor] = author
@@ -1413,12 +1419,26 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		}
 		r.chars(cp, end, st)
 		b, ok := r.finish(&p, st, cp, end)
+		if ok {
+			// Its characters, the mark that ends it included: what a
+			// citation of a .doc points at (Location.Chars).
+			b.Loc.Chars, b.Loc.CharsLength = cp, end+1-cp
+		}
 		notes := r.after(cp, end)
+		for i := range notes {
+			// What the paragraph holds (a field's code, text removed, a
+			// picture) is placed at its characters, where it has none of
+			// its own (a footnote has its story's).
+			if l := &notes[i].Loc; l.CharsLength == 0 && l.Chars == 0 {
+				l.Chars, l.CharsLength = cp, end+1-cp
+			}
+		}
 		switch {
 		case inTable:
 			if tbl == nil {
 				tbl = &tableBuilder{}
 			}
+			tbl.place(cp, end+1)
 			switch {
 			case p.itap > 1:
 				// A table inside a cell: its text is the cell's, its cells
@@ -1480,6 +1500,10 @@ func (r *reader) joinCode(out []gofastcore.Block) []gofastcore.Block {
 				r.joined.Add("", out[k].Text, out[k].Spans, 0)
 			}
 			b.Text, b.Spans, _ = r.joined.Finish()
+			// Its characters: from its first paragraph's to its last's.
+			if last := out[j-1].Loc; b.Loc.CharsLength > 0 && last.CharsLength > 0 {
+				b.Loc.CharsLength = last.Chars + last.CharsLength - b.Loc.Chars
+			}
 		}
 		out[w] = b
 		w++
@@ -1659,4 +1683,11 @@ func (r *reader) label(p *pap, st *style) (marker string, ordered, ok bool) {
 		level = numbering.MaxLevels - 1
 	}
 	return r.num.Next(r.d.lists, int(p.ilfo), level)
+}
+
+// fieldCode is the code of a field that ended, and the characters the
+// field covers: from its begin mark up to its end mark's end.
+type fieldCode struct {
+	code     string
+	from, to int64
 }

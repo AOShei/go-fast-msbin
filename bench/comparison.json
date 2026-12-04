@@ -1,0 +1,135 @@
+{
+ "corpus": {
+  "calamine": {
+   "cells": 18142562,
+   "errors by type": {
+    "CalamineError": 37,
+    "PanicException": 3,
+    "PasswordError": 7
+   },
+   "failed": 47,
+   "files": 1111,
+   "over 60 s": 0,
+   "read": 1064,
+   "seconds for the files read": 2.9
+  },
+  "files": {
+   "doc": 907,
+   "ppt": 510,
+   "xls": 1111
+  },
+  "libreoffice doc": {
+   "converted to": "txt:Text",
+   "files": 40,
+   "median seconds a file": 2.13,
+   "megabytes": 9.8,
+   "ok": 40
+  },
+  "libreoffice ppt": {
+   "converted to": "pptx",
+   "failed": 1,
+   "files": 40,
+   "median seconds a file": 2.18,
+   "megabytes": 22.8,
+   "ok": 39
+  },
+  "libreoffice xls": {
+   "converted to": "csv",
+   "failed": 2,
+   "files": 40,
+   "median seconds a file": 2.07,
+   "megabytes": 9.9,
+   "ok": 38
+  },
+  "xlrd": {
+   "cells": 18130932,
+   "errors by type": {
+    "AssertionError": 2,
+    "BadZipFile": 1,
+    "CompDocError": 16,
+    "FormulaError": 2,
+    "KeyError": 2,
+    "UnicodeDecodeError": 1,
+    "XLRDError": 23,
+    "error": 6
+   },
+   "failed": 53,
+   "files": 1111,
+   "over 60 s": 0,
+   "read": 1058,
+   "seconds for the files read": 11.62
+  }
+ },
+ "date": "2026-12-04",
+ "large": {
+  "large.doc": {
+   "libreoffice": {
+    "converted to": "txt:Text",
+    "peak MB": 811,
+    "seconds": 8.17,
+    "status": "ok"
+   }
+  },
+  "large.ppt": {
+   "libreoffice": {
+    "converted to": "pptx",
+    "peak MB": 919,
+    "seconds": 7.15,
+    "status": "ok"
+   }
+  },
+  "large.xls": {
+   "calamine": {
+    "peak MB": 215,
+    "seconds": 0.22
+   },
+   "libreoffice": {
+    "converted to": "csv",
+    "peak MB": 811,
+    "seconds": 2.97,
+    "status": "ok"
+   },
+   "xlrd": {
+    "peak MB": 161,
+    "seconds": 1.1
+   }
+  }
+ },
+ "ours corpus": {
+  "doc": {
+   "failed": 39,
+   "files": 907,
+   "megabytes": 207.6,
+   "read": 868,
+   "seconds, all files": 0.64
+  },
+  "ppt": {
+   "failed": 27,
+   "files": 510,
+   "megabytes": 382.5,
+   "read": 483,
+   "seconds, all files": 0.96
+  },
+  "xls": {
+   "failed": 35,
+   "files": 1111,
+   "megabytes": 413.2,
+   "read": 1076,
+   "seconds, all files": 1.38
+  }
+ },
+ "ours large": {
+  "large.doc": {
+   "peak MB": 79,
+   "seconds": 0.08
+  },
+  "large.ppt": {
+   "peak MB": 58,
+   "seconds": 0.01
+  },
+  "large.xls": {
+   "peak MB": 168,
+   "seconds": 0.1
+  }
+ }
+}

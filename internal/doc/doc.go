@@ -39,6 +39,12 @@ type Config struct {
 	// number is a link to a file outside, which is counted as one where
 	// the embedded objects are.
 	LinkedObject func(id uint32) bool
+	// ObjectChild returns the number among the document's children, from
+	// 1, of the embedded object with the given number, once the body is
+	// read; ok is false for one that is no child (a link, an equation or
+	// chart read in place). The picture an object shows names it
+	// (gofastcore.AttrChild).
+	ObjectChild func(id uint32) (n int, ok bool)
 }
 
 // Doc is a Word document opened for reading: what its text is made of
@@ -670,6 +676,23 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 	}
 	if r.removed > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(r.removed))
+	}
+	// The pictures of embedded objects name the objects' documents.
+	for i := range part.Blocks {
+		b := &part.Blocks[i]
+		v, ok := b.Attrs[objectAttr]
+		if !ok {
+			continue
+		}
+		delete(b.Attrs, objectAttr)
+		if id, err := strconv.ParseUint(v, 10, 32); err == nil && d.cfg.ObjectChild != nil {
+			if n, ok := d.cfg.ObjectChild(uint32(id)); ok {
+				b.Attrs[gofastcore.AttrChild] = strconv.Itoa(n)
+			}
+		}
+		if len(b.Attrs) == 0 {
+			b.Attrs = nil
+		}
 	}
 	hasText, hasImage := false, r.sawImage
 	for i := range part.Blocks {

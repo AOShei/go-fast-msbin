@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -75,6 +76,11 @@ var plainStyle = cellStyle{format: numfmt.General(), general: true}
 // sheets share (the list of them, the cell formats, the shared strings)
 // is read when it is opened, and does not change after.
 type Book struct {
+	// objects are where the embedded objects stand, by the name of their
+	// storage (MBD and eight hex digits), as the sheets read them.
+	objMu   sync.Mutex
+	objects map[string]ObjectPlace
+
 	// The workbook's stream: held whole in data, or read from src a part
 	// at a time, each sheet its own records. size is its length.
 	data     []byte
@@ -670,4 +676,32 @@ const cpNotOfBytes = -1
 
 func undecodedMessage(n, cp int) string {
 	return strconv.Itoa(n) + " characters in code page " + strconv.Itoa(cp) + ", which it does not define or which is not known here, are U+FFFD"
+}
+
+// ObjectPlace is where an embedded object stands: the number of its
+// sheet's part, and the cell its top left corner is anchored to.
+type ObjectPlace struct {
+	Part     int
+	Row, Col int32
+}
+
+// ObjectAt returns where the embedded object whose storage is named
+// storage stands, once its sheet is read; ok is false for one no sheet
+// read names.
+func (b *Book) ObjectAt(storage string) (ObjectPlace, bool) {
+	b.objMu.Lock()
+	defer b.objMu.Unlock()
+	p, ok := b.objects[storage]
+	return p, ok
+}
+
+func (b *Book) placeObject(storage string, p ObjectPlace) {
+	b.objMu.Lock()
+	defer b.objMu.Unlock()
+	if b.objects == nil {
+		b.objects = map[string]ObjectPlace{}
+	}
+	if _, ok := b.objects[storage]; !ok {
+		b.objects[storage] = p
+	}
 }

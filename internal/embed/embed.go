@@ -13,6 +13,7 @@ package embed
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/AOShei/go-fast-core"
@@ -114,7 +115,7 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 		label := clean.Label(o.Path[len(o.Path)-1])
 		obj := oleobject.Inspect(f, label, o.Path...)
 		if obj.Kind == oleobject.Equation {
-			res.Equations++
+			res.Equations++ // counted, no child (Hands)
 			continue
 		}
 		name, mime, size := obj.Name, obj.MIME, obj.Size
@@ -146,9 +147,16 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 			res.add(o, listed(name, mime, size))
 			continue
 		default:
-			// What was read before the damage, if anything, is handed on.
+			// What was read before the damage, if anything, is handed on;
+			// with nothing read, the object is listed, failed, so that
+			// every object Hands has a child (its number is known before
+			// it is read: ChildOf).
 			res.Damaged = append(res.Damaged, label)
 			if len(data) == 0 {
+				d := gofastcore.New("")
+				d.Source.Name, d.Source.MIME, d.Source.Size = name, mime, size
+				d.Warn(gofastcore.SeverityError, gofastcore.WarnChildFailed, "its storage is damaged: nothing of it could be read")
+				res.add(o, d)
 				continue
 			}
 		}
@@ -184,4 +192,29 @@ func (res *Result) add(obj Object, d *gofastcore.Document) {
 		}
 	}
 	res.Children = append(res.Children, d)
+}
+
+// Hands reports whether Hand gives obj a child: every object but a link
+// to a file outside and an equation, which are counted.
+func Hands(f *cfb.File, obj Object) bool {
+	if obj.Link {
+		return false
+	}
+	return oleobject.Inspect(f, clean.Label(obj.Path[len(obj.Path)-1]), obj.Path...).Kind != oleobject.Equation
+}
+
+// ChildOf returns the number, from 1, of the child Hand gives the object
+// at path among objects, before they are handed; ok is false for one
+// that gets none.
+func ChildOf(f *cfb.File, objects []Object, path ...string) (n int, ok bool) {
+	for _, o := range objects {
+		if !Hands(f, o) {
+			continue
+		}
+		n++
+		if slices.Equal(o.Path, path) {
+			return n, true
+		}
+	}
+	return 0, false
 }

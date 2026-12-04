@@ -2,6 +2,7 @@ package gofastmsbin_test
 
 import (
 	"fmt"
+	"github.com/AOShei/go-fast-core/cfb/cfbtest"
 	"reflect"
 	"strconv"
 	"strings"
@@ -213,5 +214,24 @@ func TestChartCategoryLevels(tt *testing.T) {
 	}
 	if w, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok || w.Message != "levels of chart categories past 16 were not read (1 level)" {
 		tt.Errorf("warnings: %+v", doc.Parts[0].Warnings)
+	}
+}
+
+// An object embedded in a workbook stands on the sheet whose Obj record
+// names its storage, at the cell its shape is anchored to.
+func TestWorkbookObjectSheet(tt *testing.T) {
+	fmla := make([]byte, 5)
+	pict := t.Cat(t.U16(0x0009, uint16(2+len(fmla)+4), uint16(len(fmla))), fmla, t.U32(0x0000ABCD))
+	obj := t.Rec(0x005D, t.Cat(t.U16(0x0015, 0x0012, 8, 7, 0x6011), make([]byte, 12), pict, t.U16(0, 0))...)
+	links := [][]byte{t.DrawingGroup()}
+	sheet := [][]byte{t.Label(0, 0, xfGeneral, "Data"), t.MsoDrawing(t.ArtShape(7, 3, 4)), obj}
+	stream := t.Workbook(append(append([][]byte(nil), styles...), links...), t.Sheet{Name: "First", Records: [][]byte{t.Label(0, 0, xfGeneral, "x")}}, t.Sheet{Name: "Second", Records: sheet})
+	file := cfbtest.Compound(map[string][]byte{"Workbook": stream, "MBD0000ABCD/CONTENTS": []byte("data"), "MBD0000ABCD/\x01Ole": make([]byte, 20)})
+	doc := mustExtract(tt, file, nil)
+	if len(doc.Children) != 1 {
+		tt.Fatalf("%d children", len(doc.Children))
+	}
+	if o := doc.Children[0].Source.Origin; o == nil || o.Part != 2 || o.Loc.Range != "D5" || o.Loc.Path != "MBD0000ABCD" {
+		tt.Errorf("origin %+v, want sheet 2 at D5 in MBD0000ABCD", o)
 	}
 }

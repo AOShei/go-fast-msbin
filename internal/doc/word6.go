@@ -11,6 +11,8 @@ import (
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/blocktext"
 	"github.com/AOShei/go-fast-core/charset"
+	"github.com/AOShei/go-fast-core/clean"
+	"github.com/AOShei/go-fast-core/fieldcode"
 	"github.com/AOShei/go-fast-core/numbering"
 	"github.com/AOShei/go-fast-msbin/internal/stored"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
@@ -30,7 +32,7 @@ import (
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
 	lost   warn.Lost      // what the bounds left out of what is read when the document is opened
-	unread map[string]int // what is not read: comments, headers and footers
+	unread map[string]int // what is not read: stories of the headers' text that are no header or footer
 	stream []byte
 	opts   *gofastcore.Options
 	cfg    Config
@@ -48,11 +50,37 @@ type Doc6 struct {
 	styles  []style6
 	marks   bool
 	fonts   []string // the names of the fonts, by their number
-	sti     []uint16 // of each style, which built-in style it is
+	// fontCP is the code page of each font's character set, 0 for one
+	// that names none (the default, symbols, the Macintosh's, the
+	// console's): its text is in the document's. mixed says some font's
+	// is other than the document's.
+	fontCP []int
+	mixed  bool
+	sti    []uint16 // of each style, which built-in style it is
 	// The lengths of the stories.
 	ccpText, ccpFtn, ccpHdd, ccpAtn, ccpEdn int64
-	ftn, edn                                notes
+	ftn, edn, atn                           notes
+	atnAuthor                               []uint16 // of each comment, its author's number
+	authors                                 []string // of comments
+	hdd                                     []int64  // where each story of the headers' text begins
+	dop                                     []byte
+	sections                                []section6
 	damaged                                 []string
+}
+
+// fontCodePage returns the code page of a font's character set, or 0
+// for one that names none.
+func fontCodePage(chs byte) int {
+	switch chs {
+	case 1, 2, 77, 255: // the default, symbols, the Macintosh's, the console's
+		return 0
+	}
+	if cp := charset.ForCharset(int(chs)); cp > 0 {
+		if _, ok := charset.CodePage(cp); ok {
+			return cp
+		}
+	}
+	return 0
 }
 
 // maxFonts6 bounds the fonts of a document whose names are kept.
@@ -131,10 +159,12 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 		}
 		return stream[fc : fc+lcb]
 	}
-	// The fonts say which character set each is in. Text is decoded with
-	// one code page for the whole document: where its fonts name one
-	// character set other than the Western one, and only one, that set's;
-	// otherwise that of the document's language.
+	// The fonts say which character set each is in. The document's code
+	// page is, where its fonts name one character set other than the
+	// Western one, and only one, that set's; otherwise that of its
+	// language. A run whose font names a character set, the Western one
+	// among them, is in that set's code page (runCP): a document may mix
+	// them, as a Japanese one with German text in a Western font does.
 	if b := part(fib6Fonts); len(b) > 2 {
 		sets := map[byte]bool{}
 		for b = b[2:]; len(b) > 6; {
@@ -158,6 +188,7 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 			}
 			if len(d.fonts) < maxFonts6 {
 				d.fonts = append(d.fonts, string(name))
+				d.fontCP = append(d.fontCP, fontCodePage(b[4]))
 			}
 			b = b[size:]
 		}
@@ -169,6 +200,9 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 					}
 				}
 			}
+		}
+		for _, cp := range d.fontCP {
+			d.mixed = d.mixed || cp != 0 && cp != d.cp
 		}
 	}
 	d.ccpText, d.ccpFtn, d.ccpHdd = long(fib6CcpText), long(fib6CcpText+4), long(fib6CcpText+8)
@@ -248,36 +282,29 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	}
 	d.ftn = note(fib6FndRef, fib6FndTxt)
 	d.edn = note(fib6EndRef, fib6EndTxt)
-	d.countUnread(part)
+	d.readComments6(part)
+	d.dop = part(fib6Dop)
+	d.hdd, _ = plc(part(fib6Hdd), 0)
+	d.readSections6(part(fib6Sed))
+	d.countUnread()
 	return d, nil
 }
 
 // countUnread counts what a document of this version holds and this
-// reader does not read, for input.unread_content: its comments and the
-// stories of its headers and footers that have text. Reading them waits
-// for the Word 6 specification; a reader is told they are there.
-func (d *Doc6) countUnread(part func(at int) []byte) {
+// reader does not read, for input.unread_content: the stories of the
+// headers' text past those its flags account for, that have text;
+// comments that give no text; and comment text where no comment gives
+// any (one comment, at least).
+func (d *Doc6) countUnread() {
 	d.unread = map[string]int{}
-	// The comments: their references are a PLC of CPs with an ATRD of 20
-	// bytes each (the 30 of Word 97 less its last ten).
-	if refs := part(fib6AndRef); len(refs) >= 4+24 && (len(refs)-4)%24 == 0 {
-		d.unread[unit.UnreadComments6] = (len(refs) - 4) / 24
-	} else if d.ccpAtn > 0 {
-		d.unread[unit.UnreadComments6] = 1 // there is comment text, at least one
-	}
-	// The headers and footers: each story of the headers' text (after the
-	// main text and the notes) whose text is not empty; the stories that
-	// hold the notes' separators have none.
-	cps, _ := plc(part(fib6Hdd), 0)
-	base := d.ccpText + d.ccpFtn
-	r := &reader6{d: d, ctx: context.Background()}
+	_, others := d.headerStories()
+	r := &reader6{d: d, ctx: context.Background(), inNote: true}
 	n := 0
-	for i := 0; i+1 < len(cps) && i < maxStories6; i++ {
-		lo, hi := base+cps[i], base+min(cps[i+1], d.ccpHdd)
-		if lo >= hi {
-			continue
+	for i, o := range others {
+		if i >= maxStories6 {
+			break
 		}
-		for _, b := range r.story(lo, hi) {
+		for _, b := range r.story(o[0], o[1]) {
 			if b.Text != "" {
 				n++
 				break
@@ -286,6 +313,40 @@ func (d *Doc6) countUnread(part func(at int) []byte) {
 	}
 	if n > 0 {
 		d.unread[unit.UnreadHeaders6] = n
+	}
+	// Comments that give no text, as read; where none does, the
+	// references are not to be trusted, and what is known is that there
+	// is comment text, if there is.
+	lost := 0
+	base := d.ccpText + d.ccpFtn + d.ccpHdd
+	for i := range d.atn.refs {
+		if i >= maxStories6 {
+			break
+		}
+		found := false
+		if i+1 < len(d.atn.text) {
+			lo, hi := base+d.atn.text[i], base+d.atn.text[i+1]
+			if hi <= base+d.ccpAtn && lo < hi {
+				for _, b := range r.story(lo, hi) {
+					if b.Text != "" {
+						found = true
+						break
+					}
+				}
+			}
+		}
+		if !found {
+			lost++
+		}
+	}
+	if lost == len(d.atn.refs) {
+		lost = 0
+		if d.ccpAtn > 0 {
+			lost = 1
+		}
+	}
+	if lost > 0 {
+		d.unread[unit.UnreadComments6] = lost
 	}
 }
 
@@ -356,7 +417,10 @@ type reader6 struct {
 	undecoded int
 	removed   int
 	clamped   int
-	codes     []bool // of each field being read, whether its code is: its result follows the code
+	fields    []field6    // the fields being read, the innermost last
+	codeNotes []fieldCode // the codes of the fields that ended in the paragraph being read
+	external  int         // fields that bring in content from outside the document
+	programs  int         // fields that run something
 	seenFtn   int
 	seenEdn   int
 	inNote    bool
@@ -369,14 +433,77 @@ type reader6 struct {
 	runGone        bool
 }
 
+// field6 is a field being read: where its begin mark is, its code, as
+// the story gathers text (bytes of the code page, or in a wide file
+// UTF-8), and once its result begins, where the result leads if the
+// field is a link.
+type field6 struct {
+	from   int64
+	code   []byte
+	result bool
+	href   string
+}
+
 // inCode reports whether the code of a field is being read.
 func (r *reader6) inCode() bool {
-	for _, c := range r.codes {
-		if c {
+	for i := range r.fields {
+		if !r.fields[i].result {
 			return true
 		}
 	}
 	return false
+}
+
+// codeField returns the innermost field whose code is being read.
+func (r *reader6) codeField() *field6 {
+	for k := len(r.fields) - 1; k >= 0; k-- {
+		if !r.fields[k].result {
+			return &r.fields[k]
+		}
+	}
+	return nil
+}
+
+// href returns where the link the text being read stands in leads: the
+// result of the innermost HYPERLINK field it is in, or "".
+func (r *reader6) href() string {
+	for k := len(r.fields) - 1; k >= 0; k-- {
+		if r.fields[k].href != "" {
+			return r.fields[k].href
+		}
+	}
+	return ""
+}
+
+// addCode adds a byte to the code of the innermost field whose code is
+// being read.
+func (r *reader6) addCode(c byte) {
+	if f := r.codeField(); f != nil && len(f.code) < maxFieldCode {
+		f.code = append(f.code, c)
+	}
+}
+
+// endField ends the innermost field, which ends at cp (past its end
+// mark). Its code, but a link's, which is where the link leads and so is
+// no note, is a note after the paragraph, as a Word 97 field's is; and
+// a field that brings in content from outside the document, or runs
+// something, is counted.
+func (r *reader6) endField(cp int64) {
+	n := len(r.fields)
+	f := r.fields[n-1]
+	r.fields = r.fields[:n-1]
+	text, _ := r.d.decode6(f.code)
+	code := strings.TrimSpace(text)
+	if code == "" || hyperlink([]byte(code)) != "" {
+		return
+	}
+	switch fieldcode.KindOf(fieldcode.Type(code)) {
+	case fieldcode.External:
+		r.external++
+	case fieldcode.Active:
+		r.programs++
+	}
+	r.codeNotes = append(r.codeNotes, fieldCode{code: code, from: f.from, to: cp})
 }
 
 // Read reads the part with the given index.
@@ -391,7 +518,9 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	}
 	r := &reader6{d: d, ctx: ctx, room: gofastcore.TextBudgetFrom(ctx)}
 	part := gofastcore.Part{Kind: gofastcore.PartBody, Number: index + 1}
-	part.Blocks = r.story(0, d.ccpText)
+	// The headers before the text and the footers after it, as in Word 97.
+	headers, footers := r.headersFooters6()
+	part.Blocks = append(append(headers, r.story(0, d.ccpText)...), footers...)
 	if len(d.pieces) == 0 {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "the document's text cannot be found")
 	}
@@ -414,7 +543,7 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 	}
 	part.Finish()
-	return &unit.Result{Part: part, Tally: unit.Tally{Limited: r.cut || limited}}
+	return &unit.Result{Part: part, Tally: unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs}}
 }
 
 // find returns the piece that holds the character cp, or nil.
@@ -435,9 +564,9 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	var txt, gone chars6 // the paragraph being read, and what tracked changes removed of it
 	put := func(c byte) {
 		if r.runGone {
-			gone.put(c, r.runG)
+			gone.put(c, r.runG, "")
 		} else {
-			txt.put(c, r.runG)
+			txt.put(c, r.runG, r.href())
 		}
 	}
 	// after returns what follows the paragraph whose characters are cp0
@@ -452,7 +581,22 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}})
 			}
 		}
-		return append(out, r.notes(cp0, end)...)
+		// The codes of the fields that ended in it.
+		for _, fc := range r.codeNotes {
+			code, removed := clean.String([]byte(fc.code), clean.Prose)
+			r.removed += removed
+			if code != "" && r.room.Take(gofastcore.BlockCost+len(code)) {
+				out = append(out, gofastcore.Block{Kind: gofastcore.KindNote, Text: code,
+					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode},
+					Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}})
+			}
+		}
+		r.codeNotes = r.codeNotes[:0]
+		out = append(out, r.notes(cp0, end)...)
+		if !r.inNote {
+			out = append(out, r.comments6(cp0, end)...)
+		}
+		return out
 	}
 	var code []byte   // the bytes of the code of the field being read
 	var start = cp    // where it began
@@ -505,6 +649,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			for _, c := range e[:utf8.EncodeRune(e[:], u)] {
 				if r.inCode() {
 					code = append(code, c)
+					r.addCode(c)
 				} else {
 					put(c)
 				}
@@ -513,18 +658,23 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		}
 		switch {
 		case b == chFieldBeg:
-			if len(r.codes) < maxFieldDepth {
-				r.codes = append(r.codes, true)
+			if len(r.fields) < maxFieldDepth {
+				r.fields = append(r.fields, field6{from: cp - 1})
 			}
 			continue
 		case b == chFieldSep:
-			if n := len(r.codes); n > 0 {
-				r.codes[n-1] = false // its result follows
+			if n := len(r.fields); n > 0 && !r.fields[n-1].result {
+				// Its result follows: a link's leads where its code says.
+				f := &r.fields[n-1]
+				f.result = true
+				if text, _ := d.decode6(f.code); text != "" {
+					f.href = hyperlink([]byte(text))
+				}
 			}
 			continue
 		case b == chFieldEnd:
-			if n := len(r.codes); n > 0 {
-				r.codes = r.codes[:n-1]
+			if len(r.fields) > 0 {
+				r.endField(cp)
 			}
 			if !r.inCode() {
 				code = code[:0]
@@ -535,6 +685,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			// until the field ends, in case it does not.
 			if b >= 0x20 || b == chTab {
 				code = append(code, b)
+				r.addCode(b)
 			}
 			continue
 		case b == chPara || b == chCell || b == chPage:
@@ -557,10 +708,10 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		// does not end: a mark that begins a field and is followed by no
 		// other is no field, and what came after it is text.
 		if r.inCode() {
+			r.fields = r.fields[:0]
 			for _, c := range code {
 				put(c)
 			}
-			r.codes = r.codes[:0]
 		}
 		code = code[:0]
 		end := cp - 1

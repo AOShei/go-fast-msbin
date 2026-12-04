@@ -349,7 +349,7 @@ only; a program that uses it decides what reads embedded files, through
 | `internal/msbintest` | Test harness: writers of property sets, workbooks, Word documents and presentations, and of the three schemes of encryption; the corpus manifest |
 | `testdata/oracle_shared.py`, `oracle_xls.py`, `oracle_lo.py`, `oracle_crypt.py` | What olefile and olevba read of each corpus file, what xlrd reads of each workbook and what LibreOffice shows of it, for the tests that compare the library with them; and LibreOffice opening, with a password, what the test writer encrypts |
 | `testdata/corpus.json`, `testdata/fetch.py` | Manifest of 2,528 real files from the test suites of Apache POI, Apache Tika and LibreOffice, from data.gov.uk and from Govdocs1, and the script that downloads them. The files are not in the repository. One file in five is held out: scored, never looked at |
-| `bench` | The baselines of the tools in use today (`baseline.md`) and the script that measures them |
+| `bench` | The baselines of the tools in use today (`baseline.md`), measured before the library read any file, and [`comparison.md`](bench/comparison.md): the library beside them on the same files (`compare.py`). On the large files it takes 0.08 s (`.doc`), 0.01 s (`.ppt`) and 0.10 s (`.xls`, against calamine's 0.22 s and LibreOffice's 3 to 8 s); on the corpus it reads more workbooks than xlrd or calamine (1,076 of 1,111) |
 
 ## Running the tests
 
@@ -369,6 +369,7 @@ go test -run 'TestPptTwins|TestEquationTwins' -v .
 go test -run 'TestCellsAgainstXlrd|TestShownAgainstLibreOffice|TestTwins|TestFormulasAgainstTwins' -v .
 go test -run '^$' -bench Large .                                               # needs bench/baseline.py generate
 go test -run '^$' -bench Corpus .                                              # every file of a format, as a batch
+../bench-env/.venv-ooxml/bin/python bench/compare.py                           # the library beside the baseline's tools; LibreOffice contained
 go test -run 'TestSoak|TestAllocationBudgets' -v .                             # the whole corpus four ways; what the large files allocate
 go test -run TestWorkbookRegions -v .                                          # every workbook read both ways: its stream in memory, a sheet at a time
 go run ./cmd/gofastmsbin file.doc

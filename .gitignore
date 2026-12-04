@@ -27,3 +27,7 @@ go.work.sum
 
 # Downloaded test corpus (see testdata/fetch.py)
 /testdata/corpus/
+
+# compare.py builds the command here
+bench/out/
+bench/__pycache__/

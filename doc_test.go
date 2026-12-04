@@ -454,3 +454,50 @@ func TestWord95(tt *testing.T) {
 		checkOutcome(tt, d, err)
 	}
 }
+
+// The picture an embedded object shows in its field's result names the
+// object's document among the children; an object read in place (an
+// equation) has no document, and the numbers count only those that do.
+func TestWordObjectPictureNamesChild(tt *testing.T) {
+	eq := t.EquationNative(t.MTEF3(t.EqLine(t.EqString(t.EqVariable, "x"))))
+	first, second := wordInlinePicture("first sheet"), wordInlinePicture("second sheet")
+	para := func(before string, id uint32, pic []byte) t.DocPara {
+		code := "\x13 EMBED Excel.Sheet.8 "
+		object := t.Cat(t.Sprm(0x6A03, byte(id), byte(id>>8), byte(id>>16), byte(id>>24)), t.Sprm(0x080A, 1))
+		return t.DocPara{Text: before + code + "\x14\x01\x15.",
+			Runs: []t.DocRun{{Len: len(before) + len(code)}, {Len: 1, Chpx: object}, {Len: 1, Chpx: pic}, {Len: 2}}}
+	}
+	streams := t.WordStreams(t.DocFile{Styles: docStyles, Main: []t.DocPara{
+		para("An equation: ", 1001, t.Cat(t.Sprm(0x0855, 1), t.Sprm(0x6A03, 0, 0, 0, 0))),
+		para("A sheet: ", 1003, wordPictureAt(0)),
+		para("Another: ", 1004, wordPictureAt(len(first))),
+	}})
+	streams["Data"] = t.Cat(first, second)
+	streams["ObjectPool/_1001/Equation Native"] = eq
+	streams["ObjectPool/_1003/Workbook"] = t.Cat(t.BOF(0x0005), t.EOF())
+	streams["ObjectPool/_1004/Workbook"] = t.Cat(t.BOF(0x0005), t.EOF())
+	for _, opts := range []*gofastcore.Options{nil, {Child: func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, o *gofastcore.Options) (*gofastcore.Document, error) {
+		return nil, gofastcore.ErrUnsupported
+	}}} {
+		doc := mustExtract(tt, cfbtest.Compound(streams), opts)
+		var got []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Kind == gofastcore.KindImage {
+				got = append(got, b.Text+"="+b.Attrs[gofastcore.AttrChild])
+				for k := range b.Attrs {
+					if strings.HasPrefix(k, "\x00") {
+						tt.Errorf("a key left waiting: %q", k)
+					}
+				}
+			}
+		}
+		if want := "first sheet=1 second sheet=2"; strings.Join(got, " ") != want || len(doc.Children) != 2 {
+			tt.Errorf("pictures %q (want %q), %d children", got, want, len(doc.Children))
+		}
+		for i, c := range doc.Children {
+			if want := []string{"ObjectPool/_1003", "ObjectPool/_1004"}[i]; c.Source.Origin == nil || c.Source.Origin.Loc.Path != want {
+				tt.Errorf("child %d origin %+v, want %s", i+1, c.Source.Origin, want)
+			}
+		}
+	}
+}

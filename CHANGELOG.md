@@ -5,6 +5,13 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.9.0] - 2026-12-04
+
+- **The picture an embedded object shows in a Word document names its document** (`Attrs["child"]`, go-fast-core's `AttrChild`, from 1): the picture in the result of the object's field. Its number is known when the body is read (the objects read in place, equations and Microsoft Graph charts, are no documents and take no number), so it is given in the parts streamed too. `TestWordObjectPictureNamesChild`.
+- **An embedded object of a workbook says which sheet and cell it stands at** (`Source.Origin.Part` and `Loc.Range`, beside its storage in `Loc.Path`): from the Obj record that names its storage (`FtPictFmla`), at the cell its shape is anchored to. `TestWorkbookObjectSheet`.
+- **An embedded object whose storage is so damaged that nothing of it could be read is listed** as a child with a `child.failed` warning, where it was left out: every object that is not a link or an equation now has a child, which is what lets its picture's number be known before the objects are handed on.
+- Over the corpus (dev and held-out, held-out run and counted only): output the same but for these; 290 dev and 25 held-out pictures name their object's document; 33 of the 37 dev workbook objects name their sheet and cell; one dev file gains the child of a damaged object.
+
 ## [0.8.0] - 2026-12-04
 
 - **Each column of an Excel 97-2003 chart's table says which cells it is taken from** (`Table.ColLocs`, go-fast-core v0.4.2; the source-traceability audit's fix 10): its series' reference (BRAI) written as a formula writes it, with its sheet (`Data!$B$2:$B$9`), the categories' range for each category column. A reference to the chart's own sheet is given its sheet's name; one that is not one range of this workbook (another workbook's cells, a defined name) gives none. A Microsoft Graph chart of a Word document whose series name cells of its data sheet names the object's workbook stream (`Loc.Path`, `ObjectPool/_2001/Workbook`); one of a presentation, a record of its stream with no path, gives none. `TestShapesPicturesAndCharts`, `TestWordGraphChartRanges`.

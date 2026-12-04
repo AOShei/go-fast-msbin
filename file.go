@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"github.com/AOShei/go-fast-msbin/internal/grid"
 	"io"
 	"iter"
 	"os"
@@ -275,7 +276,7 @@ func (f *File) reader() (*session, error) {
 			b, _, _ := unit.ReadAll(s, s.Size())
 			return b
 		}
-		cfg := doc.Config{HasStored: f.hasStored(), Data: data, Equation: f.wordEquation, Chart: f.wordChart, LinkedObject: f.wordLinked(),
+		cfg := doc.Config{HasStored: f.hasStored(), Data: data, Equation: f.wordEquation, Chart: f.wordChart, LinkedObject: f.wordLinked(), ObjectChild: f.wordObjectChild,
 			Stored: f.readStored}
 		// The table stream the document names, read once.
 		table := func(name string) []byte {
@@ -705,20 +706,23 @@ func (f *File) known() (*session, []*unit.Tally) {
 // read.
 func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, *unit.Tally) {
 	read := !limited && !gofastcore.TextBudgetFrom(ctx).Spent()
-	objects := f.objects
-	if f.info.Format == detect.Doc && f.info.Version == detect.Word97 {
-		// An equation that is read is in its paragraph, and no file.
-		objects = make([]embed.Object, 0, len(f.objects))
-		for _, o := range f.objects {
-			f.mu.Lock()
-			chart := len(o.Path) == 2 && f.wordCharts[o.Path[1]]
-			f.mu.Unlock()
-			if _, _, ok := equationIn(f.cf, o.Path...); !ok && !chart {
-				objects = append(objects, o)
+	res := embed.Hand(ctx, f.cf, &f.opts, f.handedObjects(), read)
+	// A workbook's objects stand on the sheets that name their storages:
+	// the sheet's part and the cell the object is anchored to.
+	f.mu.Lock()
+	sess := f.sess
+	f.mu.Unlock()
+	if sess != nil {
+		if book, ok := sess.src.(*xls.Book); ok {
+			for _, c := range res.Children {
+				if o := c.Source.Origin; o != nil && o.Part == 0 {
+					if at, ok := book.ObjectAt(o.Loc.Path); ok {
+						o.Part, o.Loc.Range = at.Part, grid.CellName(at.Row, at.Col)
+					}
+				}
 			}
 		}
 	}
-	res := embed.Hand(ctx, f.cf, &f.opts, objects, read)
 	if f.info.Format == detect.Doc {
 		// A Word document's objects stand in its body, the one part with
 		// text (its headers and notes are read into it).
@@ -730,9 +734,6 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 	}
 	// A presentation keeps its embedded objects in records of its
 	// stream, each a compound file.
-	f.mu.Lock()
-	sess := f.sess
-	f.mu.Unlock()
 	if deck, ok := sess.src.(*ppt.Deck); ok {
 		handing := read && f.opts.Child != nil
 		objects, limited := deck.Objects(ctx, handing)
@@ -1253,4 +1254,30 @@ func warnAll(doc *gofastcore.Document, ws []gofastcore.Warning) {
 	for _, w := range ws {
 		doc.Warn(w.Severity, w.Code, w.Message)
 	}
+}
+
+// handedObjects returns the embedded objects hand hands on, in its
+// order: in a Word document, not those read in place (an equation in its
+// paragraph, a Microsoft Graph chart), which are no files.
+func (f *File) handedObjects() []embed.Object {
+	if f.info.Format != detect.Doc || f.info.Version != detect.Word97 {
+		return f.objects
+	}
+	objects := make([]embed.Object, 0, len(f.objects))
+	for _, o := range f.objects {
+		f.mu.Lock()
+		chart := len(o.Path) == 2 && f.wordCharts[o.Path[1]]
+		f.mu.Unlock()
+		if _, _, ok := equationIn(f.cf, o.Path...); !ok && !chart {
+			objects = append(objects, o)
+		}
+	}
+	return objects
+}
+
+// wordObjectChild returns the number among the children of the Word
+// document's embedded object with the given number (ObjectPool/_id),
+// once its body is read (doc.Config.ObjectChild).
+func (f *File) wordObjectChild(id uint32) (int, bool) {
+	return embed.ChildOf(f.cf, f.handedObjects(), "ObjectPool", "_"+strconv.FormatUint(uint64(id), 10))
 }

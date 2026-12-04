@@ -52,7 +52,11 @@ type field struct {
 	inResult bool
 	href     string
 	equation bool // the field of an embedded equation that was read: its result, a picture, is left out
-	chart    bool // the field of an embedded Microsoft Graph chart that was read: its picture is left out too
+	// object is the number of the embedded object whose field it is
+	// (hasObject): its result's picture names the object's document.
+	object    uint32
+	hasObject bool
+	chart     bool // the field of an embedded Microsoft Graph chart that was read: its picture is left out too
 	// flt is the type number the file stores where the field begins, if
 	// it is one [MS-DOC] lists (typed); the field is known by it in any
 	// language its instruction is written in.
@@ -117,6 +121,7 @@ func (d *deletion) close() {
 // inlinePic is a picture in the line of a paragraph: where it is in the
 // Data stream, and whether the text it stands in is hidden.
 type inlinePic struct {
+	object  string // the number of the object whose field it is the result of, or ""
 	at      uint32
 	hidden  bool
 	include bool   // it is in the result of an INCLUDEPICTURE field
@@ -787,6 +792,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// equation is text of the paragraph, where the picture
 					// of it stands.
 					if c.hasPic && !c.data && (c.ole2 || c.obj) && n <= maxFieldDepth {
+						f.object, f.hasObject = c.pic, true
 						f.equation = r.equation(a, c.pic)
 						// A Microsoft Graph chart: read in place, as a
 						// slide's is, its blocks after the paragraph.
@@ -872,7 +878,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chPicture && len(r.fields) > 0 && (r.fields[len(r.fields)-1].equation || r.fields[len(r.fields)-1].chart):
 				// The picture of an equation or a chart that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
-				r.pics = append(r.pics, inlinePic{c.pic, c.vanish, r.inInclude(), r.linkHref()})
+				r.pics = append(r.pics, inlinePic{r.objectField(), c.pic, c.vanish, r.inInclude(), r.linkHref()})
 			case u == chShape && r.inInclude():
 				// A shape drawn over the page whose anchor is in the
 				// result of an INCLUDEPICTURE field.
@@ -1116,6 +1122,21 @@ func (r *reader) inInclude() bool {
 	return false
 }
 
+// objectField returns the number of the embedded object whose field's
+// result the character being read stands in (the innermost), or "".
+func (r *reader) objectField() string {
+	for k := len(r.fields) - 1; k >= 0; k-- {
+		if f := &r.fields[k]; f.inResult && f.hasObject {
+			return strconv.FormatUint(uint64(f.object), 10)
+		}
+	}
+	return ""
+}
+
+// objectAttr is the key, never written out, by which the picture of an
+// embedded object waits for the number of the object's document.
+const objectAttr = "\x00object"
+
 // linkHref returns where the link the character being read stands in
 // leads: the result of the innermost HYPERLINK field it is in, or "".
 func (r *reader) linkHref() string {
@@ -1294,6 +1315,12 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		if b, ok := r.inline(pic.at, pic.include, pic.href); ok {
 			if pic.hidden {
 				b.SetDisplayWhole(gofastcore.DisplayHidden)
+			}
+			if pic.object != "" {
+				if b.Attrs == nil {
+					b.Attrs = map[string]string{}
+				}
+				b.Attrs[objectAttr] = pic.object
 			}
 			out = append(out, b)
 		}

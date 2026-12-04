@@ -1,6 +1,7 @@
 package xls
 
 import (
+	"fmt"
 	"github.com/AOShei/go-fast-msbin/internal/unit"
 	"strings"
 
@@ -126,6 +127,10 @@ func (sh *sheet) object(b []byte) {
 	sh.objNote, sh.objID = sh.shape.kind == objNote, sh.shape.id
 	if sh.shape.kind == objNote {
 		return
+	}
+	if id, ok := storageOf(b); ok {
+		// An embedded object: its storage stands at the shape's cell.
+		sh.b.placeObject(fmt.Sprintf("MBD%08X", id), ObjectPlace{Part: sh.index + 1, Row: sh.shape.row, Col: sh.shape.col})
 	}
 	if sh.shape.props.Linked() {
 		// A picture linked to a file outside the workbook: counted, and
@@ -259,4 +264,32 @@ func (sh *sheet) shapeText(b []byte) {
 	text, removed := clean.String(raw, clean.Prose)
 	sh.removed += removed
 	sh.paragraphs(text)
+}
+
+// storageOf reads the number of an embedded object's storage from an Obj
+// record's FtPictFmla ([MS-XLS] 2.5.142: after its formula,
+// lPosInCtlStm, which names the storage MBD and the number in eight hex
+// digits); ok is false where the record has none.
+func storageOf(b []byte) (uint32, bool) {
+	for at := 0; at+4 <= len(b); {
+		ft, cb := le.Uint16(b[at:]), int(le.Uint16(b[at+2:]))
+		body := b[at+4:]
+		switch {
+		case ft == 0x0000: // FtEnd
+			return 0, false
+		case ft == 0x0009: // FtPictFmla
+			if len(body) < 2 {
+				return 0, false
+			}
+			n := 2 + int(le.Uint16(body))
+			if n+4 > len(body) || n+4 > cb {
+				return 0, false
+			}
+			return le.Uint32(body[n:]), true
+		case cb > len(body):
+			return 0, false
+		}
+		at += 4 + cb
+	}
+	return 0, false
 }

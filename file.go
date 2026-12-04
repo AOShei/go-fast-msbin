@@ -401,6 +401,11 @@ func (f *File) graphIn(ctx context.Context, cf *cfb.File, path ...string) (block
 					t.ColLocs = nil
 				} else {
 					at := strings.Join(stream, "/")
+					if !gofastcore.PathOK(at) {
+						// A stream whose name is no path: the columns'
+						// cells cannot be placed in it.
+						t.ColLocs = nil
+					}
 					for i := range t.ColLocs {
 						if t.ColLocs[i].Range != "" {
 							t.ColLocs[i].Path = at

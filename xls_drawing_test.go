@@ -90,6 +90,17 @@ func TestShapesPicturesAndCharts(tt *testing.T) {
 			if b.Attrs[gofastcore.AttrAxisX] != "Year" || b.Attrs[gofastcore.AttrAxisY] != "Thousands" || b.Table.HeaderRows != 1 {
 				tt.Errorf("the chart's attributes: %v", b.Attrs)
 			}
+			// Each column says which cells it is taken from.
+			var got []string
+			for _, l := range b.Table.ColLocs {
+				got = append(got, l.Range)
+			}
+			if want := []string{"Data!$A$2:$A$4", "Data!$B$2:$B$4", "Data!$C$2:$C$4"}; !reflect.DeepEqual(got, want) {
+				tt.Errorf("col_locs %q, want %q", got, want)
+			}
+		}
+		if b.Kind == gofastcore.KindTable && b.Loc.Range == "F20" && b.Table.ColLocs != nil {
+			tt.Errorf("a chart that keeps its own data: col_locs %+v", b.Table.ColLocs)
 		}
 		if b.Image != nil && b.Image.Data != nil {
 			tt.Error("the bytes of a picture were given without being asked for")

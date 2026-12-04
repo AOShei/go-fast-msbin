@@ -53,6 +53,11 @@ type Series struct {
 	// sizes are a second.
 	Vals   [][]string
 	Hidden bool
+	// CatRef and ValRefs are the cells the categories and each set of
+	// values are taken from, as a formula writes them, with their sheet
+	// ("Sheet1!$B$2:$B$9"); "" where the chart does not say.
+	CatRef  string
+	ValRefs []string
 }
 
 // Kind adds a type of plot to the chart, once.
@@ -71,6 +76,9 @@ func (c *Chart) Kind(k string) {
 // it.
 type Table struct {
 	Rows [][]string
+	// Refs are the cells each column is taken from (Series.CatRef,
+	// ValRefs), "" where none is known: Table.ColLocs.
+	Refs []string
 	// Filtered: the file declares the series filtered out of the chart.
 	Filtered bool
 }
@@ -156,7 +164,20 @@ func table(group []*Series, hidden bool, cut *bool) Table {
 		}
 		rows = append(rows, row)
 	}
-	return Table{Rows: rows, Filtered: hidden}
+	refs := make([]string, cols)
+	for l := 0; l < levels; l++ {
+		refs[l] = group[0].CatRef
+	}
+	c = levels
+	for _, s := range group {
+		for k := range s.Vals {
+			if k < len(s.ValRefs) {
+				refs[c] = s.ValRefs[k]
+			}
+			c++
+		}
+	}
+	return Table{Rows: rows, Refs: refs, Filtered: hidden}
 }
 
 // Blocks returns the chart as blocks: a caption with its title, if it has
@@ -230,6 +251,28 @@ func (c *Chart) Blocks(budget *gofastcore.TextBudget, name string) (blocks []gof
 			cut = true
 		}
 		b := gofastcore.Block{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1}, Attrs: make(map[string]string, len(attrs))}
+		// The cells each column is taken from, cells of the workbook the
+		// chart is in (Table.ColLocs).
+		var locs []gofastcore.Location
+		n := 0
+		for i, ref := range t.Refs {
+			if ref == "" {
+				continue
+			}
+			if locs == nil {
+				locs = make([]gofastcore.Location, len(t.Refs))
+			}
+			locs[i] = gofastcore.Location{Range: ref}
+			n += len(ref)
+		}
+		if locs != nil {
+			if budget.Take(n) {
+				taken += int64(n)
+				b.Table.ColLocs = locs
+			} else {
+				cut = true
+			}
+		}
 		for key, v := range attrs {
 			b.Attrs[key] = v
 		}

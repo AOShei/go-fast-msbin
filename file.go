@@ -369,9 +369,11 @@ func (f *File) wordChart(ctx context.Context, id uint32) (blocks []gofastcore.Bl
 // root for none).
 func (f *File) graphIn(ctx context.Context, cf *cfb.File, path ...string) (blocks []gofastcore.Block, cut, ok bool) {
 	in := func(name string) []string { return append(append([]string(nil), path...), name) }
-	s, err := cf.Open(in("Workbook")...)
+	stream := in("Workbook")
+	s, err := cf.Open(stream...)
 	if err != nil {
-		if s, err = cf.Open(in("Book")...); err != nil {
+		stream = in("Book")
+		if s, err = cf.Open(stream...); err != nil {
 			return nil, false, false
 		}
 	}
@@ -389,6 +391,22 @@ func (f *File) graphIn(ctx context.Context, cf *cfb.File, path ...string) (block
 		case b.Kind == gofastcore.KindCaption:
 			blocks = append(blocks, b)
 		case b.Attrs[gofastcore.AttrRole] == gofastcore.RoleChart:
+			// Its columns' cells are the chart's own data sheet: in the
+			// object's workbook stream, named where the file has a path
+			// to it (a Word document's object), none where it has not
+			// (a presentation's, a record of its stream).
+			if t := b.Table; t != nil && t.ColLocs != nil {
+				if len(path) == 0 {
+					t.ColLocs = nil
+				} else {
+					at := strings.Join(stream, "/")
+					for i := range t.ColLocs {
+						if t.ColLocs[i].Range != "" {
+							t.ColLocs[i].Path = at
+						}
+					}
+				}
+			}
 			blocks, ok = append(blocks, b), true
 		}
 	}

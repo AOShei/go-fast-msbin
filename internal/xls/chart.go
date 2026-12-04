@@ -73,8 +73,10 @@ type chartSeries struct {
 	valFormat, catFormat uint16 // number formats, by number
 	aux                  bool   // a trend line or error bars: not a series of data
 	// The cells its values, its categories and its bubble sizes are
-	// taken from, where the series says so with one range.
-	refs [4]cellRange
+	// taken from, where the series says so with one range, and the
+	// range as a formula writes it, its sheet named (refText).
+	refs    [4]cellRange
+	refText [4]string
 }
 
 // cellRange is a range of cells of one sheet; ok says there is one.
@@ -285,7 +287,10 @@ func (sh *sheet) readChart() *chart.Chart {
 				// A reference to cells of the workbook: the formula
 				// follows its length.
 				if cce := int(le.Uint16(b[6:])); b[0] >= 1 && b[0] <= 3 && b[1] == 2 && cce <= len(b)-8 {
-					series[inSeries].refs[b[0]] = sh.rangeOf(b[8 : 8+cce])
+					rgce := b[8 : 8+cce]
+					r := sh.rangeOf(rgce)
+					series[inSeries].refs[b[0]] = r
+					series[inSeries].refText[b[0]] = sh.refText(rgce, r)
 				}
 			}
 		case recChSeriesText:
@@ -569,15 +574,17 @@ func (sh *sheet) readChart() *chart.Chart {
 		if s.aux {
 			continue
 		}
-		ser := chart.Series{Name: s.name}
+		ser := chart.Series{Name: s.name, CatRef: s.refText[2]}
 		ser.Cats = categories(i, s.catFormat)
 		if vals := data(i, 1, s.valFormat); vals != nil {
 			ser.Vals = append(ser.Vals, vals)
 		} else {
 			ser.Vals = append(ser.Vals, []string{})
 		}
+		ser.ValRefs = append(ser.ValRefs, s.refText[1])
 		if sizes := data(i, 3, s.valFormat); sizes != nil {
 			ser.Vals = append(ser.Vals, sizes)
+			ser.ValRefs = append(ser.ValRefs, s.refText[3])
 		}
 		out.Series = append(out.Series, ser)
 	}
@@ -663,4 +670,26 @@ func (sh *sheet) lookup(series []chartSeries) map[cellKey]string {
 		}
 	}
 	return found
+}
+
+// refText writes a series' reference to cells of the workbook as a
+// formula would ("Sheet1!$B$2:$B$9"), its sheet named also where the
+// formula leaves it out (a reference to the chart's own sheet); "" for
+// none or one that cannot be read back.
+func (sh *sheet) refText(rgce []byte, r cellRange) string {
+	if !r.ok {
+		return ""
+	}
+	text, ok := formulaText(rgce, nil, &sh.b.formulas, ptg.Place{})
+	if !ok || text == "" || strings.ContainsAny(text, "[(,") {
+		return ""
+	}
+	if !strings.Contains(text, "!") {
+		sheets := sh.b.formulas.Sheets
+		if r.sheet < 0 || r.sheet >= len(sheets) {
+			return ""
+		}
+		text = ptg.SheetRef(sheets[r.sheet]) + "!" + text
+	}
+	return text
 }

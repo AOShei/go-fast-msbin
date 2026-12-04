@@ -5,6 +5,12 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.8.0] - 2026-12-04
+
+- **Each column of an Excel 97-2003 chart's table says which cells it is taken from** (`Table.ColLocs`, go-fast-core v0.4.2; the source-traceability audit's fix 10): its series' reference (BRAI) written as a formula writes it, with its sheet (`Data!$B$2:$B$9`), the categories' range for each category column. A reference to the chart's own sheet is given its sheet's name; one that is not one range of this workbook (another workbook's cells, a defined name) gives none. A Microsoft Graph chart of a Word document whose series name cells of its data sheet names the object's workbook stream (`Loc.Path`, `ObjectPool/_2001/Workbook`); one of a presentation, a record of its stream with no path, gives none. `TestShapesPicturesAndCharts`, `TestWordGraphChartRanges`.
+- **The command has `-loc-markers`** (go-fast-core v0.4.2): in Markdown and text, a line before each block with its place.
+- Pins go-fast-core v0.4.2. Over the corpus (dev and held-out, held-out run and counted only): output the same but for the column places; 894 of 1,169 dev and 125 of 153 held-out `.xls` chart columns have one; the workbooks embedded in `.ppt` and `.doc` files name their own cells.
+
 ## [0.7.0] - 2026-12-03
 
 - **Every embedded object says where it stands, as far as the file says** (`Source.Origin`, go-fast-core v0.4; the source-traceability audit's fix 9): a Word document's object its body and its storage in the compound file (`Loc.Path`, `ObjectPool/_989232967`); a workbook's its storage; a presentation's the first slide that shows it (`Part`), from the shapes that refer to it. Over the dev files: every `.doc` (368) and `.xls` (37) object, and 446 of the 471 `.ppt` objects (the others are shown on no slide: on notes pages or masters). Not yet: the picture an object shows in a Word document naming its document, and a workbook object's sheet. `TestObjectOrigins`. Pins go-fast-core v0.4.1.

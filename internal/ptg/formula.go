@@ -672,6 +672,10 @@ func sheetSpan(sheets []string, x XTI) []string {
 	return []string{sheets[x.First]}
 }
 
+// SheetRef writes a sheet's name as a formula names it before "!", in
+// quotes where it needs them: Data, 'My sheet'.
+func SheetRef(name string) string { return quote("", []string{name}) }
+
 // quote writes the names of sheets after a prefix, joined by a colon, in
 // quotes if any of them needs them: Data, 'My sheet', Jan:Mar,
 // 'Jan:My sheet'.

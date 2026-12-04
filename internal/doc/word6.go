@@ -411,6 +411,15 @@ func (d *Doc6) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
 	}
+	// The DDE fields, said with the document's other active content, as
+	// in Word 97 (Doc.Summary).
+	programs := 0
+	for _, t := range tallies {
+		programs += t.Programs
+	}
+	if programs > 0 {
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveDDE, programs)}})
+	}
 	return unit.Summarize(tallies, d.damaged)
 }
 
@@ -425,7 +434,7 @@ type reader6 struct {
 	removed   int
 	clamped   int
 	fields    []field6    // the fields being read, the innermost last
-	deep      deepFields6 // the fields nested past maxFieldDepth inside them
+	deep      deepFields  // the fields nested past maxFieldDepth inside them
 	lost      warn.Lost   // what the bounds on fields left out
 	codeNotes []fieldCode // the codes of the fields that ended in the paragraph being read
 	external  int         // fields that bring in content from outside the document
@@ -453,42 +462,16 @@ type field6 struct {
 	href   string
 }
 
-// deepFields6 are the fields nested past maxFieldDepth, the innermost
-// last: as Word 97's (reader.text), their results are text and their
-// codes are not kept. Of each is kept only whether its result has
-// begun, a bit.
-type deepFields6 struct {
-	n      int      // how many
-	result []uint64 // of each, whether its result has begun
-	code   int      // how many have not
-}
-
-func (f *deepFields6) push() {
-	if f.n/64 >= len(f.result) {
-		f.result = append(f.result, 0)
-	}
-	f.result[f.n/64] &^= 1 << (f.n % 64)
-	f.n++
-	f.code++
-}
-
-// sep begins the result of the innermost.
-func (f *deepFields6) sep() {
-	if i := f.n - 1; f.result[i/64]&(1<<(i%64)) == 0 {
-		f.result[i/64] |= 1 << (i % 64)
-		f.code--
+// count counts a field that brings in content from outside the
+// document, or runs something.
+func (r *reader6) count(k fieldcode.Kind) {
+	switch k {
+	case fieldcode.External:
+		r.external++
+	case fieldcode.Active:
+		r.programs++
 	}
 }
-
-// end ends the innermost.
-func (f *deepFields6) end() {
-	f.n--
-	if f.result[f.n/64]&(1<<(f.n%64)) == 0 {
-		f.code--
-	}
-}
-
-func (f *deepFields6) reset() { f.n, f.code = 0, 0 }
 
 // inCode reports whether the code of a field is being read.
 func (r *reader6) inCode() bool {
@@ -530,11 +513,13 @@ func (r *reader6) href() string {
 }
 
 // addCode adds a byte to the code of the innermost field whose code is
-// being read. A code is cut at maxFieldCode, as Word 97's is.
+// being read (of one nested past maxFieldDepth, to what its type is read
+// from). A code is cut at maxFieldCode, as Word 97's is.
 func (r *reader6) addCode(c byte) {
 	f := r.codeField()
 	switch {
 	case f == nil:
+		r.deep.add(c)
 	case len(f.code) < maxFieldCode:
 		f.code = append(f.code, c)
 	case len(f.code) == maxFieldCode:
@@ -557,12 +542,7 @@ func (r *reader6) endField(cp int64) {
 	if code == "" || hyperlink([]byte(code)) != "" {
 		return
 	}
-	switch fieldcode.KindOf(fieldcode.Type(code)) {
-	case fieldcode.External:
-		r.external++
-	case fieldcode.Active:
-		r.programs++
-	}
+	r.count(fieldcode.KindOf(fieldcode.Type(code)))
 	r.codeNotes = append(r.codeNotes, fieldCode{code: code, from: f.from, to: cp})
 }
 
@@ -752,12 +732,12 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				r.fields = append(r.fields, field6{from: cp - 1})
 			} else {
 				r.lost.Add(warn.CapFieldDepth, 1)
-				r.deep.push()
+				r.count(r.deep.begin(true, false))
 			}
 			continue
 		case b == chFieldSep:
 			if r.deep.n > 0 {
-				r.deep.sep()
+				r.count(r.deep.sep())
 			} else if n := len(r.fields); n > 0 && !r.fields[n-1].result {
 				// Its result follows: a link's leads where its code says.
 				f := &r.fields[n-1]
@@ -769,7 +749,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			continue
 		case b == chFieldEnd:
 			if r.deep.n > 0 {
-				r.deep.end()
+				r.count(r.deep.end())
 			} else if len(r.fields) > 0 {
 				r.endField(cp)
 			}

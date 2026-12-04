@@ -115,6 +115,26 @@ func TestWord6FieldBounds(tt *testing.T) {
 		tt.Errorf("%q, %d codes", paras, codes)
 	}
 
+	// A DDE field is active content, as in a Word 97 document.
+	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409, Text: "a \x13 DDEAUTO x y \x14z\x15.\r"}.Stream()}), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || !strings.Contains(w.Message, "1 DDE field") {
+		tt.Errorf("%+v", doc.Warnings)
+	}
+
+	// A field past the bound that brings in another file, or runs a
+	// program, is counted, by the first word of its code.
+	text = strings.Repeat("\x13 QUOTE \x14", 64) + "\x13 INCLUDETEXT \"a.doc\" \x14in\x15 \x13 DDEAUTO x y \x14z\x15" + strings.Repeat("\x15", 64) + ".\r"
+	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409, Text: text}.Stream()}), nil)
+	if p := doc.Parts[0]; len(p.Blocks) == 0 || p.Blocks[0].Text != "in z." {
+		tt.Errorf("%+v", p.Blocks)
+	}
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok {
+		tt.Errorf("%+v", doc.Warnings)
+	}
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok {
+		tt.Errorf("%+v", doc.Warnings)
+	}
+
 	long := "QUOTE " + strings.Repeat("a", 70000)
 	text = "Before \x13 " + long + " \x14shown\x15 after.\r"
 	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409, Text: text}.Stream()}), nil)

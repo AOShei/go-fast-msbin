@@ -205,6 +205,11 @@ func FuzzWord(f *testing.F) {
 	deep := msbintest.Word6Doc{Lid: 0x0409, Text: "S " + strings.Repeat("\x13 QUOTE \x14", 66) + "deep\x02" + strings.Repeat("\x15", 66) + ".\r",
 		Footnotes: []string{"\x02 See \x13 INCLUDETEXT \"a.doc\" \x14a\x15."}}.Stream()
 	f.Add(deep, []byte(nil))
+	// Word 97 with fields nested past the bound, some of which bring in
+	// a file or run a program.
+	deep97 := msbintest.WordStreams(msbintest.DocFile{Styles: docStyles, Main: []msbintest.DocPara{{Text: "S " + strings.Repeat("\x13 QUOTE \x14", 66) +
+		"\x13 INCLUDEPICTURE \"a.png\" \x14p\x15\x13 DDEAUTO x y \x14z\x15\x13 HYPERLINK \"https://example.com/\" \x14l\x15" + strings.Repeat("\x15", 66) + "."}}})
+	f.Add(deep97["WordDocument"], deep97["1Table"])
 	f.Fuzz(func(t *testing.T, word, table []byte) {
 		if len(word)+len(table) > 1<<20 {
 			return

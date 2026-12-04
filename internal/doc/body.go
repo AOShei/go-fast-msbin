@@ -174,6 +174,7 @@ type reader struct {
 	high     rune // the first half of a surrogate pair
 	dels     []deletion
 	fields   []field
+	deep     deepFields         // the fields nested past maxFieldDepth inside them
 	codes    []fieldCode        // the codes of the fields that ended in it
 	choices  []gofastcore.Block // the entries of drop-down form fields that ended in it
 	inCell   bool               // it is in a table cell: its text is charged with the table
@@ -729,7 +730,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 	}
 	// Most text is plain: one byte to a character, nothing special about
 	// the run, no field's code being read.
-	plain := p.narrow && !c.spec && !c.sym && !c.del && font == symbol.None && len(r.fields) == 0
+	plain := p.narrow && !c.spec && !c.sym && !c.del && font == symbol.None && len(r.fields) == 0 && r.deep.n == 0
 	if plain {
 		r.attr(a)
 		r.flushHigh()
@@ -769,8 +770,17 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 		if c.spec {
 			switch u {
 			case chFieldBeg:
-				if len(r.fields) >= maxFieldDepth {
+				if len(r.fields) >= maxFieldDepth || r.deep.n > 0 {
+					// Nested past the bound: its result is text, its code
+					// is not kept, and what it does is still counted.
 					r.lost.Add(warn.CapFieldDepth, 1)
+					flt, ok := r.d.fieldType(cp)
+					typed := ok && fieldcode.KnownNumber(flt)
+					r.countKind(r.deep.begin(!typed, typed && flt == fltIncludePicture))
+					if typed {
+						r.countKind(fieldcode.KindOfNumber(flt))
+					}
+					continue
 				}
 				f := field{from: cp}
 				if flt, ok := r.d.fieldType(cp); ok && fieldcode.KnownNumber(flt) {
@@ -779,7 +789,9 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 				r.fields = append(r.fields, f)
 				continue
 			case chFieldSep:
-				if n := len(r.fields); n > 0 && !r.fields[n-1].inResult {
+				if r.deep.n > 0 {
+					r.countKind(r.deep.sep())
+				} else if n := len(r.fields); n > 0 && !r.fields[n-1].inResult {
 					f := &r.fields[n-1]
 					f.inResult = true
 					f.href = hyperlink(f.code)
@@ -791,7 +803,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// its code and its result names the object. An
 					// equation is text of the paragraph, where the picture
 					// of it stands.
-					if c.hasPic && !c.data && (c.ole2 || c.obj) && n <= maxFieldDepth {
+					if c.hasPic && !c.data && (c.ole2 || c.obj) {
 						f.object, f.hasObject = c.pic, true
 						f.equation = r.equation(a, c.pic)
 						// A Microsoft Graph chart: read in place, as a
@@ -803,14 +815,16 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 				}
 				continue
 			case chFieldEnd:
-				if n := len(r.fields); n > 0 {
+				if r.deep.n > 0 {
+					r.countKind(r.deep.end())
+				} else if n := len(r.fields); n > 0 {
 					f := r.fields[n-1]
 					r.fields = r.fields[:n-1]
 					r.fieldRefers(&f)
 					// A link's code is where it leads, which the text it
 					// shows carries as a link: it is no note. An .docx
 					// file keeps a link as an element, not as a field.
-					if code := strings.TrimSpace(string(f.code)); code != "" && n <= maxFieldDepth && hyperlink(f.code) == "" {
+					if code := strings.TrimSpace(string(f.code)); code != "" && hyperlink(f.code) == "" {
 						r.codes = append(r.codes, fieldCode{code: code, from: f.from, to: cp + 1})
 						// A drop-down list of a form: what is chosen is
 						// the field's result, and so is text; the entries
@@ -828,6 +842,17 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			}
 		}
 		// A field's code is not text of the paragraph.
+		if r.deep.code > 0 {
+			// The code of a field nested past the bound: not kept, but
+			// what the field does is read from it.
+			if u >= 0x20 && !c.spec && u < 0xD800 {
+				var e [utf8.UTFMax]byte
+				for _, b := range e[:utf8.EncodeRune(e[:], u)] {
+					r.deep.add(b)
+				}
+			}
+			continue
+		}
 		if n := len(r.fields); n > 0 {
 			inCode := false
 			href := ""
@@ -875,7 +900,7 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			case u == chSymbol && c.sym:
 				r.attr(a)
 				r.symbol(c.symFont, rune(c.symChar))
-			case u == chPicture && len(r.fields) > 0 && (r.fields[len(r.fields)-1].equation || r.fields[len(r.fields)-1].chart):
+			case u == chPicture && r.deep.n == 0 && len(r.fields) > 0 && (r.fields[len(r.fields)-1].equation || r.fields[len(r.fields)-1].chart):
 				// The picture of an equation or a chart that was read.
 			case u == chPicture && c.hasPic && !c.data && len(r.pics) < 1<<12:
 				r.pics = append(r.pics, inlinePic{r.objectField(), c.pic, c.vanish, r.inInclude(), r.linkHref()})
@@ -1088,6 +1113,17 @@ func (r *reader) fieldRefers(f *field) {
 	}
 }
 
+// countKind counts a field nested past maxFieldDepth that brings in
+// content from outside the document, or runs a program.
+func (r *reader) countKind(k fieldcode.Kind) {
+	switch k {
+	case fieldcode.External:
+		r.external++
+	case fieldcode.Active:
+		r.programs++
+	}
+}
+
 // kind is what the field does: by the type number the file stores for
 // it where there is one, which does not depend on the language of the
 // instruction (Word in French writes INCLUREIMAGE), else by the first
@@ -1114,6 +1150,9 @@ const fltIncludePicture = 0x43
 // inInclude reports whether the character being read is in the result
 // of an INCLUDEPICTURE field.
 func (r *reader) inInclude() bool {
+	if r.deep.inIncl > 0 {
+		return true
+	}
 	for k := range r.fields {
 		if r.fields[k].include && r.fields[k].inResult {
 			return true

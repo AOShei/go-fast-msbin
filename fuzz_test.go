@@ -2,6 +2,7 @@ package gofastmsbin_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,6 +201,10 @@ func FuzzWord(f *testing.F) {
 		Fonts: []string{"Arial", "MS Mincho"}, FontCharsets: []byte{0, 128},
 		Runs: []msbintest.Word6Run{{Len: 3, Chpx: []byte{93, 0, 0}}, {Len: 6, Chpx: []byte{93, 1, 0}}}}.Stream()
 	f.Add(parts, []byte(nil))
+	// Word 6 with fields nested past the bound, and a field in a footnote.
+	deep := msbintest.Word6Doc{Lid: 0x0409, Text: "S " + strings.Repeat("\x13 QUOTE \x14", 66) + "deep\x02" + strings.Repeat("\x15", 66) + ".\r",
+		Footnotes: []string{"\x02 See \x13 INCLUDETEXT \"a.doc\" \x14a\x15."}}.Stream()
+	f.Add(deep, []byte(nil))
 	f.Fuzz(func(t *testing.T, word, table []byte) {
 		if len(word)+len(table) > 1<<20 {
 			return

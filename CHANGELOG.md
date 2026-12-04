@@ -5,6 +5,14 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.10.1] - 2026-12-05
+
+- **A footnote or endnote of a Word 6/95 document has its place** (`Loc.Chars`, `Loc.CharsLength`): its story's characters in the document's one count, as a Word 97 note's; it had none, though the README said every block of a Word document has one. `TestWord6NotePlaces`.
+- **A field in a Word 6/95 footnote or endnote is counted** in `input.external_reference` or `input.active_content`, as one in the body, a header or a comment is; it was not. `TestWord6NotePlaces`.
+- **The bounds of a Word 6/95 document are said** (`limit.exceeded`), as a Word 97 document's are: comments past 1,048,576 (`TestWord6CommentsBound`), fields nested more than 64 deep and field codes longer than 65,536 bytes (`TestWord6FieldBounds`). A field nested past the bound is now read as in a Word 97 document: its result is text and its code is not kept, where its code was read as the code of the field around it (or as text) and its marks ended the fields around it.
+- **The `text.unmapped_glyphs` warning of a Word 6/95 document names the code page its characters were in** (a run's is its font's, since 0.10.0), all of them where there are several; it named the document's. `TestWord6UnmappedCodePage`.
+- Comments in the Word 6/95 reader and the README's Status line brought up to date with what is read.
+
 ## [0.10.0] - 2026-12-04
 
 - **Word 6/95 documents give their headers and footers, comments, field codes and links**, as Word 97 to 2003 documents do; they were counted in `input.unread_content` and not read. What is read is checked against the files of the corpus and their LibreOffice twins:

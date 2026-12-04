@@ -15,8 +15,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/cfb"
@@ -189,18 +187,11 @@ func listed(name, mime string, size int64) *gofastcore.Document {
 // it; the caller gives the part that embeds it, where it knows it).
 func (res *Result) add(obj Object, d *gofastcore.Document) {
 	if d != nil && d.Source.Origin == nil {
-		if path := strings.Join(obj.Path, "/"); pathOK(path) {
+		if path := strings.Join(obj.Path, "/"); gofastcore.PathOK(path) {
 			d.Source.Origin = &gofastcore.ChildPlace{Loc: gofastcore.Location{Path: path}}
 		}
 	}
 	res.Children = append(res.Children, d)
-}
-
-// pathOK reports whether a storage's path can be given as a place: text
-// with no control character (C0, DEL or C1), as go-fast-core's Validate
-// requires of every string. A compound file's names may hold any.
-func pathOK(path string) bool {
-	return path != "" && utf8.ValidString(path) && strings.IndexFunc(path, unicode.IsControl) < 0
 }
 
 // Hands reports whether Hand gives obj a child: every object but a link

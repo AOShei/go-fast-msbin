@@ -5,7 +5,7 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
-## [0.10.0] - Unreleased
+## [0.10.0] - 2026-12-04
 
 - **Word 6/95 documents give their headers and footers, comments, field codes and links**, as Word 97 to 2003 documents do; they were counted in `input.unread_content` and not read. What is read is checked against the files of the corpus and their LibreOffice twins:
   - **Headers and footers**: which story is which header or footer by the document's and each section's flags (grpfIhdt). The flags are numbered from the low bit, 0x01 the header of even pages; a section's changes begin with a count of two bytes. In every dev file with headers the stories the flags account for are all the stories there are. Before the text and after it, each text once, declared hidden where the document's own settings switch off every story that has it (even pages where pages do not face, first pages where no section has its own), as in Word 97.

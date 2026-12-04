@@ -253,18 +253,87 @@ func TestWord6Bullets(tt *testing.T) {
 	}
 }
 
-// A document of Word 6 or 95 says it has comments and headers or footers,
-// which this library does not read (input.unread_content), until the
-// Word 6 specification is to hand: its comments by their references, its
-// headers and footers by the stories of them that have text.
-func TestWord6UnreadCommentsAndHeaders(tt *testing.T) {
-	text := "Body text.\r"
-	doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409, Text: text,
-		Headers: []string{"", "The header", "", "Page footer"}, Comments: 2}.Stream()}), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "2 comments (Word 6/95), 2 headers or footers (Word 6/95)" {
+// The headers and footers of a document of Word 6 or 95 are read, as a
+// Word 97 document's are: before the text and after it, each text once,
+// declared hidden where the document's settings switch off every story
+// that has it (an even-page one where the pages do not face, a
+// first-page one where no section has a first page of its own). A
+// field's code is a note after its paragraph; a link's is where its
+// text leads. Its comments are notes after the paragraph that refers to
+// them, with their author's name.
+func TestWord6HeadersFootersComments(tt *testing.T) {
+	text := "Body\x05 text, \x13 HYPERLINK \"https://example.com/\" \x14a link\x15.\r" +
+		"More \x13 INCLUDETEXT \"other.doc\" \x14included\x15 text.\r"
+	d := t.Word6Doc{Lid: 0x0409, Text: text,
+		Sections: []t.Word6Section{{Ihdt: 0x01 | 0x02 | 0x08 | 0x10}, {Ihdt: 0x02}},
+		Headers:  []string{"Even header", "The header", "Page \x13 PAGE \x14" + "1\x15", "First header", "The header", "Unknown story"},
+		Comments: []t.Word6Comment{{At: 4, Author: 1, Text: "A remark."}},
+		Authors:  []string{"Ann", "Bob Author"}}
+	doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": d.Stream()}), &gofastcore.Options{Spans: true})
+	got := []string{}
+	for _, b := range doc.Parts[0].Blocks {
+		line := b.Kind.String() + " " + b.Text
+		if b.Display == gofastcore.DisplayHidden {
+			line += " (hidden)"
+		}
+		if a := b.Attrs[gofastcore.AttrAuthor]; a != "" {
+			line += " by " + a
+		}
+		for _, sp := range b.Spans {
+			if sp.Href != "" {
+				line += " [" + b.Text[sp.Start:sp.End] + " -> " + sp.Href + "]"
+			}
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"header Even header (hidden)",
+		"header The header",
+		"header First header (hidden)",
+		"paragraph Body text, a link. [a link -> https://example.com/]",
+		"note A remark. by Bob Author",
+		"paragraph More included text.",
+		`note INCLUDETEXT "other.doc"`,
+		"footer Page 1",
+		"note PAGE",
+	}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	// The story past those the sections' flags account for is counted;
+	// the field that brings in another file is an external reference.
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 header or footer (Word 6/95)" {
 		tt.Errorf("%+v", doc.Warnings)
 	}
-	if doc.Parts[0].Blocks[0].Text != "Body text." || len(doc.Parts[0].Blocks) != 1 {
-		tt.Errorf("%+v", doc.Parts[0].Blocks)
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); !ok {
+		tt.Errorf("%+v", doc.Warnings)
+	}
+	// With pages that face and a first page of its own, every story is
+	// shown.
+	d.Facing, d.Sections[0].Title = true, true
+	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": d.Stream()}), nil)
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Display == gofastcore.DisplayHidden {
+			tt.Errorf("hidden: %+v", b)
+		}
+	}
+}
+
+// A run of a document of Word 6 or 95 is in the code page of its font's
+// character set: German text in a Western font of a Japanese document
+// is read as Western, and the Japanese in a Japanese font as Japanese.
+func TestWord6MixedCodePages(tt *testing.T) {
+	text := "zur\xfcck \x93\xfa\x96\x7b\r"
+	font := func(n byte) []byte { return []byte{93, n, 0} } // sprmCFtc
+	b := word6(tt, t.Word6Doc{Lid: 0x0411, Text: text, Fonts: []string{"Arial", "MS Mincho"}, FontCharsets: []byte{0, 128},
+		Runs: []t.Word6Run{{Len: 7, Chpx: font(0)}, {Len: 5, Chpx: font(1)}}}, nil)
+	if len(b) != 1 || b[0].Text != "zur\u00fcck \u65e5\u672c" {
+		tt.Errorf("%+v", b)
+	}
+	// With spans asked for, the same.
+	b = word6(tt, t.Word6Doc{Lid: 0x0411, Text: text, Fonts: []string{"Arial", "MS Mincho"}, FontCharsets: []byte{0, 128},
+		Runs: []t.Word6Run{{Len: 7, Chpx: font(0)}, {Len: 5, Chpx: t.Cat(font(1), []byte{85, 1})}}}, &gofastcore.Options{Spans: true})
+	if len(b) != 1 || b[0].Text != "zur\u00fcck \u65e5\u672c" {
+		tt.Errorf("%+v", b)
 	}
 }

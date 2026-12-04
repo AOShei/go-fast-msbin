@@ -191,6 +191,15 @@ func FuzzWord(f *testing.F) {
 	wide := msbintest.Word6Doc{Lid: 0x0409, Wide: true, Text: "Caf\u00e9 \U0001F600 \x13 PAGE \x14 7\x15 end.\x02\r",
 		Footnotes: []string{"\x02 note"}, Runs: []msbintest.Word6Run{{Len: 5}, {Len: 3, Chpx: []byte{94, 1}}}}.Stream()
 	f.Add(wide, []byte(nil))
+	// Word 6 with sections, headers and footers, a comment, a link, and
+	// runs in fonts of two character sets.
+	parts := msbintest.Word6Doc{Lid: 0x0409, Text: "Body\x05 \x13 HYPERLINK \"https://example.com/\" \x14link\x15.\r",
+		Sections: []msbintest.Word6Section{{Ihdt: 0x3F, Title: true}}, Facing: true,
+		Headers:  []string{"even", "odd", "\x13 PAGE \x14" + "1\x15", "foot", "first", "first foot"},
+		Comments: []msbintest.Word6Comment{{At: 4, Text: "remark"}}, Authors: []string{"Ann"},
+		Fonts: []string{"Arial", "MS Mincho"}, FontCharsets: []byte{0, 128},
+		Runs: []msbintest.Word6Run{{Len: 3, Chpx: []byte{93, 0, 0}}, {Len: 6, Chpx: []byte{93, 1, 0}}}}.Stream()
+	f.Add(parts, []byte(nil))
 	f.Fuzz(func(t *testing.T, word, table []byte) {
 		if len(word)+len(table) > 1<<20 {
 			return

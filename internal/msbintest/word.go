@@ -610,16 +610,42 @@ type Word6Para struct {
 	Papx []byte
 }
 
+// Word6Section is a section of a document of Word 6 or 95: the flags of
+// its headers and footers (sprmSGprfIhdt, 0x01 the header of even pages
+// to 0x20 the footer of the first page) and whether its first page has
+// its own (sprmSFTitlePage).
+type Word6Section struct {
+	Ihdt  byte
+	Title bool
+}
+
+// Word6Comment is a comment of a document of Word 6 or 95.
+type Word6Comment struct {
+	At     int
+	Author int
+	Text   string
+}
+
 // Word6Doc is a document of Word 6 or 95.
 type Word6Doc struct {
 	Lid       uint16
 	Text      string
 	Footnotes []string
 	// Headers are the stories of the headers and footers, each a
-	// paragraph; Comments, how many comments the document has (their
-	// references only).
-	Headers  []string
-	Comments int
+	// paragraph, in the order the sections' flags give them (Sections);
+	// a story past those the flags account for is no header or footer
+	// known. After them is the mark Word places past them all.
+	Headers []string
+	// Sections are the document's sections, each with the flags of the
+	// headers and footers it has and whether its first page has its own;
+	// Facing says the pages face (the document's properties).
+	Sections []Word6Section
+	Facing   bool
+	// Comments are the document's comments: the character of the text
+	// that refers to each (a 0x05), its author's number among Authors,
+	// and its text, a paragraph.
+	Comments []Word6Comment
+	Authors  []string
 	// Runs are the runs of the text and of the footnotes after it, each
 	// footnote with the mark that ends it. Text they do not cover has no
 	// changes.
@@ -636,6 +662,9 @@ type Word6Doc struct {
 	// of the document's fonts, by their number.
 	Paras []Word6Para
 	Fonts []string
+	// FontCharsets are the fonts' character sets, by their number (0,
+	// the Western one, where not given).
+	FontCharsets []byte
 	// ChpxPage, where set, stands in place of the page of the
 	// characters' properties: bytes that may be no such page.
 	ChpxPage []byte
@@ -715,7 +744,22 @@ func (d Word6Doc) Stream() []byte {
 		body = append(body, enc(h+"\r")...)
 		headers += count(h) + 1
 	}
+	if len(hdd) > 0 {
+		// The mark past them all.
+		hdd = append(hdd, uint32(headers))
+		body = append(body, enc("\r")...)
+		headers++
+	}
 	le.PutUint32(b[0x3C:], uint32(headers))
+	// The comments' text, after the headers'.
+	var atn []uint32
+	comments := 0
+	for _, c := range d.Comments {
+		atn = append(atn, uint32(comments))
+		body = append(body, enc(c.Text+"\r")...)
+		comments += count(c.Text) + 1
+	}
+	le.PutUint32(b[0x44:], uint32(comments))
 	b = append(b, body...)
 	if len(hdd) > 0 {
 		plc := U32(append(hdd, uint32(headers))...)
@@ -723,17 +767,67 @@ func (d Word6Doc) Stream() []byte {
 		le.PutUint32(b[0xB4:], uint32(len(plc)))
 		b = append(b, plc...)
 	}
-	if d.Comments > 0 {
-		// The comments' references: a CP each and the end, then an ATRD
-		// of 20 bytes each (their text is not written).
+	if len(d.Comments) > 0 {
+		// The comments' references: a CP each and the end, then a record
+		// of 20 bytes each: the initials, a length and nine characters,
+		// and the author's number. Then where each one's text begins.
 		var cps []uint32
-		for i := 0; i < d.Comments; i++ {
-			cps = append(cps, uint32(i))
+		var atrd []byte
+		for _, c := range d.Comments {
+			cps = append(cps, uint32(c.At))
+			r := make([]byte, 20)
+			r[0], r[1] = 1, 'X'
+			le.PutUint16(r[10:], uint16(c.Author))
+			atrd = append(atrd, r...)
 		}
-		plc := append(U32(append(cps, uint32(count(text)))...), make([]byte, 20*d.Comments)...)
+		plc := append(U32(append(cps, uint32(count(text)))...), atrd...)
 		le.PutUint32(b[0x78:], uint32(len(b)))
 		le.PutUint32(b[0x7C:], uint32(len(plc)))
 		b = append(b, plc...)
+		txt := U32(append(atn, uint32(comments), uint32(comments+1))...)
+		le.PutUint32(b[0x80:], uint32(len(b)))
+		le.PutUint32(b[0x84:], uint32(len(txt)))
+		b = append(b, txt...)
+		var owners []byte
+		for _, a := range d.Authors {
+			owners = append(append(owners, byte(len(a))), a...)
+		}
+		le.PutUint32(b[0x178:], uint32(len(b)))
+		le.PutUint32(b[0x17C:], uint32(len(owners)))
+		b = append(b, owners...)
+	}
+	if len(d.Sections) > 0 {
+		// The sections: a PLC of where each begins, with a descriptor of
+		// 12 bytes each that says where its changes are; the changes,
+		// a count in two bytes and the changes.
+		var cps []uint32
+		var sed []byte
+		for i, sec := range d.Sections {
+			cps = append(cps, uint32(i*count(text)/len(d.Sections)))
+			sepx := []byte{153, sec.Ihdt}
+			if sec.Title {
+				sepx = append(sepx, 143, 1)
+			}
+			at := len(b)
+			b = append(append(b, U16(uint16(len(sepx)))...), sepx...)
+			e := make([]byte, 12)
+			le.PutUint32(e[2:], uint32(at))
+			sed = append(sed, e...)
+		}
+		plc := append(U32(append(cps, uint32(count(text)))...), sed...)
+		le.PutUint32(b[0x88:], uint32(len(b)))
+		le.PutUint32(b[0x8C:], uint32(len(plc)))
+		b = append(b, plc...)
+	}
+	if d.Facing || len(d.Sections) > 0 {
+		// The document's properties: whether its pages face.
+		dop := []byte{0, 0}
+		if d.Facing {
+			dop[0] = 1
+		}
+		le.PutUint32(b[0x150:], uint32(len(b)))
+		le.PutUint32(b[0x154:], uint32(len(dop)))
+		b = append(b, dop...)
 	}
 	if len(refs) > 0 {
 		ref := append(U32(refs...), U32(uint32(count(text)))...)
@@ -798,8 +892,12 @@ func (d Word6Doc) Stream() []byte {
 		// The fonts: each its length less one, six bytes of other
 		// things, and its name up to a zero.
 		var fonts []byte
-		for _, name := range d.Fonts {
-			fonts = append(fonts, Cat([]byte{byte(6 + len(name)), 0, 0, 0, 0, 0}, []byte(name), []byte{0})...)
+		for i, name := range d.Fonts {
+			chs := byte(0)
+			if i < len(d.FontCharsets) {
+				chs = d.FontCharsets[i]
+			}
+			fonts = append(fonts, Cat([]byte{byte(6 + len(name)), 0, 0, 0, chs, 0}, []byte(name), []byte{0})...)
 		}
 		fonts = append(U16(uint16(2+len(fonts))), fonts...)
 		le.PutUint32(b[0xD0:], uint32(len(b)))

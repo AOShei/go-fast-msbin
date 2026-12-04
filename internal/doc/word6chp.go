@@ -3,6 +3,7 @@ package doc
 import (
 	"bytes"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
@@ -29,6 +30,7 @@ const (
 	sprm6Vanish    = 92  // sprmCFVanish: hidden text
 	sprm6Underline = 94  // sprmCKul: the kind of underline, 0 for none
 	sprm6Raised    = 104 // sprmCIss: 1 superscript, 2 subscript
+	sprm6Font      = 93  // sprmCFtc: the font, by its number
 	// sprmCSymbol: the character 0x28 it is on stands for a character of
 	// a font: its length (3), the font's number and the character, in
 	// one byte (the form of Word 97's sprmCSymbol before Unicode).
@@ -50,6 +52,8 @@ func symbol6(g []byte) (font uint16, char byte, ok bool) {
 type props6 struct {
 	bold, italic, strike, underline, vanish bool
 	raised                                  byte // 1 superscript, 2 subscript
+	font                                    uint16
+	hasFont                                 bool
 	// own says which formatting (fmtBold and the others) the run's own
 	// changes or its character style set: only that is given as spans,
 	// not what its paragraph's style gives every run.
@@ -76,6 +80,8 @@ func (p *props6) apply(op byte, arg []byte, style *props6) {
 	case sprm6Raised:
 		p.raised = arg[0]
 		p.own |= fmtRaised
+	case sprm6Font:
+		p.font, p.hasFont = le.Uint16(arg), true
 	case sprm6Plain:
 		*p = *style
 		p.own = 0
@@ -303,7 +309,9 @@ func (d *Doc6) chpx6(fc int64) (g []byte, from, to int64, ok bool) {
 // is hidden or removed. Most documents say neither, and unless spans are
 // asked for their characters' properties are then not looked at.
 func (d *Doc6) marks6() bool {
-	if d.opts != nil && d.opts.Spans {
+	if d.opts != nil && d.opts.Spans || d.mixed {
+		// Spans are asked for, or text may be in more than one code
+		// page, by its font.
 		return len(d.chpBins.pns) > 0
 	}
 	found := false
@@ -341,17 +349,18 @@ type chars6 struct {
 	segs []seg6
 }
 
-// seg6 is a part of the text with one list of changes: where it begins,
-// and the list.
+// seg6 is a part of the text with one list of changes and in one link:
+// where it begins, the list, and where the link leads.
 type seg6 struct {
-	at int
-	g  []byte
+	at   int
+	g    []byte
+	href string
 }
 
-// put adds a byte that has the changes g.
-func (c *chars6) put(b byte, g []byte) {
-	if n := len(c.segs); n == 0 || !sameList(c.segs[n-1].g, g) {
-		c.segs = append(c.segs, seg6{len(c.raw), g})
+// put adds a byte that has the changes g and stands in a link to href.
+func (c *chars6) put(b byte, g []byte, href string) {
+	if n := len(c.segs); n == 0 || !sameList(c.segs[n-1].g, g) || c.segs[n-1].href != href {
+		c.segs = append(c.segs, seg6{len(c.raw), g, href})
 	}
 	c.raw = append(c.raw, b)
 }
@@ -379,6 +388,30 @@ func (d *Doc6) attrs6(g []byte, style *props6) attrs {
 		p.apply(op, arg, style)
 	})
 	return p.attrs(d.opts != nil && d.opts.Spans)
+}
+
+// runCP returns the code page of text with the changes g, in a paragraph
+// whose style says style: that of its font's character set, the run's
+// own font over its character style's and its paragraph style's, or the
+// document's where the font names none.
+func (d *Doc6) runCP(g []byte, style *props6) int {
+	if !d.mixed {
+		return d.cp
+	}
+	p := *style
+	walk6(g, func(op byte, arg []byte) {
+		if op == sprm6Style {
+			if istd := int(le.Uint16(arg)); istd < len(d.styles) {
+				walk6(d.styles[istd].chpx, func(op byte, arg []byte) { p.apply(op, arg, style) })
+			}
+			return
+		}
+		p.apply(op, arg, style)
+	})
+	if p.hasFont && int(p.font) < len(d.fontCP) && d.fontCP[p.font] != 0 {
+		return d.fontCP[p.font]
+	}
+	return d.cp
 }
 
 // hidden6 reports whether text with the changes g is hidden.
@@ -421,12 +454,38 @@ func (d *Doc6) symbol6(font uint16, char byte) string {
 func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastcore.Span, display gofastcore.Display) {
 	d := r.d
 	any := len(c.segs) == 0 && len(c.raw) > 0 && style.vanish
+	links := d.opts != nil && d.opts.Spans
 	for _, s := range c.segs {
 		_, _, sym := symbol6(s.g)
-		any = any || sym || d.attrs6(s.g, style) != (attrs{})
+		any = any || sym || d.attrs6(s.g, style) != (attrs{}) || links && s.href != ""
 	}
 	if !any {
-		text, undecoded := d.decode6(c.raw)
+		var text string
+		var undecoded int
+		if d.mixed && !d.wide && len(c.segs) > 0 {
+			// Each part in the code page of its font, parts in the same
+			// one together.
+			var b strings.Builder
+			from, cp := 0, d.runCP(c.segs[0].g, style)
+			if c.segs[0].at > 0 {
+				cp = d.runCP(nil, style)
+			}
+			flush := func(to, next int) {
+				t, u := charset.DecodeCodePage(cp, c.raw[from:to])
+				b.WriteString(t)
+				undecoded += u
+				from, cp = to, next
+			}
+			for _, sg := range c.segs {
+				if next := d.runCP(sg.g, style); next != cp {
+					flush(sg.at, next)
+				}
+			}
+			flush(len(c.raw), cp)
+			text = b.String()
+		} else {
+			text, undecoded = d.decode6(c.raw)
+		}
 		r.undecoded += undecoded
 		text, removed := clean.String([]byte(text), clean.Prose)
 		r.removed += removed
@@ -441,13 +500,13 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 		char byte
 		ok   bool
 	}
-	part := func(from, to int, a attrs, sym sym6) {
+	part := func(from, to int, a attrs, sym sym6, cp int) {
 		if from >= to {
 			return
 		}
 		var span blocktext.Span
 		if a != (attrs{}) {
-			span = r.bt.Open(gofastcore.Span{Style: a.style, Display: a.display})
+			span = r.bt.Open(gofastcore.Span{Style: a.style, Href: a.href, Display: a.display})
 		}
 		for from < to {
 			end := to
@@ -456,7 +515,7 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 					end = from + k
 				}
 			}
-			text, undecoded := d.decode6(c.raw[from:end])
+			text, undecoded := d.decodeCP(cp, c.raw[from:end])
 			r.undecoded += undecoded
 			r.bt.AppendString(text, blocktext.Keep)
 			if end < to {
@@ -471,22 +530,26 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	}
 	// Parts of which the same is said are decoded together: a character
 	// of two bytes is not parted where only other properties change.
-	from, was, wasSym := 0, attrs{}, sym6{}
+	from, was, wasSym, wasCP := 0, attrs{}, sym6{}, d.cp
 	for i, s := range c.segs {
 		a := d.attrs6(s.g, style)
+		cp := d.runCP(s.g, style)
+		if links {
+			a.href = s.href // a link is a span where spans are asked for, as in Word 97
+		}
 		var sy sym6
 		sy.font, sy.char, sy.ok = symbol6(s.g)
 		if i == 0 {
-			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans), sym6{}) // text before the first part: the style's
-			from, was, wasSym = s.at, a, sy
+			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans), sym6{}, d.runCP(nil, style)) // text before the first part: the style's
+			from, was, wasSym, wasCP = s.at, a, sy, cp
 			continue
 		}
-		if a != was || sy != wasSym {
-			part(from, s.at, was, wasSym)
-			from, was, wasSym = s.at, a, sy
+		if a != was || sy != wasSym || cp != wasCP {
+			part(from, s.at, was, wasSym, wasCP)
+			from, was, wasSym, wasCP = s.at, a, sy, cp
 		}
 	}
-	part(from, len(c.raw), was, wasSym)
+	part(from, len(c.raw), was, wasSym, wasCP)
 	text, spans, display = r.bt.Finish()
 	r.removed += r.bt.Removed - before
 	return text, spans, display
@@ -495,8 +558,14 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 // decode6 decodes text gathered by story: in the document's code page, or
 // in a wide file, where it was gathered as UTF-8, as it is.
 func (d *Doc6) decode6(raw []byte) (string, int) {
+	return d.decodeCP(d.cp, raw)
+}
+
+// decodeCP decodes text gathered by story in the code page cp, or in a
+// wide file, where it was gathered as UTF-8, as it is.
+func (d *Doc6) decodeCP(cp int, raw []byte) (string, int) {
 	if d.wide {
 		return string(raw), 0
 	}
-	return charset.DecodeCodePage(d.cp, raw)
+	return charset.DecodeCodePage(cp, raw)
 }

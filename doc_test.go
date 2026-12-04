@@ -435,7 +435,8 @@ func TestWord95(tt *testing.T) {
 	doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": stream}), nil)
 	want := []string{
 		"paragraph Привет, мир.", "footnote[1] Сноска.",
-		"table a|b/c|d", "paragraph Page 7 of 9.", "paragraph An open mark, and text after it.", "paragraph Last paragraph, with no mark",
+		"table a|b/c|d", "paragraph Page 7 of 9.", "note:field PAGE", "note:field NUMPAGES",
+		"paragraph An open mark, and text after it.", "paragraph Last paragraph, with no mark",
 	}
 	if got := lines(&doc.Parts[0]); !reflect.DeepEqual(got, want) {
 		tt.Errorf("%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

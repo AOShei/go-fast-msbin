@@ -134,8 +134,9 @@ const (
 	// MathType ("Equation Native") and is not read as text: not a file to
 	// hand on (go-fast-core's oleobject).
 	UnreadEquations = "equation"
-	// The comments and the headers and footers of a Word 6/95 document,
-	// which this library does not read.
+	// Comment text of a Word 6/95 document whose references cannot be
+	// read, and a story of its headers' text that no section's flags
+	// name as a header or footer.
 	UnreadComments6 = "comment (Word 6/95)"
 	UnreadHeaders6  = "header or footer (Word 6/95)"
 	// Speaker notes are text: what a notes page shows besides its text

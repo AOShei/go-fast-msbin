@@ -5,6 +5,17 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.10.1] - 2026-12-05
+
+- **Fields nested more than 64 deep cost a bit each, in every Word document**: past the bound, what is kept of a field is whether its result has begun, not the field, and the text in such fields is no longer checked against every field around it. A Word 97 to 2003 document of 200,000 nested fields with 20,000 characters in them took 80 s and allocated 198 MB; it takes 0.04 s and 110 MB (`TestWordFieldsNestedDeep`). As before, a field past the bound gives its result as text, its code is not kept, and `limit.exceeded` says so; one that brings in another file or runs a program is still counted, by its type number or else the first word of its code, and a picture in the result of an INCLUDEPICTURE field is counted with it. One thing such a field no longer does in a Word 97 to 2003 document: a HYPERLINK field past the bound gives no link (its address is in its code, which is not kept). Fields within the bound are read as before.
+- **A Word 6/95 document's DDE fields are said** in `input.active_content`, as a Word 97 document's are; since 0.10.0 they were counted and never said. `TestWord6FieldBounds`.
+- **A footnote or endnote of a Word 6/95 document has its place** (`Loc.Chars`, `Loc.CharsLength`): its story's characters in the document's one count, as a Word 97 note's; it had none, though the README said every block of a Word document has one. `TestWord6NotePlaces`.
+- **A field in a Word 6/95 footnote or endnote is counted** in `input.external_reference` or `input.active_content`, as one in the body, a header or a comment is; it was not. `TestWord6NotePlaces`.
+- **The bounds of a Word 6/95 document are said** (`limit.exceeded`), as a Word 97 document's are: comments past 1,048,576 (`TestWord6CommentsBound`), fields nested more than 64 deep and field codes longer than 65,536 bytes (`TestWord6FieldBounds`). A field nested past the bound is read as in a Word 97 document (above), where its code was read as the code of the field around it (or as text) and its marks ended the fields around it.
+- **The `text.unmapped_glyphs` warning of a Word 6/95 document names the code page its characters were in** (a run's is its font's, since 0.10.0), all of them where there are several; it named the document's. `TestWord6UnmappedCodePage`.
+- Comments in the Word 6/95 reader and the README's Status line brought up to date with what is read.
+- Over the corpus's 907 `.doc` files (714 dev, 193 held-out; held-out run and counted only), JSON with and without `-spans`, against 0.10.0: 4 files change, all Word 6/95 documents: 3 of the 38 dev ones, only by the places of their 5 footnotes, and 1 of the 10 held-out ones. No Word 97 to 2003 document changes (652 dev, 172 held-out), nor any of the other 35, whose version the comparison did not tell. No file of the corpus nests fields past the bound, has a field code past its bound or comments past theirs, or has a DDE field.
+
 ## [0.10.0] - 2026-12-04
 
 - **Word 6/95 documents give their headers and footers, comments, field codes and links**, as Word 97 to 2003 documents do; they were counted in `input.unread_content` and not read. What is read is checked against the files of the corpus and their LibreOffice twins:

@@ -41,8 +41,9 @@ const maxPieces = 1 << 22
 // readPieces reads the piece table out of the Clx ([MS-DOC] 2.9.38): a
 // run of property modifiers, each kept for the pieces that name it, and
 // then the table. size is the length of the WordDocument stream: a piece
-// that lies outside it is cut to what is inside. bytes says the document
-// is of Word 6 or 95, whose pieces are all one byte to a character.
+// that lies outside it is cut to what is inside. bytes says every piece
+// is one byte to a character, as in a document of Word 6 or 95 without
+// extended characters (fExtChar).
 func readPieces(clx []byte, size int64, bytes bool) (pieces []piece, prcs [][]byte, damaged bool) {
 	for len(clx) > 0 {
 		switch clx[0] {

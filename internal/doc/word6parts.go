@@ -6,6 +6,7 @@ import (
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/charset"
 	"github.com/AOShei/go-fast-core/clean"
+	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
 // The headers, footers and comments of a document of Word 6 or 95, as
@@ -183,6 +184,7 @@ func (d *Doc6) readComments6(part func(at int) []byte) {
 		d.atn.refs = d.atn.refs[:len(d.atn.refs)-1]
 	}
 	if len(d.atn.refs) > maxNotes {
+		d.lost.Add(warn.CapNotes, int64(len(d.atn.refs)-maxNotes))
 		d.atn.refs = d.atn.refs[:maxNotes]
 	}
 	d.atnAuthor = make([]uint16, len(d.atn.refs))
@@ -241,6 +243,10 @@ func (r *reader6) comments6(cp0, end int64) []gofastcore.Block {
 func (r *reader6) merge(c *reader6) {
 	r.cut = r.cut || c.cut
 	r.undecoded += c.undecoded
+	for _, cp := range c.cps {
+		r.addCP(cp)
+	}
+	r.lost.Merge(&c.lost)
 	r.removed += c.removed
 	r.external += c.external
 	r.programs += c.programs

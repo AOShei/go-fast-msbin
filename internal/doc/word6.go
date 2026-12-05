@@ -2,6 +2,7 @@ package doc
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,24 +20,29 @@ import (
 	"github.com/AOShei/go-fast-msbin/internal/warn"
 )
 
-// Word 6 and Word 95 keep a document in one stream: the text, one byte
-// to a character in the code page of the document's language, and after
-// it the structures that Word 97 moved to a stream of their own. What is
+// Word 6 and Word 95 keep a document in one stream: the text (bytes,
+// each run in the code page of its font's character set or else the
+// document's; in a file with extended characters, UTF-16), and after it
+// the structures that Word 97 moved to a stream of their own. What is
 // read of such a document is its text, as paragraphs; its headings, by
 // the built-in styles; its tables, by the marks that end their cells;
-// its footnotes and endnotes; and the results of its fields. Of the
-// properties of its characters, which are in a coding of this version's
-// own (word6chp.go), two are read: that text is hidden, and that a
-// tracked change removed it. Lists are not read.
+// the bullets of its lists (word6list.go); its footnotes and endnotes;
+// its headers and footers, and its comments with their authors
+// (word6parts.go); and its fields: their results as text, their codes as
+// notes, a HYPERLINK field's result as a link. Of the properties of its
+// characters, which are in a coding of this version's own (word6chp.go),
+// these are read: hidden text, text a tracked change removed, the
+// formatting given as spans, the font (for its code page) and symbols.
+// The numbers of numbered paragraphs are not read.
 
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
 	lost   warn.Lost      // what the bounds left out of what is read when the document is opened
-	unread map[string]int // what is not read: stories of the headers' text that are no header or footer
+	unread map[string]int // what is not read: stories of the headers' text that are no header or footer, and comment text whose references cannot be read
 	stream []byte
 	opts   *gofastcore.Options
 	cfg    Config
-	cp     int // the code page of its text
+	cp     int // the document's code page: of text whose font names no character set
 	// wide says the file has the flag fExtChar and a piece table, whose
 	// pieces are then as in Word 97: UTF-16 but where a piece says it is
 	// of bytes (some files of Word 95 hold their text so). Its text is
@@ -405,6 +411,15 @@ func (d *Doc6) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
 	}
+	// The DDE fields, said with the document's other active content, as
+	// in Word 97 (Doc.Summary).
+	programs := 0
+	for _, t := range tallies {
+		programs += t.Programs
+	}
+	if programs > 0 {
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveDDE, programs)}})
+	}
 	return unit.Summarize(tallies, d.damaged)
 }
 
@@ -415,9 +430,12 @@ type reader6 struct {
 	room      *gofastcore.TextBudget
 	cut       bool
 	undecoded int
+	cps       []int // the code pages of the characters undecoded counts
 	removed   int
 	clamped   int
 	fields    []field6    // the fields being read, the innermost last
+	deep      deepFields  // the fields nested past maxFieldDepth inside them
+	lost      warn.Lost   // what the bounds on fields left out
 	codeNotes []fieldCode // the codes of the fields that ended in the paragraph being read
 	external  int         // fields that bring in content from outside the document
 	programs  int         // fields that run something
@@ -444,8 +462,22 @@ type field6 struct {
 	href   string
 }
 
+// count counts a field that brings in content from outside the
+// document, or runs something.
+func (r *reader6) count(k fieldcode.Kind) {
+	switch k {
+	case fieldcode.External:
+		r.external++
+	case fieldcode.Active:
+		r.programs++
+	}
+}
+
 // inCode reports whether the code of a field is being read.
 func (r *reader6) inCode() bool {
+	if r.deep.code > 0 {
+		return true
+	}
 	for i := range r.fields {
 		if !r.fields[i].result {
 			return true
@@ -454,8 +486,13 @@ func (r *reader6) inCode() bool {
 	return false
 }
 
-// codeField returns the innermost field whose code is being read.
+// codeField returns the innermost field whose code is being read, or
+// nil where that is a field nested past maxFieldDepth, whose code is not
+// kept.
 func (r *reader6) codeField() *field6 {
+	if r.deep.code > 0 {
+		return nil
+	}
 	for k := len(r.fields) - 1; k >= 0; k-- {
 		if !r.fields[k].result {
 			return &r.fields[k]
@@ -476,10 +513,18 @@ func (r *reader6) href() string {
 }
 
 // addCode adds a byte to the code of the innermost field whose code is
-// being read.
+// being read (of one nested past maxFieldDepth, to what its type is read
+// from). A code is cut at maxFieldCode, as Word 97's is.
 func (r *reader6) addCode(c byte) {
-	if f := r.codeField(); f != nil && len(f.code) < maxFieldCode {
+	f := r.codeField()
+	switch {
+	case f == nil:
+		r.deep.add(c)
+	case len(f.code) < maxFieldCode:
 		f.code = append(f.code, c)
+	case len(f.code) == maxFieldCode:
+		r.lost.Add(warn.CapFieldCode, 1)
+		f.code = append(f.code, ' ')
 	}
 }
 
@@ -497,12 +542,7 @@ func (r *reader6) endField(cp int64) {
 	if code == "" || hyperlink([]byte(code)) != "" {
 		return
 	}
-	switch fieldcode.KindOf(fieldcode.Type(code)) {
-	case fieldcode.External:
-		r.external++
-	case fieldcode.Active:
-		r.programs++
-	}
+	r.count(fieldcode.KindOf(fieldcode.Type(code)))
 	r.codeNotes = append(r.codeNotes, fieldCode{code: code, from: f.from, to: cp})
 }
 
@@ -529,12 +569,13 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	}
 	var lost warn.Lost
 	lost.Merge(&d.lost)
+	lost.Merge(&r.lost)
 	limited := lost.Say(&part)
 	if r.clamped > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnHeadingLevelClamped, strconv.Itoa(r.clamped)+" headings deeper than level 6 are given at level 6, with their level as an attribute")
 	}
 	if r.undecoded > 0 {
-		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, strconv.Itoa(r.undecoded)+" characters in code page "+strconv.Itoa(d.cp)+", which it does not define or which is not known here, are U+FFFD")
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, r.undecodedMessage())
 	}
 	if r.removed > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(r.removed))
@@ -544,6 +585,35 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	}
 	part.Finish()
 	return &unit.Result{Part: part, Tally: unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs}}
+}
+
+// undecodable counts n characters the code page cp does not define.
+func (r *reader6) undecodable(cp, n int) {
+	if n <= 0 {
+		return
+	}
+	r.undecoded += n
+	r.addCP(cp)
+}
+
+func (r *reader6) addCP(cp int) {
+	if !slices.Contains(r.cps, cp) {
+		r.cps = append(r.cps, cp)
+	}
+}
+
+// undecodedMessage says how many characters were undecoded, and in which
+// code pages: a run's is its font's, and a document may have several.
+func (r *reader6) undecodedMessage() string {
+	cps := slices.Sorted(slices.Values(r.cps))
+	if len(cps) == 1 {
+		return strconv.Itoa(r.undecoded) + " characters in code page " + strconv.Itoa(cps[0]) + ", which it does not define or which is not known here, are U+FFFD"
+	}
+	pages := make([]string, len(cps))
+	for i, cp := range cps {
+		pages[i] = strconv.Itoa(cp)
+	}
+	return strconv.Itoa(r.undecoded) + " characters in code pages " + strings.Join(pages, ", ") + ", which do not define them or which are not known here, are U+FFFD"
 }
 
 // find returns the piece that holds the character cp, or nil.
@@ -658,12 +728,17 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		}
 		switch {
 		case b == chFieldBeg:
-			if len(r.fields) < maxFieldDepth {
+			if len(r.fields) < maxFieldDepth && r.deep.n == 0 {
 				r.fields = append(r.fields, field6{from: cp - 1})
+			} else {
+				r.lost.Add(warn.CapFieldDepth, 1)
+				r.count(r.deep.begin(true, false))
 			}
 			continue
 		case b == chFieldSep:
-			if n := len(r.fields); n > 0 && !r.fields[n-1].result {
+			if r.deep.n > 0 {
+				r.count(r.deep.sep())
+			} else if n := len(r.fields); n > 0 && !r.fields[n-1].result {
 				// Its result follows: a link's leads where its code says.
 				f := &r.fields[n-1]
 				f.result = true
@@ -673,7 +748,9 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			}
 			continue
 		case b == chFieldEnd:
-			if len(r.fields) > 0 {
+			if r.deep.n > 0 {
+				r.count(r.deep.end())
+			} else if len(r.fields) > 0 {
 				r.endField(cp)
 			}
 			if !r.inCode() {
@@ -709,6 +786,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		// other is no field, and what came after it is text.
 		if r.inCode() {
 			r.fields = r.fields[:0]
+			r.deep.reset()
 			for _, c := range code {
 				put(c)
 			}
@@ -836,9 +914,11 @@ func (r *reader6) notes(cp0, end int64) []gofastcore.Block {
 			// The note's paragraphs are the lines of one block, with
 			// what the file declares of them (blocktext.Lines).
 			text, spans, display, beside := joinLines(&r.joined, c.story(lo, hi))
-			r.cut, r.undecoded, r.removed = r.cut || c.cut, r.undecoded+c.undecoded, r.removed+c.removed
+			r.merge(c)
 			if text != "" {
-				out = append(out, gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker})
+				// Its place: its story's characters, as a Word 97 note's.
+				out = append(out, gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker,
+					Loc: gofastcore.Location{Chars: lo, CharsLength: hi - lo}})
 			}
 			out = append(out, beside...)
 		}

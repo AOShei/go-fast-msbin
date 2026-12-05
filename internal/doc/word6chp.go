@@ -16,8 +16,10 @@ import (
 // The character properties of a document of Word 6 or 95. A run of
 // characters says how it differs from its paragraph's style in a list
 // of changes, each a number of one byte and what it sets; the numbers
-// and the sizes are this version's own. Two things are read of them:
-// that the text is hidden, and that a tracked change removed it.
+// and the sizes are this version's own. Read of them: hidden text, text
+// a tracked change removed, the formatting given as spans (bold, italic,
+// underline, strike-through, super- and subscript), the character style,
+// the font (for its code page) and symbols.
 
 // The changes that are read.
 const (
@@ -305,9 +307,11 @@ func (d *Doc6) chpx6(fc int64) (g []byte, from, to int64, ok bool) {
 	return g, from, to, walk6(g, nil)
 }
 
-// marks6 reports whether any run or style of the document says its text
-// is hidden or removed. Most documents say neither, and unless spans are
-// asked for their characters' properties are then not looked at.
+// marks6 reports whether the characters' properties must be read: spans
+// are asked for, the fonts name more than one code page, or some run or
+// style says its text is hidden, removed or a symbol. Most documents
+// need none of it, and their characters' properties are then not looked
+// at.
 func (d *Doc6) marks6() bool {
 	if d.opts != nil && d.opts.Spans || d.mixed {
 		// Spans are asked for, or text may be in more than one code
@@ -342,8 +346,8 @@ func (d *Doc6) marks6() bool {
 	return found
 }
 
-// chars6 is text being gathered, in the bytes of the document's code
-// page, with the changes each part of it has.
+// chars6 is text being gathered, as bytes (each in the code page of its
+// run; in a wide file, UTF-8), with the changes each part of it has.
 type chars6 struct {
 	raw  []byte
 	segs []seg6
@@ -461,7 +465,6 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	}
 	if !any {
 		var text string
-		var undecoded int
 		if d.mixed && !d.wide && len(c.segs) > 0 {
 			// Each part in the code page of its font, parts in the same
 			// one together.
@@ -473,7 +476,7 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 			flush := func(to, next int) {
 				t, u := charset.DecodeCodePage(cp, c.raw[from:to])
 				b.WriteString(t)
-				undecoded += u
+				r.undecodable(cp, u)
 				from, cp = to, next
 			}
 			for _, sg := range c.segs {
@@ -484,9 +487,10 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 			flush(len(c.raw), cp)
 			text = b.String()
 		} else {
+			var undecoded int
 			text, undecoded = d.decode6(c.raw)
+			r.undecodable(d.cp, undecoded)
 		}
-		r.undecoded += undecoded
 		text, removed := clean.String([]byte(text), clean.Prose)
 		r.removed += removed
 		return text, nil, 0
@@ -516,7 +520,7 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 				}
 			}
 			text, undecoded := d.decodeCP(cp, c.raw[from:end])
-			r.undecoded += undecoded
+			r.undecodable(cp, undecoded)
 			r.bt.AppendString(text, blocktext.Keep)
 			if end < to {
 				r.bt.AppendString(d.symbol6(sym.font, sym.char), blocktext.Keep)

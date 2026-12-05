@@ -11,7 +11,7 @@
    "files": 1111,
    "over 60 s": 0,
    "read": 1064,
-   "seconds for the files read": 2.9
+   "seconds for the files read": 2.84
   },
   "files": {
    "doc": 907,
@@ -21,7 +21,7 @@
   "libreoffice doc": {
    "converted to": "txt:Text",
    "files": 40,
-   "median seconds a file": 2.13,
+   "median seconds a file": 2.12,
    "megabytes": 9.8,
    "ok": 40
   },
@@ -37,7 +37,7 @@
    "converted to": "csv",
    "failed": 2,
    "files": 40,
-   "median seconds a file": 2.07,
+   "median seconds a file": 2.06,
    "megabytes": 9.9,
    "ok": 38
   },
@@ -57,41 +57,41 @@
    "files": 1111,
    "over 60 s": 0,
    "read": 1058,
-   "seconds for the files read": 11.62
+   "seconds for the files read": 11.3
   }
  },
- "date": "2026-12-04",
+ "date": "2026-12-05",
  "large": {
   "large.doc": {
    "libreoffice": {
     "converted to": "txt:Text",
-    "peak MB": 811,
-    "seconds": 8.17,
+    "peak MB": 813,
+    "seconds": 7.88,
     "status": "ok"
    }
   },
   "large.ppt": {
    "libreoffice": {
     "converted to": "pptx",
-    "peak MB": 919,
-    "seconds": 7.15,
+    "peak MB": 1025,
+    "seconds": 6.92,
     "status": "ok"
    }
   },
   "large.xls": {
    "calamine": {
-    "peak MB": 215,
+    "peak MB": 214,
     "seconds": 0.22
    },
    "libreoffice": {
     "converted to": "csv",
-    "peak MB": 811,
-    "seconds": 2.97,
+    "peak MB": 815,
+    "seconds": 2.98,
     "status": "ok"
    },
    "xlrd": {
     "peak MB": 161,
-    "seconds": 1.1
+    "seconds": 1.07
    }
   }
  },
@@ -101,34 +101,34 @@
    "files": 907,
    "megabytes": 207.6,
    "read": 868,
-   "seconds, all files": 0.64
+   "seconds, all files": 0.37
   },
   "ppt": {
    "failed": 27,
    "files": 510,
    "megabytes": 382.5,
    "read": 483,
-   "seconds, all files": 0.96
+   "seconds, all files": 0.7
   },
   "xls": {
    "failed": 35,
    "files": 1111,
    "megabytes": 413.2,
    "read": 1076,
-   "seconds, all files": 1.38
+   "seconds, all files": 1.39
   }
  },
  "ours large": {
   "large.doc": {
-   "peak MB": 79,
+   "peak MB": 81,
    "seconds": 0.08
   },
   "large.ppt": {
    "peak MB": 58,
-   "seconds": 0.01
+   "seconds": 0.02
   },
   "large.xls": {
-   "peak MB": 168,
+   "peak MB": 170,
    "seconds": 0.1
   }
  }

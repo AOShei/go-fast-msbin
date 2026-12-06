@@ -84,12 +84,12 @@ func TestPresentationPictureLinks(tt *testing.T) {
 // drawn over the page with a hyperlink of its own (pihlShape) is a link
 // to its target. Others are not links.
 func TestWordPictureLinks(tt *testing.T) {
-	linked, plain, own := wordInlinePicture("in a link"), wordInlinePicture("plain"), wordInlinePicture("own link")
+	linked, plain := wordInlinePicture("in a link"), wordInlinePicture("plain")
 	// The third picture's shape has a hyperlink of its own.
 	ownShape := t.ArtContainer(0xF004,
 		t.ArtProps(t.ArtProp{ID: 0x0381, Text: "own link"}, t.ArtProp{ID: 0x0382, Bytes: t.Hyperlink("", "chapter2")}),
 		t.Art(0, 0x6E0, 0xF01E, t.Cat(make([]byte, 16), []byte{0xFF}, t.PNG(4, 3))...))
-	own = t.Cat(t.U32(uint32(68+len(ownShape))), t.U16(68), make([]byte, 62), ownShape)
+	own := t.Cat(t.U32(uint32(68+len(ownShape))), t.U16(68), make([]byte, 62), ownShape)
 	at := []int{0, len(linked), len(linked) + len(plain)}
 	field := "\x13 HYPERLINK \"https://example.com/page\" \x14\x01\x15 and \x01 and \x01 and \x08."
 	pic := func(n int) t.DocRun { return t.DocRun{Len: 1, Chpx: wordPictureAt(n)} }

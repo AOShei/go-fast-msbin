@@ -99,7 +99,6 @@ type sheet struct {
 	last           pos   // the place of the last cell kept
 	removed        int   // control characters taken out
 	unmapped       int   // codes of symbol fonts with no character
-	isDate         bool  // the value just formatted was shown as a date
 	unread         map[string]int
 	unreadFormulas int  // formulas that could not be read back
 	macros         bool // the sheet is a sheet of macros

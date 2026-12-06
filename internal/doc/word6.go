@@ -671,6 +671,29 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	var code []byte   // the bytes of the code of the field being read
 	var start = cp    // where it began
 	lastCell := false // the paragraph before ended a cell
+	var num count6    // the numbers of the story's numbered lists
+	broken := false   // the text before ended at a page break, inside its paragraph
+	// numbered counts the paragraph whose text ends with the mark b at
+	// the stream offset fc, w bytes wide, and returns its number's label,
+	// or "". A page
+	// break inside a paragraph (where the run of its properties goes on,
+	// as it does not past a section's mark) does not end it: the text
+	// after it is the rest of the paragraph, which is counted once, and
+	// an empty text before it is none.
+	numbered := func(fc, w int64, b byte, text string, inCell bool) string {
+		g, end := d.papxRun6(fc)
+		inside := b == chPage && end != fc+w
+		if r.inNote || inside && text == "" {
+			return ""
+		}
+		rest := broken
+		broken = inside
+		if rest {
+			return ""
+		}
+		marker, _ := num.para(d, g, text != "" && !inCell)
+		return marker
+	}
 	flush := func() {
 		if tbl != nil {
 			if len(tbl.cur) > 0 || tbl.any {
@@ -810,6 +833,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				tbl = &tableBuilder{}
 			}
 			tbl.place(start, cp)
+			numbered(fc, p.width(), b, text, true)
 			cell := d.cellText6(fc, text, r.inNote)
 			if lastCell && cell == "" {
 				// The mark that ends the row: hidden, it hides the row.
@@ -830,6 +854,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		if tbl != nil && len(tbl.cur) > 0 {
 			// A paragraph inside a cell.
 			tbl.place(start, cp)
+			numbered(fc, p.width(), b, text, true)
 			if cell := d.cellText6(fc, text, r.inNote); cell != "" && r.room.Take(len(cell)) {
 				tbl.text(cell, true, display)
 			}
@@ -838,6 +863,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			continue
 		}
 		flush()
+		marker := numbered(fc, p.width(), b, text, false)
 		if text != "" {
 			if !r.room.Take(gofastcore.BlockCost + len(text)) {
 				r.cut = true
@@ -846,16 +872,19 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			// Its characters, the mark that ends it included.
 			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display,
 				Loc: gofastcore.Location{Chars: start, CharsLength: cp - start}}
-			// A paragraph of a list of bullets: its bullet. A numbered
-			// paragraph has no number here (word6list.go).
-			if mark, ok := d.bullet6(d.papx6(fc)); ok && !r.inNote {
+			// A paragraph of a numbered list: its number; of a list of
+			// bullets: its bullet (word6list.go).
+			if marker != "" {
+				blk.Kind, blk.Ordered, blk.Level, blk.Marker = gofastcore.KindListItem, true, 1, marker
+			} else if mark, ok := d.bullet6(d.papx6(fc)); ok && !r.inNote {
 				blk.Kind, blk.Level, blk.Marker = gofastcore.KindListItem, 1, mark
 			}
 			// The built-in styles 1 to 9 are the headings.
 			if p := d.find(end); p != nil && !r.inNote {
 				if istd := d.istd(p.fcOf(end)); istd >= 0 && istd < len(d.sti) {
 					if sti := d.sti[istd]; sti >= 1 && sti <= 9 {
-						blk.Kind, blk.Level, blk.Marker = gofastcore.KindHeading, uint8(sti), ""
+						// A numbered heading keeps its number.
+						blk.Kind, blk.Level, blk.Marker, blk.Ordered = gofastcore.KindHeading, uint8(sti), marker, false
 						if blk.Level > 6 {
 							blk.Attrs = map[string]string{gofastcore.AttrLevel: strconv.Itoa(int(blk.Level))}
 							blk.Level = 6

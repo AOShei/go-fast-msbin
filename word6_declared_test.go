@@ -200,9 +200,7 @@ func sameSpans(a, b []gofastcore.Span) bool {
 
 // A paragraph of a list of bullets in a document of Word 6 or 95 is a
 // list item with its bullet: the character the file keeps for it, a
-// code of a symbol font or a character of the document's code page. A
-// numbered paragraph is given without its number, which is not in the
-// file: Word counts it.
+// code of a symbol font or a character of the document's code page.
 func TestWord6Bullets(tt *testing.T) {
 	// How a label is made: the format of its number (255 for none), the
 	// characters of text before and after it, the font, where it starts,
@@ -227,7 +225,7 @@ func TestWord6Bullets(tt *testing.T) {
 			{Len: 6, Papx: list(11, anld(255, 1, 0, 1, "\xb7"))},   // a code of the Symbol font
 			{Len: 7, Papx: list(11, anld(255, 1, 0, 0, "\x95"))},   // a bullet of the code page
 			{Len: 6, Papx: list(11, anld(255, 1, 0, 0xFFFF, "o"))}, // in the paragraph's font
-			{Len: 9, Papx: list(10, anld(0, 0, 1, 0xFFFF, "."))},   // a number, which Word counts
+			{Len: 9, Papx: list(10, anld(0, 0, 1, 0xFFFF, "."))},   // a number (TestWord6Numbers)
 			{Len: 7, Papx: list(12, anld(255, 1, 0, 1, "\xb7"))},   // of a list, with no label of its own
 		}}, nil)
 	got := []string{}
@@ -239,7 +237,7 @@ func TestWord6Bullets(tt *testing.T) {
 		"list_item [\u2022] first",
 		"list_item [\u2022] second",
 		"list_item [o] third",
-		"paragraph [] numbered",
+		"list_item [1.] numbered",
 		"paragraph [] paused",
 		"paragraph [] After.",
 	}
@@ -249,6 +247,117 @@ func TestWord6Bullets(tt *testing.T) {
 	for _, x := range b {
 		if x.Kind == gofastcore.KindListItem && x.Level != 1 {
 			tt.Errorf("the level of %q: %d", x.Text, x.Level)
+		}
+	}
+}
+
+// A numbered paragraph of a document of Word 6 or 95 has its number,
+// which Word counts as it lays the page out, as Word was seen to count
+// it. The numbered paragraphs that follow one another, with paragraphs
+// of bullets and with no label between them, count from their first
+// number in their format; a paragraph with text that is in none of these
+// lists, an outline level's among them, ends the run. Where Word was not
+// seen, nothing is guessed: after an empty paragraph, with a descriptor
+// that is not the run's or that numbers with the higher levels, the
+// paragraphs have no number up to the next that ends the run. A page
+// break inside a numbered paragraph does not count it twice; a section's
+// mark ends its paragraph.
+func TestWord6Numbers(tt *testing.T) {
+	// How a label is made: the format of its number (255 for none), the
+	// text before and after it, its first number and its flags.
+	anld := func(nfc byte, before, after string, start uint16, flags byte) []byte {
+		a := make([]byte, 52)
+		a[0], a[1], a[2], a[3] = nfc, byte(len(before)), byte(len(after)), flags
+		a[6], a[7] = 0xFF, 0xFF // the paragraph's font
+		a[10], a[11] = byte(start), byte(start>>8)
+		copy(a[20:], before+after)
+		return a
+	}
+	list := func(kind byte, a []byte) []byte {
+		return t.Cat([]byte{13, kind, 12, byte(len(a))}, a)
+	}
+	dot := anld(0, "", ".", 1, 0)
+	type para struct {
+		text string
+		papx []byte
+	}
+	// Each document's paragraphs, and what is read of them.
+	docs := []struct {
+		paras []para
+		want  []string
+	}{{
+		[]para{
+			{"Intro.\r", nil},
+			{"one\r", list(10, dot)},
+			{"dot\r", list(11, anld(255, "o", "", 1, 0))}, // bullets in the run
+			{"\r", list(12, dot)},                         // an empty one with no label
+			{"two\r", list(10, dot)},
+			{"no label\r", list(12, dot)},
+			{"three\r", list(10, dot)},
+		},
+		[]string{"paragraph [] Intro.", "list_item [1.] one", "list_item [o] dot", "list_item [2.] two",
+			"paragraph [] no label", "list_item [3.] three"},
+	}, {
+		[]para{
+			{"one\r", list(10, dot)},
+			{"\r", nil}, // an empty paragraph: not seen in a run
+			{"lost\r", list(10, dot)},
+			{"Text.\r", nil},
+			{"third\r", list(10, anld(3, "(", ")", 3, 0))},
+			{"fourth\r", list(10, anld(3, "(", ")", 3, 0))},
+		},
+		[]string{"list_item [1.] one", "paragraph [] lost", "paragraph [] Text.", "list_item [(C)] third", "list_item [(D)] fourth"},
+	}, {
+		[]para{
+			{"one\r", list(10, dot)},
+			{"Outline\r", list(2, dot)}, // an outline level: not counted, and it ends the run
+			{"anew\r", list(10, dot)},
+			{"other\r", list(10, anld(2, "", ".", 1, 0))}, // another descriptor in the run
+			{"still\r", list(10, dot)},
+			{"Plain.\r", nil}, // ends the run
+			{"again\r", list(10, dot)},
+		},
+		[]string{"list_item [1.] one", "paragraph [] Outline", "list_item [1.] anew", "paragraph [] other",
+			"paragraph [] still", "paragraph [] Plain.", "list_item [1.] again"},
+	}, {
+		[]para{
+			{"with the levels\r", list(10, anld(0, "", ".", 1, 0x04))}, // fPrev
+			{"Plain.\r", nil},
+			{"page one\x0cpage two\r", list(10, dot)},
+			{"after\r", list(10, dot)},
+		},
+		[]string{"paragraph [] with the levels", "paragraph [] Plain.", "list_item [1.] page one",
+			"paragraph [] page two", "list_item [2.] after"},
+	}, {
+		// A section's mark ends its paragraph: the run of its
+		// properties ends there.
+		[]para{
+			{"one\x0c", list(10, dot)},
+			{"two\r", list(10, dot)},
+		},
+		[]string{"list_item [1.] one", "list_item [2.] two"},
+	}}
+	// Each document in bytes, and in UTF-16 as some files of Word 95
+	// hold their text.
+	for i, d := range docs {
+		var text string
+		var ps []t.Word6Para
+		for _, p := range d.paras {
+			text += p.text
+			ps = append(ps, t.Word6Para{Len: len(p.text), Papx: p.papx})
+		}
+		for _, wide := range []bool{false, true} {
+			b := word6(tt, t.Word6Doc{Lid: 0x0409, Text: text, Fonts: []string{"Times New Roman"}, Paras: ps, Wide: wide}, nil)
+			got := []string{}
+			for _, x := range b {
+				got = append(got, x.Kind.String()+" ["+x.Marker+"] "+x.Text)
+				if x.Kind == gofastcore.KindListItem && (x.Level != 1 || x.Ordered != (x.Marker != "o")) {
+					tt.Errorf("%q: level %d, ordered %v", x.Text, x.Level, x.Ordered)
+				}
+			}
+			if !reflect.DeepEqual(got, d.want) {
+				tt.Errorf("document %d (wide %v): got\n%q\nwant\n%q", i+1, wide, got, d.want)
+			}
 		}
 	}
 }

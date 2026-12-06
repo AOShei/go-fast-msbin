@@ -205,6 +205,19 @@ func FuzzWord(f *testing.F) {
 	deep := msbintest.Word6Doc{Lid: 0x0409, Text: "S " + strings.Repeat("\x13 QUOTE \x14", 66) + "deep\x02" + strings.Repeat("\x15", 66) + ".\r",
 		Footnotes: []string{"\x02 See \x13 INCLUDETEXT \"a.doc\" \x14a\x15."}}.Stream()
 	f.Add(deep, []byte(nil))
+	// Word 6 with numbered paragraphs: a run with a bullet in it, a page
+	// break inside one, a section's mark, and one in a table.
+	anld := func(nfc byte, before, after string) []byte {
+		a := make([]byte, 52)
+		a[0], a[1], a[2], a[6], a[7], a[10] = nfc, byte(len(before)), byte(len(after)), 0xFF, 0xFF, 1
+		copy(a[20:], before+after)
+		return a
+	}
+	item := func(kind byte, a []byte) []byte { return append([]byte{13, kind, 12, byte(len(a))}, a...) }
+	numbers := msbintest.Word6Doc{Lid: 0x0409, Text: "one\rdot\rtwo\x0cmore\rthree\x0ccell\x07\x07End.\r",
+		Paras: []msbintest.Word6Para{{Len: 4, Papx: item(10, anld(0, "", "."))}, {Len: 4, Papx: item(11, anld(255, "o", ""))},
+			{Len: 9, Papx: item(10, anld(0, "", "."))}, {Len: 6, Papx: item(10, anld(3, "", ")"))}, {Len: 6, Papx: item(10, anld(0, "", "."))}}}.Stream()
+	f.Add(numbers, []byte(nil))
 	// Word 97 with fields nested past the bound, some of which bring in
 	// a file or run a program.
 	deep97 := msbintest.WordStreams(msbintest.DocFile{Styles: docStyles, Main: []msbintest.DocPara{{Text: "S " + strings.Repeat("\x13 QUOTE \x14", 66) +

@@ -1256,3 +1256,37 @@ func TestHandoutMaster(tt *testing.T) {
 	wantLines(tt, "first slide", slideLines(&doc.Parts[0]), []string{"heading1 One", "header Course handout", "footer hidden Author name"})
 	wantLines(tt, "second slide", slideLines(&doc.Parts[1]), []string{"heading1 Two"})
 }
+
+// A compressed object whose bytes do not expand is damaged, not over a
+// limit: a chart read with its slide, and an embedded object listed or
+// handed on, under the default limits and under a low one.
+func TestPresentationDamagedCompressedObject(tt *testing.T) {
+	broken := compressedStorage(4096, []byte{0x78, 0x9C, 0xFF, 0xFF, 0xFF, 0xFF})
+	for _, c := range []struct {
+		name string
+		kind uint32
+		opts *gofastcore.Options
+	}{
+		{"chart", 4, nil},
+		{"chart, low limit", 4, &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: 1 << 20}}},
+		{"object listed", 0, nil},
+		{"object handed on", 0, &gofastcore.Options{Child: extractChild}},
+		{"object handed on, low limit", 0, &gofastcore.Options{Child: extractChild, Limits: gofastcore.Limits{MaxDecodedBytes: 1 << 20}}},
+	} {
+		data := pptOneSlide([][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTExObj(1, c.kind, 40))}, map[uint32][]byte{40: broken}, 1)
+		doc := mustExtract(tt, data, c.opts)
+		var damaged, limited bool
+		var all []gofastcore.Warning
+		doc.Walk(func(d *gofastcore.Document, depth int) bool {
+			for _, w := range d.AllWarnings() {
+				damaged = damaged || w.Code == gofastcore.WarnInputStreamDamaged
+				limited = limited || w.Code == gofastcore.WarnLimitExceeded
+				all = append(all, w)
+			}
+			return true
+		})
+		if !damaged || limited {
+			tt.Errorf("%s: damaged %v, limited %v: %+v", c.name, damaged, limited, all)
+		}
+	}
+}

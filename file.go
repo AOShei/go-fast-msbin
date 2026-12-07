@@ -764,7 +764,17 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 					}
 				}
 			}
-			if o.Data == nil || !handing {
+			if o.Damaged {
+				res.Damaged = append(res.Damaged, name)
+			}
+			if o.Damaged && handing {
+				// As embed.Hand gives an object of nothing that could be
+				// read.
+				d := gofastcore.New("")
+				d.Source.Name, d.Source.MIME, d.Source.Size = name, mime, o.Size
+				d.Warn(gofastcore.SeverityError, gofastcore.WarnChildFailed, "its storage is damaged: nothing of it could be read")
+				res.Children = append(res.Children, d)
+			} else if o.Data == nil || !handing {
 				res.Children = append(res.Children, f.opts.ExtractChild(ctx, name, mime, nil, o.Size))
 			} else {
 				// o.Data is expanded for this call, or is a record of the

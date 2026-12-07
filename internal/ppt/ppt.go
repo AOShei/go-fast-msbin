@@ -1095,6 +1095,9 @@ type Object struct {
 	Data []byte
 	Peek io.ReaderAt
 	Size int64
+	// Damaged says it is kept compressed and does not expand: it is none
+	// of the limits that left it unread.
+	Damaged bool
 }
 
 // Objects returns the embedded objects of the presentation as files.
@@ -1122,23 +1125,25 @@ func (d *Deck) Objects(ctx context.Context, read bool) (objects []Object, limite
 			left = decoded.Left()
 		}
 		if !read && !equation {
-			if o, compressed, ok := d.peek(id, left); ok {
-				if compressed && !decoded.Take(o.Size) {
-					limited = true
-					o = Object{ID: id}
-				}
-				objects = append(objects, o)
-				continue
-			} else if compressed {
+			o, compressed, ok, over := d.peek(id, left)
+			switch {
+			case ok && compressed && !decoded.Take(o.Size), over:
 				limited = true
+				o = Object{ID: id}
+			case !ok:
+				o = Object{ID: id, Damaged: compressed}
 			}
-			objects = append(objects, Object{ID: id})
+			objects = append(objects, o)
 			continue
 		}
-		data, compressed, ok, _ := d.storage(id, left)
-		if !ok || compressed && !decoded.Take(int64(len(data))) {
-			limited = limited || compressed
+		data, compressed, ok, over := d.storage(id, left)
+		damaged := false
+		switch {
+		case ok && compressed && !decoded.Take(int64(len(data))), over:
+			limited = true
 			data = nil
+		case !ok:
+			damaged = compressed
 		}
 		if data != nil && equation {
 			// An equation that is read is on its slide, and no file.
@@ -1146,28 +1151,29 @@ func (d *Deck) Objects(ctx context.Context, read bool) (objects []Object, limite
 				continue
 			}
 		}
-		objects = append(objects, Object{ID: id, Data: data, Size: int64(len(data))})
+		objects = append(objects, Object{ID: id, Data: data, Size: int64(len(data)), Damaged: damaged})
 	}
 	return objects, limited
 }
 
 // peek returns the object an ExOleObjStg record holds without expanding
 // a compressed one: it is expanded as it is read. ok is false where it
-// says it expands to more than limit, or nothing of it can be expanded.
-func (d *Deck) peek(id uint32, limit int64) (o Object, compressed, ok bool) {
+// says it expands to more than limit (over), or nothing of it can be
+// expanded.
+func (d *Deck) peek(id uint32, limit int64) (o Object, compressed, ok, over bool) {
 	r, found := d.object(id)
 	if !found || r.Type != rtExOleObjStg {
-		return Object{}, false, false
+		return Object{}, false, false, false
 	}
 	if r.Inst != 1 {
-		return Object{ID: id, Data: r.Body, Size: int64(len(r.Body))}, false, true
+		return Object{ID: id, Data: r.Body, Size: int64(len(r.Body))}, false, true, false
 	}
-	if len(r.Body) < 4 {
-		return Object{}, true, false
+	if len(r.Body) < 4 || !zlibHeader(r.Body[4:]) {
+		return Object{}, true, false, false
 	}
 	size := int64(le.Uint32(r.Body))
-	if !zlibHeader(r.Body[4:]) || size > limit {
-		return Object{}, true, false
+	if size > limit {
+		return Object{}, true, false, true
 	}
 	// The deflate stream follows the two bytes of the header. Its
 	// checksum is not looked at: what expands is what is read.
@@ -1175,9 +1181,9 @@ func (d *Deck) peek(id uint32, limit int64) (o Object, compressed, ok bool) {
 	// The first of it: an object of which nothing expands is none.
 	var first [1]byte
 	if n, _ := l.ReadAt(first[:], 0); n == 0 {
-		return Object{}, true, false
+		return Object{}, true, false, false
 	}
-	return Object{ID: id, Peek: l, Size: size}, true, true
+	return Object{ID: id, Peek: l, Size: size}, true, true, false
 }
 
 // lazy reads a compressed object, expanding it as far as it is read and

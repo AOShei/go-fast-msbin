@@ -165,6 +165,7 @@ func (sh *sheet) settle(w *detailRef, f sharedFormula) {
 	switch {
 	case w.index >= 0 && w.index < len(sh.details) && sh.details[w.index].at == w.at:
 		sh.details[w.index].formula = text
+		sh.rowBytes += int64(len(text)) // as add counts the formula of a cell
 	case sh.strWait && sh.strAt == w.at:
 		sh.strFormula = text // its result is a string, which follows
 	}

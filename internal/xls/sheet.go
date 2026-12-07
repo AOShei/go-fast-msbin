@@ -94,7 +94,7 @@ type sheet struct {
 	// together.
 	rowAt          int32
 	rowFirst       int   // the index of its first cell
-	rowBytes       int64 // the text of its cells
+	rowBytes       int64 // the text of its cells, and of their entries
 	pending        int64 // text of the cells read and not yet in tables
 	last           pos   // the place of the last cell kept
 	removed        int   // control characters taken out
@@ -784,6 +784,8 @@ func (sh *sheet) add(row, col int32, text string, hidden gofastcore.Display, kin
 			sh.detailsUnsorted = true
 		}
 		sh.details = append(sh.details, detail{at: at, typ: kind, value: value, formula: sh.formula})
+		// Its entry is text the table will hold, as its text is.
+		sh.rowBytes += int64(len(value) + len(sh.formula))
 		if sh.waiting != nil && sh.waiting.at == at {
 			sh.waiting.index = len(sh.details) - 1
 		}
@@ -813,9 +815,10 @@ func (sh *sheet) endRow() bool {
 	if sh.b.cells.Add(-int64(n)) < 0 {
 		return drop("the limit on the number of cells was reached")
 	}
-	// The text is taken from the budget when the tables are made, with
-	// what their blocks and cells take; reading stops here once there
-	// could be no room for it.
+	// The text, and the formulas and values of the cells' entries, are
+	// taken from the budget when the tables are made, with what their
+	// blocks and cells take; reading stops here once there could be no
+	// room for them.
 	if sh.pending += bytes; sh.pending > sh.room.Left() {
 		return drop(warn.TextLimit)
 	}

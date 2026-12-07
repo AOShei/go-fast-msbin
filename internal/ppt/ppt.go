@@ -985,21 +985,25 @@ const maxExpect = 64 << 20
 
 // storage returns the compound file an ExOleObjStg record holds, which
 // is kept compressed where the record's instance says so. limit bounds
-// what it may expand to; ok is false where it is over, or cannot be read.
-func (d *Deck) storage(id uint32, limit int64) (data []byte, compressed, ok bool) {
+// what it may expand to; ok is false where it is over, or cannot be read,
+// and over says it is over.
+func (d *Deck) storage(id uint32, limit int64) (data []byte, compressed, ok, over bool) {
 	r, found := d.object(id)
 	if !found || r.Type != rtExOleObjStg {
-		return nil, false, false
+		return nil, false, false, false
 	}
 	if r.Inst != 1 {
-		return r.Body, false, true // as it is in the stream: nothing is expanded
+		return r.Body, false, true, false // as it is in the stream: nothing is expanded
 	}
 	if len(r.Body) < 4 {
-		return nil, true, false
+		return nil, true, false, false
 	}
 	body := r.Body[4:]
-	if !zlibHeader(body) || limit < 0 {
-		return nil, true, false
+	if !zlibHeader(body) {
+		return nil, true, false, false
+	}
+	if limit < 0 {
+		return nil, true, false, true
 	}
 	// Room for what the record says it expands to, where that is
 	// within the limit, so that the bytes are not copied as they grow.
@@ -1007,10 +1011,13 @@ func (d *Deck) storage(id uint32, limit int64) (data []byte, compressed, ok bool
 	// One byte over the limit shows that there is more than the limit.
 	room := min(int64(le.Uint32(r.Body)), limit, maxExpect)
 	out, err := inflate.Zlib(make([]byte, 0, room+512), body, limit+1)
-	if int64(len(out)) > limit || err != nil && len(out) == 0 {
-		return nil, true, false
+	if int64(len(out)) > limit {
+		return nil, true, false, true
 	}
-	return out, true, true
+	if err != nil && len(out) == 0 {
+		return nil, true, false, false
+	}
+	return out, true, true, false
 }
 
 // zlibHeader reports whether b begins as a zlib stream that starts from
@@ -1128,7 +1135,7 @@ func (d *Deck) Objects(ctx context.Context, read bool) (objects []Object, limite
 			objects = append(objects, Object{ID: id})
 			continue
 		}
-		data, compressed, ok := d.storage(id, left)
+		data, compressed, ok, _ := d.storage(id, left)
 		if !ok || compressed && !decoded.Take(int64(len(data))) {
 			limited = limited || compressed
 			data = nil

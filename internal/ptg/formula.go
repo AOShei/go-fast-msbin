@@ -40,6 +40,32 @@ type Book struct {
 	// and references to other sheets that name them in the token itself.
 	BIFF5    bool
 	CodePage int
+
+	// What Prepare made ready: each of Sheets as a reference names it,
+	// with the "!" after it, and the Sheets it was made from.
+	sheetRefs, preparedFor []string
+}
+
+// Prepare makes ready what the formulas of a workbook name over and over:
+// each of its sheets as a reference to it is written, so that it is not
+// written again for each reference of each formula. Call it once Sheets
+// is set, and again if Sheets changes; formulas read the same without it.
+func (b *Book) Prepare() {
+	b.sheetRefs = make([]string, len(b.Sheets))
+	for i, name := range b.Sheets {
+		b.sheetRefs[i] = quote("", []string{name}) + "!"
+	}
+	b.preparedFor = b.Sheets
+}
+
+// sheetsRef writes sheets of this workbook, one or a range of them, as a
+// reference names them, with the "!" after them: ready where Prepare made
+// it so.
+func (b *Book) sheetsRef(x XTI) string {
+	if x.First == x.Last && len(b.sheetRefs) == len(b.Sheets) && len(b.Sheets) > 0 && &b.preparedFor[0] == &b.Sheets[0] {
+		return b.sheetRefs[x.First]
+	}
+	return quote("", sheetSpan(b.Sheets, x)) + "!"
 }
 
 // Link is one entry of the workbook's list of supporting links (SupBook):
@@ -448,11 +474,13 @@ func (p *parser) classified(t byte) {
 	case 0x1A:
 		sheets := p.sheets()
 		row, col := p.loc()
-		p.push(sheets + p.cell(row, col, false))
+		var b [24]byte
+		p.push(sheets + string(p.appendCell(b[:0], row, col, false)))
 	case 0x1B:
 		sheets := p.sheets()
 		r0, r1, c0, c1 := p.area()
-		p.push(sheets + p.rangeText(r0, r1, c0, c1, false))
+		var b [24]byte
+		p.push(sheets + string(p.appendRange(b[:0], r0, r1, c0, c1, false)))
 	case 0x1C:
 		sheets := p.sheets()
 		p.take(p.refSize())
@@ -469,8 +497,35 @@ func (p *parser) classified(t byte) {
 func (p *parser) call(name string, n int) {
 	space, open, close := p.space, p.open, p.close
 	p.space, p.open, p.close = "", "", ""
-	args := p.pops(n)
-	p.push(space + name + open + "(" + strings.Join(args, ",") + close + ")")
+	if n > len(p.stack) {
+		p.bad = true
+		return
+	}
+	// The call is written at once from the operands where they are, as
+	// it can be as long as the formula.
+	args := p.stack[len(p.stack)-n:]
+	size := len(space) + len(name) + len(open) + len(close) + 2 + max(n-1, 0)
+	for _, a := range args {
+		size += len(a)
+	}
+	var b strings.Builder
+	b.Grow(size)
+	b.WriteString(space)
+	b.WriteString(name)
+	b.WriteString(open)
+	b.WriteByte('(')
+	for i, a := range args {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(a)
+		p.size -= len(a)
+		args[i] = ""
+	}
+	b.WriteString(close)
+	b.WriteByte(')')
+	p.stack = p.stack[:len(p.stack)-n]
+	p.push(b.String())
 }
 
 func (p *parser) name(i int64) string {
@@ -557,21 +612,28 @@ func wrap(v, n int32) int32 {
 }
 
 func (p *parser) cell(row, col ref, offset bool) string {
+	var b [24]byte
+	return string(p.appendCell(b[:0], row, col, offset))
+}
+
+func (p *parser) appendCell(b []byte, row, col ref, offset bool) []byte {
 	if offset {
 		row, col = p.resolve(row, col)
 	}
-	var b []byte
 	b = appendCol(b, col)
-	b = appendRow(b, row)
-	return string(b)
+	return appendRow(b, row)
 }
 
 func (p *parser) rangeText(r0, r1, c0, c1 ref, offset bool) string {
+	var b [24]byte
+	return string(p.appendRange(b[:0], r0, r1, c0, c1, offset))
+}
+
+func (p *parser) appendRange(b []byte, r0, r1, c0, c1 ref, offset bool) []byte {
 	if offset {
 		r0, c0 = p.resolve(r0, c0)
 		r1, c1 = p.resolve(r1, c1)
 	}
-	var b []byte
 	switch {
 	case r0.n == 0 && (r1.n == maxRows-1 || p.book.BIFF5 && r1.n == maxRows5-1):
 		// Whole columns.
@@ -590,7 +652,7 @@ func (p *parser) rangeText(r0, r1, c0, c1 ref, offset bool) string {
 		b = appendCol(b, c1)
 		b = appendRow(b, r1)
 	}
-	return string(b)
+	return b
 }
 
 func appendCol(b []byte, c ref) []byte {
@@ -634,7 +696,7 @@ func (p *parser) sheets() string {
 		if first >= n || last >= n {
 			return "#REF!"
 		}
-		return quote("", sheetSpan(p.book.Sheets, XTI{First: first, Last: last})) + "!"
+		return p.book.sheetsRef(XTI{First: first, Last: last})
 	}
 	x, l := p.link(int(p.u16()))
 	if l == nil {
@@ -648,7 +710,7 @@ func (p *parser) sheets() string {
 		if x.First < 0 || x.First >= n || x.Last < 0 || x.Last >= n {
 			return "#REF!" // a sheet that has been deleted
 		}
-		return quote("", sheetSpan(p.book.Sheets, x)) + "!"
+		return p.book.sheetsRef(x)
 	case LinkBook:
 		// Another workbook's sheets, by the number of the link: [1]Data!,
 		// '[1]My sheet'!, [1]Jan:Mar!.

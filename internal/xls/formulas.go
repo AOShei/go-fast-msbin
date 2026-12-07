@@ -208,6 +208,7 @@ func (l *linkReader) name(b *Book, c *cursor) {
 func (l *linkReader) finish(b *Book) {
 	f := &b.formulas
 	f.Sheets, f.Links, f.XTI = l.sheets, l.links, l.xti
+	f.Prepare()
 	f.Names = make([]string, len(l.names))
 	for i, n := range l.names {
 		f.Names[i] = n.name

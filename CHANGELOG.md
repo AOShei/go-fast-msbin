@@ -15,6 +15,7 @@ minor version may change the API.
 - **What a limit on decoded bytes leaves of a document is the same for any number of workers**: when a limit is met while several workers read the parts, the parts are read again in order, and that reading had only what the workers had left of the decode budget, which depended on how far each had got. Each reading now counts what it decodes on a budget of its own, taken from the document's only for the reading that is kept, so the reading in order has the whole budget, as a reading with one worker does. With one worker nothing changes. Over the corpus's 2,013 dev files, read with one worker and three times with all of them, under `MaxDecodedBytes` of 64 KiB (with and without `Options.Cells` and a text limit of 64 KiB) the readings now agree; before, 14 files (13 presentations and a workbook) gave the output of one worker only by chance. `TestPresentationDecodeLimitWorkers`.
 - `TestAmplification` holds the first three, with every case about text read under both limits.
 - Over the corpus's 2,528 files (dev and held-out, held-out run and counted only), JSON with default options and with `Options.Cells`, the first three changes together: no file changes. With `Options.Cells` and both limits at 64 KiB, 21 workbooks change, each cut off by the limit. The 5 presentations that differ there or under a `MaxDecodedBytes` of 64 KiB alone read the same before and after with one worker (see the workers, above).
+- Pins go-fast-core v0.4.9, for `limittest` (tests only).
 
 ## [0.11.0] - 2026-12-06
 

@@ -2,7 +2,9 @@ package gofastmsbin_test
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
@@ -1287,6 +1289,49 @@ func TestPresentationDamagedCompressedObject(tt *testing.T) {
 		})
 		if !damaged || limited {
 			tt.Errorf("%s: damaged %v, limited %v: %+v", c.name, damaged, limited, all)
+		}
+	}
+}
+
+// What a limit on decoded bytes leaves of a presentation is the same for
+// any number of workers: the reading in order that a limit brings about
+// has the whole budget, not what the workers left of it. Each slide shows
+// a chart kept compressed; the limit holds a few of them.
+func TestPresentationDecodeLimitWorkers(tt *testing.T) {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	w.Write(make([]byte, 100<<10))
+	w.Close()
+	stored := compressedStorage(100<<10, z.Bytes())
+	const n = 16
+	var list [][]byte
+	objects := map[uint32][]byte{}
+	slides := make([]pptSlide, n)
+	for i := 0; i < n; i++ {
+		id := uint32(i + 1)
+		list = append(list, t.PPTExObj(id, 4, 40+id))
+		objects[40+id] = stored
+		slides[i] = pptSlide{layout: 1, shapes: [][]byte{
+			t.PPTShape{Top: 100, Left: 800, Right: 4000, Bottom: 600, Data: t.PPTExObjRef(id)}.Bytes(),
+			t.PPTShape{Top: 700, Left: 800, Right: 4000, Bottom: 900, Text: t.PPTText(4, fmt.Sprintf("slide %d", i+1))}.Bytes(),
+		}}
+	}
+	data := pptDeck{doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, list...)}, objects: objects, slides: slides}.bytes()
+	read := func(workers int) string {
+		doc := mustExtract(tt, data, &gofastcore.Options{Workers: workers, Limits: gofastcore.Limits{MaxDecodedBytes: 450 << 10}})
+		j, err := json.Marshal(doc)
+		if err != nil {
+			tt.Fatal(err)
+		}
+		return string(j)
+	}
+	one := read(1)
+	if !strings.Contains(one, gofastcore.WarnLimitExceeded) {
+		tt.Fatal("the limit was not met")
+	}
+	for i := 0; i < 20; i++ {
+		if got := read(8); got != one {
+			tt.Fatalf("reading %d with 8 workers differs from one with 1:\n%.2000s\n%.2000s", i, got, one)
 		}
 	}
 }

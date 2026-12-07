@@ -25,7 +25,8 @@ var fuzzBook = &Book{
 }
 
 // FuzzFormula turns any tokens into the text of a formula, or says it
-// cannot: it never panics, and the text it gives is UTF-8. biff5 reads
+// cannot: it never panics, the text it gives is UTF-8, and it is the same
+// whether the book was prepared (Book.Prepare) or not. biff5 reads
 // the tokens as those of Excel 5 and 95.
 func FuzzFormula(f *testing.F) {
 	seeds := [][]byte{
@@ -60,6 +61,12 @@ func FuzzFormula(f *testing.F) {
 		}
 		if !ok && text != "" {
 			tt.Errorf("text %q for a formula that cannot be read back", text)
+		}
+		// What Prepare makes ready changes nothing of the text.
+		prepared := book
+		prepared.Prepare()
+		if again, ok2 := Formula(rgce, extra, &prepared, Place{Row: 3, Col: 2}); again != text || ok2 != ok {
+			tt.Errorf("prepared, %q %v; not, %q %v", again, ok2, text, ok)
 		}
 	})
 }

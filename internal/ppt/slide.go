@@ -1669,19 +1669,14 @@ func (s *slideReader) object(it *item, what string) ([]byte, bool) {
 	if decoded != nil {
 		left = decoded.Left()
 	}
-	data, compressed, ok := s.d.storage(it.object, left)
-	if ok && !decoded.Take(int64(len(data))) {
+	data, _, ok, over := s.d.storage(it.object, left)
+	if over || ok && !decoded.Take(int64(len(data))) {
 		s.budget = true
 		return nil, false
 	}
 	if !ok {
-		// A compressed file that does not expand within what is left is
-		// over the limit; any other that cannot be read is damaged.
-		if compressed && decoded != nil && decoded.Left() <= left {
-			s.budget = true
-		} else {
-			s.damaged = append(s.damaged, what)
-		}
+		// Not over the limit, and not read: damaged.
+		s.damaged = append(s.damaged, what)
 		return nil, false
 	}
 	return data, true
@@ -1994,12 +1989,18 @@ func (d *Deck) macros(ctx context.Context, part *stored.Part) {
 	if decoded != nil {
 		left = decoded.Left()
 	}
-	data, compressed, ok := d.storage(d.vba, left)
+	data, compressed, ok, over := d.storage(d.vba, left)
+	if over {
+		// It expands to more than the limit on what is decoded allows.
+		part.Spent()
+		return
+	}
 	if !ok {
 		part.Damaged = append(part.Damaged, "the VBA project")
 		return
 	}
 	if compressed && !decoded.Take(int64(len(data))) {
+		part.Spent()
 		return
 	}
 	f, err := cfb.Open(bytes.NewReader(data), int64(len(data)))

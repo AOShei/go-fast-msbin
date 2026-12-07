@@ -151,6 +151,9 @@ func (p *Part) Add(b gofastcore.Block) bool {
 // Cut records that the limit on text cut something short.
 func (p *Part) Cut() { p.cut = true }
 
+// Spent records that the decode budget ran out before something was read.
+func (p *Part) Spent() { p.budget = true }
+
 // Full reports whether a limit has stopped the reading.
 func (p *Part) Full() bool { return p.cut || p.budget }
 

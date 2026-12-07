@@ -764,7 +764,17 @@ func (f *File) hand(ctx context.Context, limited bool) ([]*gofastcore.Document, 
 					}
 				}
 			}
-			if o.Data == nil || !handing {
+			if o.Damaged {
+				res.Damaged = append(res.Damaged, name)
+			}
+			if o.Damaged && handing {
+				// As embed.Hand gives an object of nothing that could be
+				// read.
+				d := gofastcore.New("")
+				d.Source.Name, d.Source.MIME, d.Source.Size = name, mime, o.Size
+				d.Warn(gofastcore.SeverityError, gofastcore.WarnChildFailed, "its storage is damaged: nothing of it could be read")
+				res.Children = append(res.Children, d)
+			} else if o.Data == nil || !handing {
 				res.Children = append(res.Children, f.opts.ExtractChild(ctx, name, mime, nil, o.Size))
 			} else {
 				// o.Data is expanded for this call, or is a record of the
@@ -893,12 +903,23 @@ func (f *File) kind() string {
 // reached depends on which worker gets there first. What a limit leaves
 // out must not, so when one is met the parts are read again in order on
 // a reading of their own, and those already handed on, which are the
-// same in both, are passed over.
+// same in both, are passed over. Each reading counts what it decodes on
+// a budget of its own (attempt), taken from the document's only when it
+// is the one kept, so that the reading in order has what the first one
+// had, whatever the workers decoded.
 func (f *File) pass(ctx context.Context, selected []int, window int, paced bool, yield func(index int, res *unit.Result) bool) (*session, error) {
 	sess, err := f.acquire()
 	if err != nil {
 		return nil, err
 	}
+	outer := ctx
+	ctx, decoded := attempt(ctx, &f.opts)
+	again := false
+	defer func() {
+		if !again {
+			decoded.Close()
+		}
+	}()
 	sess.src.Begin()
 	text := gofastcore.TextBudgetFrom(ctx)
 	text.Reset()
@@ -1017,7 +1038,8 @@ func (f *File) pass(ctx context.Context, selected []int, window int, paced bool,
 		if res.Limited || sess.src.Limited() {
 			halt()
 			f.spoil(sess)
-			return f.inOrder(ctx, selected, handed, yield)
+			again = true // what this reading decoded is not counted
+			return f.inOrder(outer, selected, handed, yield)
 		}
 		more := yield(selected[handed], res)
 		mu.Lock()
@@ -1064,7 +1086,10 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 	f.sess, f.clean = sess, false
 	f.mu.Unlock()
 	// The reading starts over: what the first attempt took of the text
-	// the document may hold is given back.
+	// the document may hold is given back, and what it decoded was
+	// counted on a budget of its own, which is let go.
+	ctx, decoded := attempt(ctx, &f.opts)
+	defer decoded.Close()
 	sess.src.Begin()
 	gofastcore.TextBudgetFrom(ctx).Reset()
 	for k, index := range selected {
@@ -1077,6 +1102,13 @@ func (f *File) inOrder(ctx context.Context, selected []int, handed int, yield fu
 		}
 	}
 	return sess, nil
+}
+
+// attempt gives a reading of the parts a budget of its own for what it
+// decodes, which has what the document has left (ctx's budget, from
+// tree). Closing it takes what the reading decoded from the document's.
+func attempt(ctx context.Context, opts *gofastcore.Options) (context.Context, *gofastcore.DecodeBudget) {
+	return gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 }
 
 // once leaves the bytes of a picture with the first block that shows it

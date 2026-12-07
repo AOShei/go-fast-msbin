@@ -2,7 +2,9 @@ package gofastmsbin_test
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
@@ -1255,4 +1257,81 @@ func TestHandoutMaster(tt *testing.T) {
 	doc := mustExtract(tt, deck.bytes(), nil)
 	wantLines(tt, "first slide", slideLines(&doc.Parts[0]), []string{"heading1 One", "header Course handout", "footer hidden Author name"})
 	wantLines(tt, "second slide", slideLines(&doc.Parts[1]), []string{"heading1 Two"})
+}
+
+// A compressed object whose bytes do not expand is damaged, not over a
+// limit: a chart read with its slide, and an embedded object listed or
+// handed on, under the default limits and under a low one.
+func TestPresentationDamagedCompressedObject(tt *testing.T) {
+	broken := compressedStorage(4096, []byte{0x78, 0x9C, 0xFF, 0xFF, 0xFF, 0xFF})
+	for _, c := range []struct {
+		name string
+		kind uint32
+		opts *gofastcore.Options
+	}{
+		{"chart", 4, nil},
+		{"chart, low limit", 4, &gofastcore.Options{Limits: gofastcore.Limits{MaxDecodedBytes: 1 << 20}}},
+		{"object listed", 0, nil},
+		{"object handed on", 0, &gofastcore.Options{Child: extractChild}},
+		{"object handed on, low limit", 0, &gofastcore.Options{Child: extractChild, Limits: gofastcore.Limits{MaxDecodedBytes: 1 << 20}}},
+	} {
+		data := pptOneSlide([][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTExObj(1, c.kind, 40))}, map[uint32][]byte{40: broken}, 1)
+		doc := mustExtract(tt, data, c.opts)
+		var damaged, limited bool
+		var all []gofastcore.Warning
+		doc.Walk(func(d *gofastcore.Document, depth int) bool {
+			for _, w := range d.AllWarnings() {
+				damaged = damaged || w.Code == gofastcore.WarnInputStreamDamaged
+				limited = limited || w.Code == gofastcore.WarnLimitExceeded
+				all = append(all, w)
+			}
+			return true
+		})
+		if !damaged || limited {
+			tt.Errorf("%s: damaged %v, limited %v: %+v", c.name, damaged, limited, all)
+		}
+	}
+}
+
+// What a limit on decoded bytes leaves of a presentation is the same for
+// any number of workers: the reading in order that a limit brings about
+// has the whole budget, not what the workers left of it. Each slide shows
+// a chart kept compressed; the limit holds a few of them.
+func TestPresentationDecodeLimitWorkers(tt *testing.T) {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	w.Write(make([]byte, 100<<10))
+	w.Close()
+	stored := compressedStorage(100<<10, z.Bytes())
+	const n = 16
+	var list [][]byte
+	objects := map[uint32][]byte{}
+	slides := make([]pptSlide, n)
+	for i := 0; i < n; i++ {
+		id := uint32(i + 1)
+		list = append(list, t.PPTExObj(id, 4, 40+id))
+		objects[40+id] = stored
+		slides[i] = pptSlide{layout: 1, shapes: [][]byte{
+			t.PPTShape{Top: 100, Left: 800, Right: 4000, Bottom: 600, Data: t.PPTExObjRef(id)}.Bytes(),
+			t.PPTShape{Top: 700, Left: 800, Right: 4000, Bottom: 900, Text: t.PPTText(4, fmt.Sprintf("slide %d", i+1))}.Bytes(),
+		}}
+	}
+	data := pptDeck{doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, list...)}, objects: objects, slides: slides}.bytes()
+	read := func(workers int) string {
+		doc := mustExtract(tt, data, &gofastcore.Options{Workers: workers, Limits: gofastcore.Limits{MaxDecodedBytes: 450 << 10}})
+		j, err := json.Marshal(doc)
+		if err != nil {
+			tt.Fatal(err)
+		}
+		return string(j)
+	}
+	one := read(1)
+	if !strings.Contains(one, gofastcore.WarnLimitExceeded) {
+		tt.Fatal("the limit was not met")
+	}
+	for i := 0; i < 20; i++ {
+		if got := read(8); got != one {
+			tt.Fatalf("reading %d with 8 workers differs from one with 1:\n%.2000s\n%.2000s", i, got, one)
+		}
+	}
 }

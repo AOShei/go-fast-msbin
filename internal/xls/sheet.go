@@ -114,8 +114,9 @@ type sheet struct {
 	strWait    bool
 	strFormula string
 
-	// The formula of the cell being read, with Options.Cells, and the
-	// shared formulas of the sheet (cellformula.go).
+	// The formula of the cell whose record is being read, with
+	// Options.Cells, and the shared formulas of the sheet
+	// (cellformula.go).
 	formula string
 	shared  map[pos]sharedFormula
 	waiting *detailRef // the cell whose formula is the shared one that follows
@@ -330,7 +331,11 @@ func (sh *sheet) read(at int) {
 		if typ == recEOF {
 			break
 		}
-		if !sh.record(typ) {
+		ok = sh.record(typ)
+		// A cell's formula is its record's: a cell that was not kept
+		// leaves none to the next.
+		sh.formula = ""
+		if !ok {
 			break
 		}
 	}

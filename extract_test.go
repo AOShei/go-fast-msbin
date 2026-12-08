@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
-	"github.com/AOShei/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-msbin"
 )
 
 func extract(data []byte, opts *gofastcore.Options) (*gofastcore.Document, error) {

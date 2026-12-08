@@ -1,7 +1,7 @@
 package officeart
 
 import (
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // The class identifiers a hyperlink names ([MS-OSHARED] 2.3.7), as they

@@ -3,8 +3,8 @@ package ppt
 import (
 	"testing"
 
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
-	"github.com/AOShei/go-fast-msbin/internal/officeart"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-msbin/internal/officeart"
 )
 
 // FuzzRecords reads any records of a slide: the shapes of its drawing

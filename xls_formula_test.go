@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // formulas gives the formulas of the first table of a part by cell.

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/AOShei/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core"
 )
 
 // ErrText is what a reader ends with when the document has taken all the

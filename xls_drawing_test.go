@@ -2,14 +2,14 @@ package gofastmsbin_test
 
 import (
 	"fmt"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // describe gives the blocks of a part in a line each: kind, place, what

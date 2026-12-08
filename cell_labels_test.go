@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // A list item in a table cell keeps its label as text of the cell, even

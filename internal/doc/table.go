@@ -4,8 +4,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // A table is rows of cells, each cell a run of paragraphs ended by a cell

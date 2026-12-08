@@ -14,7 +14,7 @@ import (
 	"errors"
 	"unicode/utf16"
 
-	"github.com/AOShei/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-core/inflate"
 )
 
 var le = binary.LittleEndian

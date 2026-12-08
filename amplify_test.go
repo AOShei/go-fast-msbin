@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
-	"github.com/AOShei/go-fast-core/limittest"
-	"github.com/AOShei/go-fast-msbin"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-core/limittest"
+	"github.com/go-fast-docs/go-fast-msbin"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // A small file that stands for far more than it is costs memory in

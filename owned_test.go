@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // owned is a child extractor that records, by name, whether each file

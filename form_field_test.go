@@ -6,9 +6,9 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // formFieldData is a form field's data as the Data stream keeps it: a

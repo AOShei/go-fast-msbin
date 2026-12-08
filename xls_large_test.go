@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // A region of cells is one table, however large: go-fast is not a

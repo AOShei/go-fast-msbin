@@ -8,8 +8,8 @@ import (
 	"encoding/binary"
 	"io"
 
-	"github.com/AOShei/go-fast-core/cfb"
-	"github.com/AOShei/go-fast-core/envelope"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/envelope"
 )
 
 // BIFF8 is the version of a workbook of Excel 97 to 2003.

@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	"github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // twinSheet is a sheet of the .xlsx file LibreOffice made of a workbook

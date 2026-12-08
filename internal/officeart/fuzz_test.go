@@ -3,7 +3,7 @@ package officeart
 import (
 	"testing"
 
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // FuzzRecords reads any drawing: every record and its properties, the

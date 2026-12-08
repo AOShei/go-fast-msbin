@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	gofastmsbin "github.com/AOShei/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-core"
+	gofastmsbin "github.com/go-fast-docs/go-fast-msbin"
 )
 
 // The embedded objects of the corpus's development files say where they

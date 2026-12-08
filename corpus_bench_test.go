@@ -6,10 +6,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	"github.com/AOShei/go-fast-msbin/internal/msbintest"
-	"github.com/AOShei/go-fast-msbin/internal/xls"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-msbin/internal/xls"
 )
 
 // benchCorpus reads every file of one format of the corpus, one after

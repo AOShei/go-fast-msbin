@@ -3,8 +3,8 @@ package gofastmsbin_test
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // A link of a paragraph whose text cleaning changes (a ligature written

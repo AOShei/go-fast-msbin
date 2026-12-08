@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	gofastcore "github.com/AOShei/go-fast-core"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	gofastcore "github.com/go-fast-docs/go-fast-core"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // TestWorkbookNumbersRememberedAreTheirOwn reads workbooks whose sheets

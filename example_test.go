@@ -5,9 +5,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	"github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // A whole file as one document.

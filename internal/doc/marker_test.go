@@ -3,8 +3,8 @@ package doc
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/blocktext"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/blocktext"
 )
 
 // A list item keeps its label where its paragraph becomes text of

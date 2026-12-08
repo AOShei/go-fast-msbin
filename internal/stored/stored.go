@@ -16,11 +16,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/vba"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/vba"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // Projects names the storages of the file that hold a VBA project: the

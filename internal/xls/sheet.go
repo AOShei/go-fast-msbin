@@ -11,13 +11,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/numfmt"
-	"github.com/AOShei/go-fast-core/symbol"
-	"github.com/AOShei/go-fast-msbin/internal/grid"
-	"github.com/AOShei/go-fast-msbin/internal/unit"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numfmt"
+	"github.com/go-fast-docs/go-fast-core/symbol"
+	"github.com/go-fast-docs/go-fast-msbin/internal/grid"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // arena holds the text of a sheet's cells in pieces, so that a cell

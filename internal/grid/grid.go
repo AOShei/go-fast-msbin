@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/AOShei/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core"
 )
 
 // MaxCols is the number of columns of the largest sheet: a cell's column

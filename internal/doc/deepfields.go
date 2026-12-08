@@ -1,6 +1,6 @@
 package doc
 
-import "github.com/AOShei/go-fast-core/fieldcode"
+import "github.com/go-fast-docs/go-fast-core/fieldcode"
 
 // deepFields are the fields nested past maxFieldDepth inside those read,
 // the innermost last, in a document of any version. Their results are

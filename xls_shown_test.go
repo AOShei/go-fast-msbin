@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	"github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // lastDigit reports whether the text is a number that differs from x by

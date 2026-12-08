@@ -57,8 +57,8 @@ func TestImportsStandardLibraryAndGoFastOnly(t *testing.T) {
 			first, _, _ := strings.Cut(p, "/")
 			switch {
 			case !strings.Contains(first, "."):
-			case within(p, "github.com/AOShei/go-fast-core"), within(p, "github.com/AOShei/go-fast-msbin"):
-			case command && within(p, "github.com/AOShei/go-fast-ooxml"):
+			case within(p, "github.com/go-fast-docs/go-fast-core"), within(p, "github.com/go-fast-docs/go-fast-msbin"):
+			case command && within(p, "github.com/go-fast-docs/go-fast-ooxml"):
 			default:
 				t.Errorf("%s imports %q", file, p)
 			}

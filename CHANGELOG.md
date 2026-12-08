@@ -5,6 +5,12 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## [0.12.0] - 2026-12-08
+
+- **The module moved to `github.com/go-fast-docs/go-fast-msbin`**, with the repository, which is now in the go-fast-docs organisation. Import it by its new path. Earlier versions stay available under the old path, `github.com/AOShei/go-fast-msbin`, from the Go module proxy.
+- Pins go-fast-core v0.5.0, the same move for core: its types now come from `github.com/go-fast-docs/go-fast-core`, which is why the minor version goes up. The documents the library returns are unchanged.
+- The command gofastmsbin reads what it hands to go-fast-ooxml with v0.14.0 of it (from v0.10.1), at its new path; what changed between them is in go-fast-ooxml's changelog.
+
 ## [0.11.1] - 2026-12-07
 
 - **With `Options.Cells`, the formulas of a workbook's cells count against the limit on text as they are read**, where only the cells' text did: a formula's text was taken from the budget only when the sheet's tables were made, after every cell of the sheet had been read and its formula kept. A formula that 52,959 cells share, written once in under a kilobyte and reading back as 32 KB for each cell, held 2,862 MiB under a `MaxTextBytes` of 4 MiB and 3,247 MiB under 16 MiB (with `MaxDecodedBytes` the same), and allocated 17,855 MiB; reading now stops once the formulas and stored values kept could not fit, and it holds 23 and 54 MiB and allocates 23 and 78 MiB. As before, the table keeps the rows that fit and `limit.exceeded` says the sheet is cut off. Within the limit nothing changes; a workbook cut off by it may be cut a few rows earlier, as a sheet already was for its text, and keep tables of fewer columns.

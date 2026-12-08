@@ -20,7 +20,7 @@ func partWarning(p gofastcore.Part, code, sub string) (gofastcore.Warning, bool)
 	return gofastcore.Warning{}, false
 }
 
-// A footnote of a document of Word 6 or 95 has its place, its story's
+// A footnote of a document of Word 6 or 95 records its location, its story's
 // characters in the document's one count (after the main text), as a
 // Word 97 footnote has; a field in it that brings in another file is
 // counted, as one in the body is.

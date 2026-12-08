@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // Limits on what a chart may make the reader hold. The text the chart

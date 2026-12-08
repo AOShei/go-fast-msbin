@@ -7,7 +7,7 @@ import (
 	"encoding/binary"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // Record types that are read ([MS-XLS] 2.3).

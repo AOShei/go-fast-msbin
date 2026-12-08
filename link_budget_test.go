@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // The target of a link counts against the text a document may hold each

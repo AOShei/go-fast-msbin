@@ -2,7 +2,7 @@
 
 Extracts the binary Office formats (Word `.doc`, Excel `.xls` and PowerPoint
 `.ppt`, as Office 97 to 2003 wrote them) into the shared go-fast document
-model, [`gofastcore.Document`](https://github.com/AOShei/go-fast-core).
+model, [`gofastcore.Document`](https://github.com/go-fast-docs/go-fast-core).
 Standard library and go-fast modules only.
 
 **Status: v0.10.1 (2026-12-05), on go-fast-core v0.4.6 (schema 0.4).** The three
@@ -315,7 +315,7 @@ The command prints JSON (the document, a line for each file when there are
 several), Markdown or text:
 
 ```sh
-go install github.com/AOShei/go-fast-msbin/cmd/gofastmsbin@latest
+go install github.com/go-fast-docs/go-fast-msbin/cmd/gofastmsbin@latest
 gofastmsbin report.doc                    # JSON
 gofastmsbin -format markdown slides.ppt
 gofastmsbin -password sesame -cells ledger.xls
@@ -324,7 +324,7 @@ gofastmsbin -quiet archive/               # every .doc, .xls and .ppt file below
 
 It reads the files embedded in a document too: those of the binary formats
 with this library, and Office Open XML files (`.docx`, `.xlsx`, `.pptx`) with
-[go-fast-ooxml](https://github.com/AOShei/go-fast-ooxml), told apart by their
+[go-fast-ooxml](https://github.com/go-fast-docs/go-fast-ooxml), told apart by their
 first bytes. The library itself imports the standard library and go-fast-core
 only; a program that uses it decides what reads embedded files, through
 `Options.Child`.
@@ -334,7 +334,7 @@ only; a program that uses it decides what reads embedded files, through
 | Path | Content |
 |---|---|
 | `extract.go`, `file.go` | The public entry points: `Extract`, `ExtractFile`, `Extractor`; `Open` and `File`, for a part at a time |
-| `cmd/gofastmsbin` | The command: JSON, Markdown or text for files and directories; embedded Office Open XML files read with go-fast-ooxml; files of other formats are listed only (the umbrella command `gofast` of [go-fast](https://github.com/AOShei/go-fast) reads them) |
+| `cmd/gofastmsbin` | The command: JSON, Markdown or text for files and directories; embedded Office Open XML files read with go-fast-ooxml; files of other formats are listed only (the umbrella command `gofast` of [go-fast](https://github.com/go-fast-docs/go-fast) reads them) |
 | `internal/xls` | The Excel reader: records, shared strings, cell formats, sheets, formulas, lists, shapes, charts |
 | `internal/doc` | The Word reader: pieces, properties, styles, lists, tables, notes, fields, text boxes, pictures; Word 6/95 |
 | `internal/ppt` | The PowerPoint reader: edits and the persist directory, masters and their text styles, slides, shapes, text, notes, comments |

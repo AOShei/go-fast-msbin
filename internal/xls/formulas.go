@@ -5,13 +5,13 @@ import (
 	"context"
 	"strings"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-msbin/internal/grid"
-	"github.com/AOShei/go-fast-msbin/internal/ptg"
-	"github.com/AOShei/go-fast-msbin/internal/stored"
-	"github.com/AOShei/go-fast-msbin/internal/unit"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-msbin/internal/grid"
+	"github.com/go-fast-docs/go-fast-msbin/internal/ptg"
+	"github.com/go-fast-docs/go-fast-msbin/internal/stored"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // What a workbook holds that is shown on no sheet: its defined names (a

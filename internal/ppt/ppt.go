@@ -10,15 +10,15 @@ import (
 	"io"
 	"sort"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/inflate"
-	"github.com/AOShei/go-fast-core/symbol"
-	"github.com/AOShei/go-fast-msbin/internal/crypt"
-	"github.com/AOShei/go-fast-msbin/internal/officeart"
-	"github.com/AOShei/go-fast-msbin/internal/stored"
-	"github.com/AOShei/go-fast-msbin/internal/unit"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/inflate"
+	"github.com/go-fast-docs/go-fast-core/symbol"
+	"github.com/go-fast-docs/go-fast-msbin/internal/crypt"
+	"github.com/go-fast-docs/go-fast-msbin/internal/officeart"
+	"github.com/go-fast-docs/go-fast-msbin/internal/stored"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 var le = binary.LittleEndian

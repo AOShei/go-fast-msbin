@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // bookOfSheets is a workbook of n sheets, each large enough that its

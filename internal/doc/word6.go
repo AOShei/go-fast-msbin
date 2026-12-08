@@ -9,15 +9,15 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/blocktext"
-	"github.com/AOShei/go-fast-core/charset"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/fieldcode"
-	"github.com/AOShei/go-fast-core/numbering"
-	"github.com/AOShei/go-fast-msbin/internal/stored"
-	"github.com/AOShei/go-fast-msbin/internal/unit"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/blocktext"
+	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/fieldcode"
+	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-msbin/internal/stored"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // Word 6 and Word 95 keep a document in one stream: the text (bytes,

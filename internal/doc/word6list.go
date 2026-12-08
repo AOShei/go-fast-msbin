@@ -6,10 +6,10 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core/charset"
-	"github.com/AOShei/go-fast-core/label"
-	"github.com/AOShei/go-fast-core/numbering"
-	"github.com/AOShei/go-fast-core/symbol"
+	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/label"
+	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/symbol"
 )
 
 // The lists of a document of Word 6 or 95. A paragraph of a list says

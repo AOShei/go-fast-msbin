@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/AOShei/go-fast-core/numbering"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // The definitions of lists ([MS-DOC] 2.9.131 and after): the list table

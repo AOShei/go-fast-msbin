@@ -10,10 +10,10 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb"
-	gofastmsbin "github.com/AOShei/go-fast-msbin"
-	"github.com/AOShei/go-fast-msbin/internal/doc"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	gofastmsbin "github.com/go-fast-docs/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-msbin/internal/doc"
 )
 
 // The characters a .doc block's place names (Location.Chars) hold the

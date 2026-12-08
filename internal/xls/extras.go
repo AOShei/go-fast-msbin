@@ -1,11 +1,11 @@
 package xls
 
 import (
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-msbin/internal/grid"
-	"github.com/AOShei/go-fast-msbin/internal/officeart"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-msbin/internal/grid"
+	"github.com/go-fast-docs/go-fast-msbin/internal/officeart"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // textObject reads the text of a drawing object (the TxO record and the

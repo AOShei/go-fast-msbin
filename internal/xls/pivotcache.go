@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-msbin/internal/stored"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-msbin/internal/stored"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // A pivot table is drawn from a cache: the records of its source, kept in

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 func linear(tt *testing.T, what string, b []byte, want string) {

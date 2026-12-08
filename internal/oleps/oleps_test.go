@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-msbin/internal/msbintest"
-	"github.com/AOShei/go-fast-msbin/internal/oleps"
+	"github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-msbin/internal/oleps"
 )
 
 func typed(t uint16, body ...byte) msbintest.Raw {

@@ -3,7 +3,7 @@ package doc
 import (
 	"testing"
 
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // fuzzStreams are the streams of a Word document for the seeds: its

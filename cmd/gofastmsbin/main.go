@@ -33,9 +33,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
-	"github.com/AOShei/go-fast-ooxml"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-ooxml"
 )
 
 func main() {
@@ -303,7 +303,7 @@ func moduleVersion() string {
 // Office formats with this library, an Office Open XML file (.docx,
 // .xlsx, .pptx) with go-fast-ooxml. Which it is is decided from the
 // file's first bytes, never from its name. Anything else is listed and
-// not read: the command gofast of github.com/AOShei/go-fast reads
+// not read: the command gofast of github.com/go-fast-docs/go-fast reads
 // documents with files of other formats in them.
 func children(extractor *gofastmsbin.Extractor) gofastcore.ChildFunc {
 	open := &gofastooxml.Extractor{}

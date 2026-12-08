@@ -1,9 +1,9 @@
 package xls
 
 import (
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-msbin/internal/ptg"
-	"github.com/AOShei/go-fast-msbin/internal/warn"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-msbin/internal/ptg"
+	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
 // The formulas of cells, read back as text with Options.Cells. A formula

@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb"
-	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/envelope"
-	"github.com/AOShei/go-fast-msbin/internal/detect"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/envelope"
+	"github.com/go-fast-docs/go-fast-msbin/internal/detect"
 )
 
 // Defaults for the limits of gofastcore.Options.Limits, used where a limit

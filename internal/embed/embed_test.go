@@ -3,7 +3,7 @@ package embed
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core"
 )
 
 // A storage whose name holds a control character, C1 among them, gives

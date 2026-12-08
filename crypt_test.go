@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
-	"github.com/AOShei/go-fast-msbin"
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-msbin"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // opens checks what an encrypted file gives: an error that says a

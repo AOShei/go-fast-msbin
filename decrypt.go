@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"unicode/utf16"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin/internal/crypt"
-	"github.com/AOShei/go-fast-msbin/internal/detect"
-	"github.com/AOShei/go-fast-msbin/internal/oleps"
-	"github.com/AOShei/go-fast-msbin/internal/ppt"
-	"github.com/AOShei/go-fast-msbin/internal/unit"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin/internal/crypt"
+	"github.com/go-fast-docs/go-fast-msbin/internal/detect"
+	"github.com/go-fast-docs/go-fast-msbin/internal/oleps"
+	"github.com/go-fast-docs/go-fast-msbin/internal/ppt"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
 )
 
 // The records of a workbook that are not encrypted in an encrypted one

@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-msbin"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin"
 )
 
 // large is one of the generated files of bench/baseline.py.

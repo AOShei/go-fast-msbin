@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	t "github.com/AOShei/go-fast-msbin/internal/msbintest"
+	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
 // fuzzBook is a workbook with what formulas name: names, sheets, links

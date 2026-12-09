@@ -26,15 +26,17 @@ import (
 // the structures that Word 97 moved to a stream of their own. What is
 // read of such a document is its text, as paragraphs; its headings, by
 // the built-in styles; its tables, by the marks that end their cells;
-// the bullets of its lists (word6list.go); its footnotes and endnotes;
-// its headers and footers, and its comments with their authors
+// the bullets of its lists and their labels of text (word6list.go); its
+// footnotes and endnotes; its headers and footers, and its comments with
+// their authors
 // (word6parts.go); and its fields: their results as text, their codes as
 // notes, a HYPERLINK field's result as a link. Of the properties of its
 // characters, which are in a coding of this version's own (word6chp.go),
 // these are read: hidden text, text a tracked change removed, the
 // formatting given as spans, the font (for its code page) and symbols.
 // The numbers of numbered paragraphs are read where Word was seen to
-// count them (word6list.go); a template's AutoText is not read.
+// count them (word6list.go). A template's AutoText is not read, and its
+// WordBasic macros are named, their code not read (word6macros.go).
 
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
@@ -73,6 +75,9 @@ type Doc6 struct {
 	dop                                     []byte
 	sections                                []section6
 	damaged                                 []string
+	// macros are the WordBasic macros the template declares
+	// (word6macros.go).
+	macros []macro6
 }
 
 // fontCodePage returns the code page of a font's character set, or 0
@@ -293,6 +298,10 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	d.dop = part(fib6Dop)
 	d.hdd, _ = plc(part(fib6Hdd), 0)
 	d.readSections6(part(fib6Sed))
+	var damaged bool
+	if d.macros, damaged = readMacros6(stream, d.cp); damaged {
+		d.damaged = append(d.damaged, "the macro table")
+	}
 	d.countUnread()
 	return d, nil
 }
@@ -357,34 +366,72 @@ func (d *Doc6) countUnread() {
 	if lost > 0 {
 		d.unread[unit.UnreadComments6] = lost
 	}
-	if d.glossary6() {
+	switch entries, whole := d.glossary6(); {
+	case entries > 0:
+		d.unread[unit.UnreadAutoText6] = entries
+	case whole:
 		d.unread[unit.UnreadGlossary6] = 1
 	}
 }
 
-// glossary6 reports whether the document is a template that keeps
-// AutoText: it says it is a template (fDot), and at pnNext x 512 in its
-// stream is a file information block of this version that says it holds
-// only AutoText (fGlsy) and has text, as a Word 97 template's glossary
-// document is found (glossary.go). Its entries are not read, and not
-// counted: where each begins and what each is named are not checked
-// here against a template of this version, so the glossary is counted
-// as one.
-func (d *Doc6) glossary6() bool {
+// glossary6 returns what a template's AutoText is: the template says it
+// is one (fDot), and at pnNext x 512 in its stream is a file information
+// block of this version that says it holds only AutoText (fGlsy), as a
+// Word 97 template's glossary document is found (glossary.go). Its
+// entries are counted (entries) as its structures declare them, which
+// are where Word 97 has its own ([MS-DOC] SttbfGlsy and PlcfGlsy, the
+// 10th and 11th pairs of an offset and a length, at 0xA0 and 0xA8),
+// their offsets in the stream as the main document's are, and coded as
+// the templates of these versions looked at write them: SttbfGlsy is
+// its length in two bytes, which counts them, then each entry's name, a
+// length byte, that many bytes and a zero; PlcfGlsy is where each entry
+// begins, then where the last ends, then the end of the text. Where the
+// two do not agree on the number of entries, or cannot be read, the
+// entries are not told apart, and whole says the glossary has text. The
+// entries are not read.
+func (d *Doc6) glossary6() (entries int, whole bool) {
 	if le.Uint16(d.stream[10:])&fibDot == 0 {
-		return false
+		return 0, false
 	}
 	at := int64(le.Uint16(d.stream[8:])) * 512
 	if at == 0 || at+fib6MinLength > int64(len(d.stream)) {
-		return false
+		return 0, false
 	}
 	g := d.stream[at:]
 	ident, nFib := le.Uint16(g), le.Uint16(g[2:])
-	if ident != 0xA5DC && (nFib < 101 || nFib > 104) {
-		return false
+	if ident != 0xA5DC && (nFib < 101 || nFib > 104) || le.Uint16(g[10:])&fibGlsy == 0 {
+		return 0, false
 	}
-	return le.Uint16(g[10:])&fibGlsy != 0 && int32(le.Uint32(g[fib6CcpText:])) > 0
+	part := func(off int) []byte {
+		fc, lcb := int64(le.Uint32(g[off:])), int64(le.Uint32(g[off+4:]))
+		if lcb == 0 || fc+lcb > int64(len(d.stream)) {
+			return nil
+		}
+		return d.stream[fc : fc+lcb]
+	}
+	names := -1
+	if b := part(fib6SttbfGlsy); len(b) >= 2 && int(le.Uint16(b)) == len(b) {
+		names = 0
+		for p := 2; p < len(b); names++ {
+			p += 1 + int(b[p]) + 1
+			if p > len(b) {
+				names = -1
+				break
+			}
+		}
+	}
+	if cps, _ := plc(part(fib6PlcfGlsy), 0); names >= 0 && len(cps) == names+2 {
+		return names, false
+	}
+	return 0, int32(le.Uint32(g[fib6CcpText:])) > 0
 }
+
+// The places of the glossary's own structures in the file information
+// block of these versions.
+const (
+	fib6SttbfGlsy = 0xA0
+	fib6PlcfGlsy  = 0xA8
+)
 
 // maxStories6 bounds the stories of the headers and footers looked at.
 const maxStories6 = 1 << 12
@@ -420,17 +467,32 @@ func (d *Doc6) istd(fc int64) int {
 }
 
 func (d *Doc6) Len() int {
-	if d.cfg.HasStored {
+	if d.hasStored() {
 		return 2
 	}
 	return 1
 }
 
 func (d *Doc6) Stored() int {
-	if d.cfg.HasStored {
+	if d.hasStored() {
 		return 1
 	}
 	return -1
+}
+
+// hasStored reports whether the document has a stored part: what the
+// file stores besides it (Config.HasStored), or a macro with a name or
+// a description to give.
+func (d *Doc6) hasStored() bool {
+	if d.cfg.HasStored {
+		return true
+	}
+	for _, m := range d.macros {
+		if m.name != "" || m.desc != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Doc6) Noun() string  { return "parts" }
@@ -440,6 +502,18 @@ func (d *Doc6) Limited() bool { return false }
 func (d *Doc6) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
+	}
+	// The WordBasic macros: active content, whose code is not read.
+	if len(d.macros) > 0 {
+		t := &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveWordBasic, len(d.macros))}, Unread: map[string]int{}}
+		for _, m := range d.macros {
+			if m.executeOnly {
+				t.Unread[unit.UnreadWordBasicLocked]++
+			} else {
+				t.Unread[unit.UnreadWordBasic]++
+			}
+		}
+		tallies = append(tallies[:len(tallies):len(tallies)], t)
 	}
 	// The DDE fields, said with the document's other active content, as
 	// in Word 97 (Doc.Summary).
@@ -583,7 +657,26 @@ func (r *reader6) endField(cp int64) {
 func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	if index == d.Stored() {
 		part := stored.NewPart(ctx, index+1)
-		if d.cfg.Stored != nil {
+		// The WordBasic macros first, each its name and, after a colon,
+		// its description, as a document's variables are given: what is
+		// known of a macro whose code is not read.
+		for _, m := range d.macros {
+			text, name := m.desc, part.Lost.Name(m.name)
+			if name != "" {
+				text = name
+				if m.desc != "" {
+					text += ": " + m.desc
+				}
+			}
+			b := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}}
+			if name != "" {
+				b.Attrs[gofastcore.AttrName] = name
+			}
+			if !part.Add(b) {
+				break
+			}
+		}
+		if d.cfg.Stored != nil && !part.Full() {
 			d.cfg.Stored(ctx, part)
 		}
 		limited := part.Finish()
@@ -920,18 +1013,24 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display,
 				Loc: gofastcore.Location{Chars: start, CharsLength: cp - start}}
 			// A paragraph of a numbered list: its number; of a list of
-			// bullets: its bullet (word6list.go).
+			// bullets: its bullet; of an outline level or a numbered
+			// list whose label is text alone: that text (word6list.go).
+			textMark := ""
 			if marker != "" {
 				blk.Kind, blk.Ordered, blk.Level, blk.Marker = gofastcore.KindListItem, true, 1, marker
 			} else if mark, ok := d.bullet6(d.papx6(fc)); ok && !r.inNote {
 				blk.Kind, blk.Level, blk.Marker = gofastcore.KindListItem, 1, mark
+			} else if mark, ok := d.textLabel6(d.papx6(fc), d.istd(fc)); ok && !r.inNote {
+				blk.Kind, blk.Level, blk.Marker = gofastcore.KindListItem, 1, mark
+				textMark = mark
 			}
 			// The built-in styles 1 to 9 are the headings.
 			if p := d.find(end); p != nil && !r.inNote {
 				if istd := d.istd(p.fcOf(end)); istd >= 0 && istd < len(d.sti) {
 					if sti := d.sti[istd]; sti >= 1 && sti <= 9 {
-						// A numbered heading keeps its number.
-						blk.Kind, blk.Level, blk.Marker, blk.Ordered = gofastcore.KindHeading, uint8(sti), marker, false
+						// A numbered heading keeps its number, or its
+						// label of text.
+						blk.Kind, blk.Level, blk.Marker, blk.Ordered = gofastcore.KindHeading, uint8(sti), marker+textMark, false
 						if blk.Level > 6 {
 							blk.Attrs = map[string]string{gofastcore.AttrLevel: strconv.Itoa(int(blk.Level))}
 							blk.Level = 6

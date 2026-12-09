@@ -1,6 +1,7 @@
 package gofastmsbin_test
 
 import (
+	"encoding/binary"
 	"reflect"
 	"strconv"
 	"testing"
@@ -161,5 +162,126 @@ func TestWord6AutoText(tt *testing.T) {
 	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": s}), nil)
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
 		tt.Errorf("%+v", w)
+	}
+}
+
+// A Word 6/95 template whose glossary document's structures tell its
+// AutoText entries apart (SttbfGlsy, PlcfGlsy) has them counted, one by
+// one; a glossary whose structures name no entry is not counted; where
+// the two disagree, the glossary is counted as one, as where there are
+// none.
+func TestWord6AutoTextEntries(tt *testing.T) {
+	unread := func(d t.Word6Doc, change func(s []byte)) string {
+		s := d.Stream()
+		if change != nil {
+			change(s)
+		}
+		doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": s}), nil)
+		w, _ := warning(doc.Warnings, gofastcore.WarnInputUnreadContent)
+		if len(doc.Parts) != 1 || len(doc.Parts[0].Blocks) != 1 || doc.Parts[0].Blocks[0].Text != "Body." {
+			tt.Errorf("%+v", doc.Parts)
+		}
+		return w.Message
+	}
+	d := t.Word6Doc{Lid: 0x0409, Text: "Body.\r", Glossary: "Kind regards\rHome\rWork\r\r", GlossaryNames: []string{"Closing", "Home", "Work"}}
+	if got := unread(d, nil); got != "3 AutoText entries (Word 6/95)" {
+		tt.Errorf("%q", got)
+	}
+	d.GlossaryNames = d.GlossaryNames[:1]
+	if got := unread(d, nil); got != "1 AutoText entry (Word 6/95)" {
+		tt.Errorf("%q", got)
+	}
+	if got := unread(t.Word6Doc{Lid: 0x0409, Text: "Body.\r", Glossary: "\r", GlossaryNames: []string{}}, nil); got != "" {
+		tt.Errorf("no entries: %q", got)
+	}
+	// The names say two entries, the places one.
+	d.GlossaryNames = []string{"Closing", "Home"}
+	disagree := func(s []byte) {
+		at := (int(s[8]) | int(s[9])<<8) * 512
+		plc := int(binary.LittleEndian.Uint32(s[at+0xA8:]))
+		copy(s[at+0xAC:], t.U32(12))
+		copy(s[plc:], t.U32(0, 18, 19))
+	}
+	if got := unread(d, disagree); got != "1 AutoText glossary (Word 6/95)" {
+		tt.Errorf("disagree: %q", got)
+	}
+	// The names' table runs past its length.
+	past := func(s []byte) {
+		at := (int(s[8]) | int(s[9])<<8) * 512
+		names := int(binary.LittleEndian.Uint32(s[at+0xA0:]))
+		s[names+2] = 0x40
+	}
+	if got := unread(d, past); got != "1 AutoText glossary (Word 6/95)" {
+		tt.Errorf("past: %q", got)
+	}
+}
+
+// A paragraph of an outline level or a numbered list whose descriptor
+// gives text and no number (format 255) is given that text as its label:
+// a list item's marker, a numbered heading's, a cell's text in front of
+// its own. In a symbol font the text is codes of the font. Such a
+// paragraph is not counted as one given without its number. A label
+// with nothing to show gives none.
+func TestWord6TextLabels(tt *testing.T) {
+	anld := func(before, after string, font byte) []byte {
+		a := make([]byte, 52)
+		a[0], a[1], a[2] = 255, byte(len(before)), byte(len(after))
+		a[6], a[7] = font, 0
+		a[10] = 1
+		copy(a[20:], before+after)
+		return a
+	}
+	list := func(kind byte, a []byte) []byte {
+		return t.Cat([]byte{13, kind, 12, byte(len(a))}, a)
+	}
+	const para = 0xFF // a font past the fonts: the paragraph's
+	styles := []t.Word6Style{{Sti: 1, Base: 0x0FFF, Papx: list(1, anld("Part", "", para))}}
+	paras := []struct {
+		text string
+		papx []byte
+		istd byte
+	}{
+		{"Plain.\r", nil, 0},
+		{"Remember the date.\r", list(10, anld("Note", ":", para)), 0},
+		{"Step one\r", list(3, anld("", "-", para)), 0},
+		{"Heading\r", nil, 1},
+		{"Symbol\r", list(10, anld("\xB7", "", 0)), 0},
+		{"Blank\r", list(10, anld("  ", "", para)), 0},
+		{"cell\x07", list(10, anld("Q.", "", para)), 0},
+		{"\x07", t.Cat(list(10, anld("Q.", "", para)), []byte{25, 1}), 0},
+	}
+	var text string
+	var ps []t.Word6Para
+	for _, p := range paras {
+		text += p.text
+		ps = append(ps, t.Word6Para{Len: len(p.text), Papx: p.papx, Istd: p.istd})
+	}
+	d := t.Word6Doc{Lid: 0x0409, Text: text, Fonts: []string{"Symbol"}, Paras: ps, Styles: styles}
+	doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": d.Stream()}), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
+		tt.Errorf("%+v", w)
+	}
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		s := b.Kind.String() + " [" + b.Marker + "] " + b.Text
+		if b.Ordered {
+			s += " ordered"
+		}
+		if b.Table != nil {
+			s = "table " + b.Table.Rows[0][0]
+		}
+		got = append(got, s)
+	}
+	want := []string{
+		"paragraph [] Plain.",
+		"list_item [Note:] Remember the date.",
+		"list_item [-] Step one",
+		"heading [Part] Heading",
+		"list_item [•] Symbol",
+		"paragraph [] Blank",
+		"table Q. cell",
+	}
+	if !reflect.DeepEqual(got, want) {
+		tt.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 }

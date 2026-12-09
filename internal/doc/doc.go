@@ -659,6 +659,7 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 		}
 		tally.Limited = part.Finish()
 		tally.Damaged = part.Damaged
+		part.CountUnread(&tally)
 		return &unit.Result{Part: part.Part, Tally: tally}
 	}
 	r := &reader{d: d, ctx: ctx, room: gofastcore.TextBudgetFrom(ctx)}

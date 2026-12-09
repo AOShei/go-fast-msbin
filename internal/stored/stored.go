@@ -20,6 +20,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/vba"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
 	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
 
@@ -89,6 +90,10 @@ func Macros(ctx context.Context, f *cfb.File, projects [][]string, p *Part) {
 			code, _ := clean.String([]byte(m.Code), clean.Verbatim)
 			code = strings.TrimRight(code, "\n")
 			if code == "" {
+				// No source text: removed, so that only the compiled
+				// code is left to run, or none at all. The compiled code
+				// is not read.
+				p.noSource++
 				continue
 			}
 			if !p.Add(gofastcore.Block{Kind: gofastcore.KindCode, Text: code, Attrs: map[string]string{
@@ -114,6 +119,18 @@ type Part struct {
 	budget    bool // the decode budget ran out
 	undecoded int  // characters of macro code not decoded
 	codePages []int
+	noSource  int // modules of a VBA project with no source text
+}
+
+// CountUnread adds to t what the part counts as content that is not
+// read: the modules of a VBA project whose source text is empty.
+func (p *Part) CountUnread(t *unit.Tally) {
+	if p.noSource > 0 {
+		if t.Unread == nil {
+			t.Unread = map[string]int{}
+		}
+		t.Unread[unit.UnreadNoSource] += p.noSource
+	}
 }
 
 // NewPart starts the stored part, which is numbered number. What it holds

@@ -272,6 +272,7 @@ func (b *Book) readStored(ctx context.Context, index int) *unit.Result {
 	if unread > 0 {
 		res.Unread = map[string]int{unreadFormula: unread}
 	}
+	p.CountUnread(&res.Tally)
 	return res
 }
 

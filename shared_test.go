@@ -205,6 +205,9 @@ func TestMetadataDamaged(t *testing.T) {
 	}
 }
 
+// A VBA project of a Word document or a workbook is active content, and
+// the source of each module is read into the stored part; a module with
+// no source text is counted as unread content.
 func TestMacros(t *testing.T) {
 	code := "Attribute VB_Name = \"Module1\"\r\nSub Hello()\r\n    MsgBox \"Caf\xe9\"\r\nEnd Sub\r\n"
 	for name, c := range map[string]struct {
@@ -220,6 +223,12 @@ func TestMacros(t *testing.T) {
 			vbatest.VBAModule{Name: "ThisDocument", Code: "' nothing\r\n"}))
 		doc := mustExtract(t, cfbtest.Compound(streams), nil)
 		if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Severity != gofastcore.SeverityInfo {
+			t.Errorf("%s: %+v", name, doc.Warnings)
+		}
+		// The module with no source text: its compiled code, if any, is
+		// not read, and it is counted.
+		if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Severity != gofastcore.SeverityWarning ||
+			w.Message != "1 VBA module with no source text (its compiled code not read)" {
 			t.Errorf("%s: %+v", name, doc.Warnings)
 		}
 		if len(doc.Parts) != 2 || doc.Parts[1].Kind != gofastcore.PartStored || doc.Parts[1].Number != 2 {

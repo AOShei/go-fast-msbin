@@ -229,9 +229,13 @@ What is read:
   or another presentation. It records its location: the action's record,
   as bytes of the `PowerPoint Document` stream (`Loc.Path`, which is
   `PP97_DUALSTORAGE/PowerPoint Document` in a file saved for PowerPoint 95
-  and 97 both; `Loc.Offset`, `Loc.Length`). The actions of a slide and its notes page are given on
-  the slide, after what it shows, those of a master, the notes master and
-  the handout master in the stored part; each text once there.
+  and 97 both; `Loc.Offset`, `Loc.Length`); a link written in several
+  runs is one action, from the first run's record to the last's. There is
+  a block for each action, however many run the same, so that each block
+  traces to its source. The actions of a slide and its notes page are
+  given on the slide, after what it shows, those of a master, the notes
+  master and the handout master in the stored part, once however many
+  slides show them.
 - **Embedded files** (`Children`, through `Options.Child`): a file wrapped by
   the object packager, an Office Open XML package, the content another
   program stored, and a document held as a storage of the file (a workbook in

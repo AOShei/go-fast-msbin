@@ -475,7 +475,10 @@ func TestOpenFileAction(tt *testing.T) {
 // What an action that is active content would run is given as text, as
 // go-fast-pdf gives what a Launch action would start: a code block stored
 // as a macro, without a language, after what the slide shows, with the
-// place of the action's record in the stream; each text once. A macro's
+// place of the action's record in the stream: a block for each action's
+// record, however many run the same, so that each traces to its source,
+// and one for a link written in several runs, whose place runs from the
+// first run's action to the last's. A macro's
 // or a program's name is its MacroNameAtom, an object's verb its number,
 // a file the address of the link. An action whose target is not text (no
 // MacroNameAtom, a link to a file the presentation does not keep) is
@@ -498,6 +501,8 @@ func TestActionTargets(tt *testing.T) {
 				t.PPTShape{Top: 1300, Left: 100, Right: 900, Bottom: 1500, Text: t.PPTText(4, "No name"), Data: t.PPTRun(2, 0, "", false)}.Bytes(),
 				t.PPTShape{Top: 1600, Left: 100, Right: 900, Bottom: 1800, Text: t.PPTText(4, "Lost file"), Data: t.PPTClick(9, 4, 0x0A)}.Bytes(),
 				t.PPTShape{Top: 1900, Left: 100, Right: 900, Bottom: 2100, Text: t.PPTText(4, "Again"), Data: t.PPTRun(2, 0, `C:\tools\tool.exe`, true)}.Bytes(),
+				t.PPTShape{Top: 2200, Left: 100, Right: 900, Bottom: 2400, Text: t.PPTText(4, "Two runs",
+					t.PPTLinkTo(1, 4, 0x0A, 0, 3), t.PPTLinkTo(1, 4, 0x0A, 3, 8))}.Bytes(),
 			},
 			layout: 1,
 		}},
@@ -505,7 +510,7 @@ func TestActionTargets(tt *testing.T) {
 	f := deck.file()
 	stream := f.Streams()["PowerPoint Document"]
 	doc := mustExtract(tt, cfbtest.Compound(f.Streams()), nil)
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "5 actions that start a program, open a file or run a macro (read as text into the stored part), "+
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "6 actions that start a program, open a file or run a macro (read as text into the stored part), "+
 		"3 actions that start a program, open a file or run a macro named by other than text; none of it is run" {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
@@ -514,6 +519,8 @@ func TestActionTargets(tt *testing.T) {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	var given []string
+	var lengths []int64 // how far each place runs past its first record
+	places := map[int64]bool{}
 	shown := 0
 	for _, b := range doc.Parts[0].Blocks {
 		if b.Attrs[gofastcore.AttrStored] == "" {
@@ -528,17 +535,29 @@ func TestActionTargets(tt *testing.T) {
 			tt.Errorf("%q: %+v", b.Text, b)
 		}
 		// The place of the action's record: an InteractiveInfo container
-		// in the stream.
+		// in the stream, each block's its own.
 		l := b.Loc
 		if l.Path != "PowerPoint Document" || l.Length < 8 || l.Offset+l.Length > int64(len(stream)) ||
-			binary.LittleEndian.Uint16(stream[l.Offset+2:]) != t.PPTInteractive ||
-			int64(binary.LittleEndian.Uint32(stream[l.Offset+4:]))+8 != l.Length {
+			binary.LittleEndian.Uint16(stream[l.Offset+2:]) != t.PPTInteractive || places[l.Offset] {
 			tt.Errorf("%q: place %+v", b.Text, l)
+			continue
 		}
+		places[l.Offset] = true
+		lengths = append(lengths, l.Length-8-int64(binary.LittleEndian.Uint32(stream[l.Offset+4:])))
 	}
-	want := []string{"Action open file: report.doc", "Action run macro: Module1.Report", `Action start program: C:\tools\tool.exe`, "Action OLE verb: 1"}
-	if shown != 7 || !slices.Equal(given, want) {
+	want := []string{"Action open file: report.doc", "Action run macro: Module1.Report", `Action start program: C:\tools\tool.exe`, "Action OLE verb: 1",
+		`Action start program: C:\tools\tool.exe`, "Action open file: report.doc"}
+	if shown != 8 || !slices.Equal(given, want) {
 		tt.Errorf("%d shown, given %q, want %q", shown, given, want)
+	}
+	// Each place is one record, but for the link in two runs: from its
+	// first action through the range of the first run (8 bytes and 8 of
+	// header) to the end of the second action, as long again.
+	if len(lengths) == len(want) {
+		first := int64(len(t.PPTClick(1, 4, 0x0A)))
+		if !slices.Equal(lengths[:5], []int64{0, 0, 0, 0, 0}) || lengths[5] != first+16 {
+			tt.Errorf("places beyond their records: %d (an action %d bytes)", lengths, first)
+		}
 	}
 	// They are stored: Markdown leaves them out unless asked.
 	if md := doc.Markdown(); strings.Contains(md, "Action") {
@@ -550,7 +569,7 @@ func TestActionTargets(tt *testing.T) {
 }
 
 // What an action of a master would run is the presentation's: it is
-// given in the stored part, once, which a presentation with no macros has
+// given in the stored part, once however many slides show it, which a presentation with no macros has
 // for it; the control characters of a name are taken out and counted
 // there.
 func TestMasterActionTargets(tt *testing.T) {
@@ -1264,18 +1283,21 @@ func TestActionsCountedPerLink(tt *testing.T) {
 	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "2 actions") {
 		tt.Errorf("on a master: %q", w.Message)
 	}
-	// What they would run is the same file: given once, in the stored
-	// part, and not on the slides that read the master's text again.
+	// What they would run is the same file: a block for each action, in
+	// the stored part, each with its own place, and not on the slides
+	// that read the master's text again.
 	var given []string
+	places := map[int64]bool{}
 	for _, p := range doc.Parts {
 		for _, b := range p.Blocks {
 			if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredMacro {
 				given = append(given, p.Kind.String()+" "+b.Text)
+				places[b.Loc.Offset] = b.Loc.Length > 0
 			}
 		}
 	}
-	if want := []string{"stored Action open file: report.doc"}; !slices.Equal(given, want) {
-		tt.Errorf("on a master: %q, want %q", given, want)
+	if want := []string{"stored Action open file: report.doc", "stored Action open file: report.doc"}; !slices.Equal(given, want) || len(places) != 2 {
+		tt.Errorf("on a master: %q (%v), want %q", given, places, want)
 	}
 }
 

@@ -1082,10 +1082,11 @@ func (d *Deck) unreadTargets(n int) {
 // giveActions keeps what the actions of a master, or of the notes or
 // handout master, would run (read by r) for the stored part: a master is
 // the presentation's, however many slides show it, as go-fast-pdf puts
-// the scripts of the catalog's actions there. Each text is given once.
+// the scripts of the catalog's actions there. A block for each record
+// of an action, each record once.
 func (d *Deck) giveActions(r *slideReader) {
 	for _, b := range r.actions {
-		if !slices.ContainsFunc(d.actions, func(a actionBlock) bool { return a.Text == b.Text }) {
+		if b.Loc.Length == 0 || !slices.ContainsFunc(d.actions, func(a actionBlock) bool { return a.Loc == b.Loc }) {
 			d.actions = append(d.actions, b)
 		}
 	}
@@ -1100,6 +1101,18 @@ func (d *Deck) recordLoc(rec officeart.Rec) gofastcore.Location {
 		return gofastcore.Location{}
 	}
 	return gofastcore.Location{Path: d.cfg.Stream, Offset: int64(at), Length: int64(8 + len(rec.Body))}
+}
+
+// extendLoc extends loc, the place of an action's record, to the end of
+// rec, a record of the same link after it in the stream: the place of a
+// link written in several runs runs from the first run's action to the
+// last's.
+func (d *Deck) extendLoc(loc *gofastcore.Location, rec officeart.Rec) {
+	next := d.recordLoc(rec)
+	if loc.Length == 0 || next.Length == 0 || next.Path != loc.Path || next.Offset < loc.Offset {
+		return
+	}
+	loc.Length = max(loc.Length, next.Offset+next.Length-loc.Offset)
 }
 
 // Summary turns what was found while the slides were read into warnings

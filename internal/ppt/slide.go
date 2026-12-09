@@ -112,11 +112,12 @@ type slideReader struct {
 	// program, the file) is not text: unread content.
 	targets int
 	// actions are the code blocks of what those actions would run, read
-	// as text (action), each text once (given); again says the text
+	// as text (action), one for each record of an action, each record
+	// once (given, by where it is in the stream); again says the text
 	// being read is a master's read again for the slide, whose actions
 	// were given with the master.
 	actions []actionBlock
-	given   map[string]bool
+	given   map[int64]bool
 	again   bool
 	unread  map[string]int // content of kinds that are not read, by kind
 	linked  int            // pictures linked to files outside the presentation
@@ -222,15 +223,22 @@ func (s *slideReader) text(recs []byte, it *item) {
 		active bool
 		set    bool
 	}
+	// given is the block given for the link counted last, or -1: a link
+	// written in several runs is one block, whose place runs from the
+	// first run's action to the last's.
+	given := -1
 	count := func(from, to int) {
 		if pending.set && pending.active {
 			if !last.set || last.key != pending.key || last.to != from || from < 0 {
 				s.programs++
+				given = -1
 				if pending.line == "" {
 					s.targets++
 				} else {
-					s.give(pending.line, pending.rec, pending.rm)
+					given = s.give(pending.line, pending.rec, pending.rm)
 				}
+			} else if given >= 0 {
+				s.d.extendLoc(&s.actions[given].Loc, pending.rec)
 			}
 			last = pending
 			last.to, last.set = to, from >= 0
@@ -501,19 +509,28 @@ func (s *slideReader) textAgain(recs []byte, it *item) {
 
 // give gives what an action would run (line, from action) as a code
 // block stored as a macro, without a language, as go-fast-pdf gives
-// what a Launch action would start: once for each text however many
-// actions run it, with the place of the action's record (rec) in the
-// stream. removed counts the control characters taken out of line.
-func (s *slideReader) give(line string, rec officeart.Rec, removed int) {
-	if s.again || s.given[line] {
-		return
+// what a Launch action would start, with the place of the action's
+// record (rec) in the stream: a block for each record, so that each
+// block traces to its source, however many actions run the same, and a
+// record read twice once. It returns the block's index in actions, or
+// -1. removed counts the control characters taken out of line.
+func (s *slideReader) give(line string, rec officeart.Rec, removed int) int {
+	if s.again {
+		return -1
 	}
-	if s.given == nil {
-		s.given = map[string]bool{}
+	loc := s.d.recordLoc(rec)
+	if loc.Length > 0 {
+		if s.given[loc.Offset] {
+			return -1
+		}
+		if s.given == nil {
+			s.given = map[int64]bool{}
+		}
+		s.given[loc.Offset] = true
 	}
-	s.given[line] = true
 	s.actions = append(s.actions, actionBlock{gofastcore.Block{Kind: gofastcore.KindCode, Text: line,
-		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}, Loc: s.d.recordLoc(rec)}, removed})
+		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}, Loc: loc}, removed})
+	return len(s.actions) - 1
 }
 
 // actionBlock is what an action would run, as a block, and the control

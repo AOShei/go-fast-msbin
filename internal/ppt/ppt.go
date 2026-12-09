@@ -1242,7 +1242,9 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 			d.cfg.Stored(ctx, part)
 		}
 		limited := part.Finish()
-		return &unit.Result{Part: part.Part, Tally: unit.Tally{Damaged: part.Damaged, Limited: limited}}
+		res := &unit.Result{Part: part.Part, Tally: unit.Tally{Damaged: part.Damaged, Limited: limited}}
+		part.CountUnread(&res.Tally)
+		return res
 	}
 	if len(d.slides) == 0 {
 		res := &unit.Result{Part: gofastcore.Part{Kind: gofastcore.PartSlide, Number: 1}}

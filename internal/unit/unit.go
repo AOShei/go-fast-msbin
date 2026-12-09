@@ -167,6 +167,11 @@ const (
 	// name, the program, the file) is not given: on a shape, or on text
 	// where it is no link.
 	UnreadActions = "action that starts a program, opens a file or runs a macro (what it runs)"
+	// A module of a VBA project whose source text is empty: removed, so
+	// that only its compiled code (p-code) runs, or empty. The compiled
+	// code is not read; the project is still active content. Worded as
+	// go-fast-ooxml words it.
+	UnreadNoSource = "VBA module with no source text (its compiled code not read)"
 	// Speaker notes are text: what a notes page shows besides its text
 	// and tables is counted and not read, by the kinds go-fast-ooxml
 	// names, word for word.
@@ -189,6 +194,7 @@ var unreadMany = map[string]string{
 	UnreadHeaders6:        "headers or footers (Word 6/95)",
 	UnreadNumbers6:        "numbered paragraphs (their numbers)",
 	UnreadModules:         "VBA module sheets (their code)",
+	UnreadNoSource:        "VBA modules with no source text (their compiled code not read)",
 	UnreadActions:         "actions that start a program, open a file or run a macro (what they run)",
 	UnreadGlossary6:       "AutoText glossaries (Word 6/95)",
 	UnreadNotesPictures:   "pictures in speaker notes",

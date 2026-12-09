@@ -780,7 +780,8 @@ func TestPresentationObjects(tt *testing.T) {
 		t.Rec(0x1034),
 	}}))
 	book := cfbtest.Compound(map[string][]byte{"Workbook": t.Cat(t.BOF(0x0005), t.EOF())})
-	project := cfbtest.Compound(vbatest.VBAStreams("", 1252, vbatest.VBAModule{Name: "Module1", Code: "Sub Hello()\r\nEnd Sub\r\n"}))
+	project := cfbtest.Compound(vbatest.VBAStreams("", 1252, vbatest.VBAModule{Name: "Module1", Code: "Sub Hello()\r\nEnd Sub\r\n"},
+		vbatest.VBAModule{Name: "Stomped", Code: ""}))
 	deck := pptDeck{
 		doc: [][]byte{
 			t.PPTContainer(t.PPTExObjList, 0, t.PPTExObj(1, 4, 40), t.PPTExObj(2, 3, 41)),
@@ -807,6 +808,11 @@ func TestPresentationObjects(tt *testing.T) {
 		tt.Errorf("the stored part: %+v", got)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	// A module with no source text: its compiled code is not read.
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Severity != gofastcore.SeverityWarning ||
+		w.Message != "1 VBA module with no source text (its compiled code not read)" {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if len(doc.Children) != 1 || doc.Children[0].Source.Name != "object41.xls" || doc.Children[0].Source.MIME != "application/vnd.ms-excel" {

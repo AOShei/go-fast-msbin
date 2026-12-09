@@ -108,3 +108,29 @@ func FuzzProperties(f *testing.F) {
 		readSections(sections, stream)
 	})
 }
+
+// FuzzMacros6 reads any command table of a Word 6/95 document: it never
+// panics, and every macro it gives was declared by a descriptor that lies
+// in the table.
+func FuzzMacros6(f *testing.F) {
+	code := []byte{1, 0, 0x64}
+	for _, d := range []t.Word6Doc{
+		{Lid: 0x0409, Text: "Body.\r", Macros: []t.Word6Macro{{Name: "AutoOpen", Desc: "Opens.", Code: code}, {Key: 9, Code: code}}},
+		{Lid: 0x0409, Text: "Body.\r", MacroExtras: true, Macros: []t.Word6Macro{{Name: "AutoNew", Code: code}}},
+		{Lid: 0x0409, Text: "Body.\r", Cmds: []byte{0xFF, 0x40}},
+	} {
+		f.Add(d.Stream())
+	}
+	f.Fuzz(func(tt *testing.T, stream []byte) {
+		macros, _ := readMacros6(stream, 1252)
+		if len(stream) < fib6Cmds+8 {
+			if macros != nil {
+				tt.Fatal(macros)
+			}
+			return
+		}
+		if lcb := int64(le.Uint32(stream[fib6Cmds+4:])); int64(len(macros))*24 > lcb {
+			tt.Fatalf("%d macros in a table of %d bytes", len(macros), lcb)
+		}
+	})
+}

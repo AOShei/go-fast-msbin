@@ -146,9 +146,18 @@ const (
 	// lays the page out, and how it counts it is not known here.
 	UnreadNumbers6 = "numbered paragraph (its number)"
 	// The glossary document of a Word 6/95 template, which keeps its
-	// AutoText: not read, and counted as one, whatever the number of its
-	// entries.
+	// AutoText, where its structures do not tell its entries apart: not
+	// read, and counted as one.
 	UnreadGlossary6 = "AutoText glossary (Word 6/95)"
+	// An entry of a Word 6/95 template's AutoText, where the glossary
+	// document's structures tell its entries apart: not read. Where they
+	// do not, the glossary is counted as one (UnreadGlossary6).
+	UnreadAutoText6 = "AutoText entry (Word 6/95)"
+	// A WordBasic macro of a Word 6/95 template: its code is WordBasic
+	// in a tokenized form, which is not read; one made execute-only, its
+	// code XORed with a key, is counted as such.
+	UnreadWordBasic       = "WordBasic macro (its code not read)"
+	UnreadWordBasicLocked = "execute-only WordBasic macro (its code not read)"
 	// The modules of a VBA project that a workbook lists among its
 	// sheets where the file has no VBA project that can be found: their
 	// code is not read.
@@ -169,23 +178,26 @@ const (
 
 // unreadMany names each kind for a number other than one.
 var unreadMany = map[string]string{
-	UnreadDialogSheets:  "dialog sheets",
-	UnreadFormulas:      "formulas not read back",
-	UnreadClips:         "audio or video clips",
-	UnreadTextBoxes5:    "text boxes of Excel 5/95",
-	UnreadDropDowns:     "drop-down lists of form fields (their entries)",
-	UnreadCheckBoxes:    "check boxes of form fields (their state)",
-	UnreadEquations:     "equations",
-	UnreadComments6:     "comments (Word 6/95)",
-	UnreadHeaders6:      "headers or footers (Word 6/95)",
-	UnreadNumbers6:      "numbered paragraphs (their numbers)",
-	UnreadModules:       "VBA module sheets (their code)",
-	UnreadActions:       "actions that start a program, open a file or run a macro (what they run)",
-	UnreadGlossary6:     "AutoText glossaries (Word 6/95)",
-	UnreadNotesPictures: "pictures in speaker notes",
-	UnreadNotesCharts:   "charts in speaker notes",
-	UnreadNotesObjects:  "objects in speaker notes",
-	UnreadNotesMedia:    "audio or video clips in speaker notes",
+	UnreadDialogSheets:    "dialog sheets",
+	UnreadFormulas:        "formulas not read back",
+	UnreadClips:           "audio or video clips",
+	UnreadTextBoxes5:      "text boxes of Excel 5/95",
+	UnreadDropDowns:       "drop-down lists of form fields (their entries)",
+	UnreadCheckBoxes:      "check boxes of form fields (their state)",
+	UnreadEquations:       "equations",
+	UnreadComments6:       "comments (Word 6/95)",
+	UnreadHeaders6:        "headers or footers (Word 6/95)",
+	UnreadNumbers6:        "numbered paragraphs (their numbers)",
+	UnreadModules:         "VBA module sheets (their code)",
+	UnreadActions:         "actions that start a program, open a file or run a macro (what they run)",
+	UnreadGlossary6:       "AutoText glossaries (Word 6/95)",
+	UnreadNotesPictures:   "pictures in speaker notes",
+	UnreadNotesCharts:     "charts in speaker notes",
+	UnreadNotesObjects:    "objects in speaker notes",
+	UnreadNotesMedia:      "audio or video clips in speaker notes",
+	UnreadAutoText6:       "AutoText entries (Word 6/95)",
+	UnreadWordBasic:       "WordBasic macros (their code not read)",
+	UnreadWordBasicLocked: "execute-only WordBasic macros (their code not read)",
 }
 
 // The kinds of active content, as input.active_content names them, the
@@ -198,6 +210,10 @@ var (
 	// The modules of a VBA project a workbook lists among its sheets
 	// where no project is found: not read (UnreadModules).
 	ActiveModules = gofastcore.Active{One: "VBA module sheet (macros)", Many: "VBA module sheets (macros)"}
+	// The WordBasic macros of a Word 6/95 template, counted one by one:
+	// their names are given in the stored part, their code is not read
+	// (UnreadWordBasic).
+	ActiveWordBasic = gofastcore.Active{One: "WordBasic macro", Many: "WordBasic macros"}
 )
 
 // Count returns kind with the count n.

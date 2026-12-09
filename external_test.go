@@ -215,7 +215,8 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 // web address runs nothing. Word 6/95 documents count them by the word.
 func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 	// A CONTROL field (0x57) stands for an ActiveX control, counted as
-	// go-fast-rtf counts \objocx.
+	// go-fast-rtf counts \objocx; a PRINT field (0x30) sends code to the
+	// printer.
 	main := []t.DocPara{
 		{Text: "\x13 MACROBUTTON Envoyer Cliquez ici \x15"},
 		{Text: "\x13 BOUTONMACRO Envoyer Cliquez ici \x15"},
@@ -226,6 +227,7 @@ func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 		{Text: "\x13 HYPERLINK \"https://example.org/\" \x14Web\x15"},
 		{Text: "\x13 PAGE \x141\x15"},
 		{Text: "\x13 CONTROL Forms.CommandButton.1 \\s \x14\x15"},
+		{Text: "\x13 PRINT \\p page \"0 0 moveto\" \x15"},
 	}
 	file := func(types []byte) *gofastcore.Document {
 		return mustExtract(tt, wordFileOf(t.DocFile{Main: main, FieldTypes: types}), nil)
@@ -235,14 +237,14 @@ func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 		types []byte
 		want  string
 	}{
-		{"by number", []byte{0x33, 0x33, 0x32, 0x2D, 0x58, 0x58, 0x58, 0x21, 0x57},
-			"2 fields that run a macro, 1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:); none of it is run"},
+		{"by number", []byte{0x33, 0x33, 0x32, 0x2D, 0x58, 0x58, 0x58, 0x21, 0x57, 0x30},
+			"2 fields that run a macro, 1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that sends code to the printer; none of it is run"},
 		// The number decides over the word: PAGE's number on a
 		// MACROBUTTON field and on a HYPERLINK field.
-		{"number over word", []byte{0x21, 0x33, 0x32, 0x2D, 0x21, 0x58, 0x58, 0x21, 0x21},
+		{"number over word", []byte{0x21, 0x33, 0x32, 0x2D, 0x21, 0x58, 0x58, 0x21, 0x21, 0x21},
 			"1 DDE field, which asks another program for data, 1 field that runs a macro; none of it is run"},
 		{"by word", nil,
-			"1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro; none of it is run"},
+			"1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro, 1 field that sends code to the printer; none of it is run"},
 	} {
 		doc := file(c.types)
 		if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != c.want {

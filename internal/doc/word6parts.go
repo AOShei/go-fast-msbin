@@ -261,6 +261,7 @@ func (r *reader6) merge(c *reader6) {
 	r.buttons += c.buttons
 	r.scripts += c.scripts
 	r.controls += c.controls
+	r.prints += c.prints
 }
 
 // headersFooters6 reads the headers and footers as Word 97's are read

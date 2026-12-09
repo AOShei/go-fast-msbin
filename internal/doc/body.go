@@ -162,8 +162,9 @@ type reader struct {
 	// a program (DDE); macros, the form fields that run a macro;
 	// buttons, fields that run a macro (MACROBUTTON); scripts, HYPERLINK
 	// fields whose address runs a script; controls, fields that stand for
-	// an ActiveX control (CONTROL, HTMLCONTROL).
-	external, programs, macros, buttons, scripts, controls int
+	// an ActiveX control (CONTROL, HTMLCONTROL); prints, fields that send
+	// code to the printer (PRINT).
+	external, programs, macros, buttons, scripts, controls, prints int
 	// included holds, at the root, the places of the shapes that stand
 	// in the result of an INCLUDEPICTURE field.
 	included map[int64]bool
@@ -266,6 +267,7 @@ func (r *reader) merge(c *reader) {
 	r.buttons += c.buttons
 	r.scripts += c.scripts
 	r.controls += c.controls
+	r.prints += c.prints
 	r.lost.Merge(&c.lost)
 }
 
@@ -1155,7 +1157,8 @@ func (r *reader) symbolIn(font symbol.Font, code rune) {
 // (fieldcode): INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK and IMPORT
 // bring in a file; DDE and DDEAUTO ask a program for data; MACROBUTTON
 // runs a macro when clicked; CONTROL and HTMLCONTROL stand for an
-// ActiveX control; a HYPERLINK field whose address is
+// ActiveX control; PRINT sends code to the printer; a HYPERLINK field
+// whose address is
 // javascript: or vbscript: runs a script when followed (where the file
 // stores a type number, only if it is HYPERLINK's). A field whose result
 // is an embedded object that is itself a link is counted with the
@@ -1172,6 +1175,8 @@ func (r *reader) fieldRefers(f *field) {
 		r.buttons++
 	case fieldcode.Control:
 		r.controls++
+	case fieldcode.Print:
+		r.prints++
 	case fieldcode.Other:
 		if (!f.typed || f.flt == fltHyperlink) && fieldcode.ScriptLink(f.code) {
 			r.scripts++
@@ -1180,8 +1185,8 @@ func (r *reader) fieldRefers(f *field) {
 }
 
 // countKind counts a field nested past maxFieldDepth that brings in
-// content from outside the document, or runs a program, a macro or an
-// ActiveX control. Its code is not kept (limit.exceeded says so), so a
+// content from outside the document, or runs a program, a macro, an
+// ActiveX control or code on the printer. Its code is not kept (limit.exceeded says so), so a
 // HYPERLINK field's address is not read.
 func (r *reader) countKind(k fieldcode.Kind) {
 	switch k {
@@ -1193,6 +1198,8 @@ func (r *reader) countKind(k fieldcode.Kind) {
 		r.buttons++
 	case fieldcode.Control:
 		r.controls++
+	case fieldcode.Print:
+		r.prints++
 	}
 }
 
@@ -1226,8 +1233,9 @@ const fltHyperlink = 0x58
 // DDE fields (which Summary says): the fields that run a macro (form
 // fields with an entry or exit macro, and MACROBUTTON fields), as
 // go-fast-odf counts a text:execute-macro field; HYPERLINK fields whose
-// address runs a script; fields that stand for an ActiveX control.
-func fieldActive(macros, buttons, scripts, controls int) []gofastcore.Active {
+// address runs a script; fields that stand for an ActiveX control; fields
+// that send code to the printer.
+func fieldActive(macros, buttons, scripts, controls, prints int) []gofastcore.Active {
 	var active []gofastcore.Active
 	if n := macros + buttons; n > 0 {
 		active = append(active, unit.Count(unit.ActiveMacroField, n))
@@ -1237,6 +1245,9 @@ func fieldActive(macros, buttons, scripts, controls int) []gofastcore.Active {
 	}
 	if controls > 0 {
 		active = append(active, unit.Count(unit.ActiveXControl, controls))
+	}
+	if prints > 0 {
+		active = append(active, unit.Count(unit.ActivePrintField, prints))
 	}
 	return active
 }

@@ -472,6 +472,7 @@ type reader6 struct {
 	buttons   int         // fields that run a macro (MACROBUTTON)
 	scripts   int         // HYPERLINK fields whose address runs a script
 	controls  int         // fields that stand for an ActiveX control
+	prints    int         // fields that send code to the printer (PRINT)
 	// unnumbered counts the paragraphs the file says are numbered that
 	// are given without a number (numberedDeclared6).
 	unnumbered int
@@ -510,6 +511,8 @@ func (r *reader6) count(k fieldcode.Kind) {
 		r.buttons++
 	case fieldcode.Control:
 		r.controls++
+	case fieldcode.Print:
+		r.prints++
 	}
 }
 
@@ -633,7 +636,7 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	}
 	part.Finish()
 	tally := unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs,
-		Active: fieldActive(0, r.buttons, r.scripts, r.controls)}
+		Active: fieldActive(0, r.buttons, r.scripts, r.controls, r.prints)}
 	if r.unnumbered > 0 {
 		tally.Unread = map[string]int{unit.UnreadNumbers6: r.unnumbered}
 	}

@@ -138,8 +138,8 @@ func plc(b []byte, size int) (cps []int64, data []byte) {
 	return cps, b[4*(n+1):]
 }
 
-// maxNotes bounds the footnotes, endnotes and comments of a document, and
-// its bookmarks.
+// maxNotes bounds the footnotes, endnotes and comments of a document, its
+// sections, and the names of its comments' authors.
 const maxNotes = warn.MaxNotes
 
 // Open reads what a document's text is made of from its WordDocument
@@ -224,11 +224,15 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 			}
 		}
 	}
-	d.authors = xsts(f.part(table, fcGrpXstAtnOwner))
+	var pastAuthors int
+	d.authors, pastAuthors = xsts(f.part(table, fcGrpXstAtnOwner))
+	d.lost.Add(warn.CapAuthors, int64(pastAuthors))
 	d.revisers = sttb(f.part(table, fcSttbfRMark))
 	d.hdd, _ = plc(f.part(table, fcPlcfHdd), 0)
 	d.fields = d.readFieldTypes()
-	d.titlePage, d.sectStarts, d.sectNotes = readSections(f.part(table, fcPlcfSed), stream)
+	var pastSections int
+	d.titlePage, d.sectStarts, d.sectNotes, pastSections = readSections(f.part(table, fcPlcfSed), stream)
+	d.lost.Add(warn.CapSections, int64(pastSections))
 	if dop := f.part(table, fcDop); len(dop) > 0 {
 		d.facing, d.facingKnown = dop[0]&1 != 0, true
 	}
@@ -239,12 +243,13 @@ func Open(f *fib, stream, table []byte, opts *gofastcore.Options, cfg Config) *D
 	d.variables, past = readVariables(f.part(table, fcStwUser))
 	d.lost.Add(warn.CapVariables, int64(past))
 
-	// Bookmarks: their names, and where each begins.
+	// Bookmarks: their names, and where each begins. Their table counts
+	// them in two bytes (sttb): no bound leaves one out.
 	names := sttb(f.part(table, fcSttbfBkmk))
 	starts, _ := plc(f.part(table, fcPlcfBkf), 4)
 	d.bookmarks = map[int64]string{}
 	for i, name := range names {
-		if i >= len(starts) || len(d.bookmarks) >= maxNotes {
+		if i >= len(starts) {
 			break
 		}
 		if _, taken := d.bookmarks[starts[i]]; !taken && name != "" {
@@ -376,13 +381,15 @@ func readNotePr(dop []byte, nFib uint16) (pr [2]notePr) {
 // properties are in the WordDocument stream (a Sepx: their length in two
 // bytes, then the properties), or is -1 where it has none. It returns
 // whether each section has a different first page, where each begins,
-// and how each numbers its footnotes [0] and endnotes [1], where it says.
-func readSections(b, stream []byte) (title []bool, starts []int64, notes [][2]notePr) {
+// and how each numbers its footnotes [0] and endnotes [1], where it says;
+// and how many sections past maxNotes it did not read.
+func readSections(b, stream []byte) (title []bool, starts []int64, notes [][2]notePr, past int) {
 	cps, data := plc(b, 12)
 	if len(cps) < 2 {
-		return nil, nil, nil
+		return nil, nil, nil, 0
 	}
-	n := min(len(cps)-1, len(data)/12, maxNotes)
+	n := min(len(cps)-1, len(data)/12)
+	n, past = min(n, maxNotes), max(n-maxNotes, 0)
 	out := make([]bool, n)
 	starts = cps[:n]
 	notes = make([][2]notePr, n)
@@ -419,7 +426,7 @@ func readSections(b, stream []byte) (title []bool, starts []int64, notes [][2]no
 			return true
 		})
 	}
-	return out, starts, notes
+	return out, starts, notes, past
 }
 
 // effectiveNotes returns how notes of a kind (0 footnotes, 1 endnotes)
@@ -489,7 +496,10 @@ func (d *Doc) emptyStory(index int) bool {
 
 // sttb reads a table of strings (STTB, [MS-DOC] 2.2.4) of UTF-16 strings:
 // a mark of that, a count, the length of the data beside each string, and
-// the strings, each a count of characters and the characters.
+// the strings, each a count of characters and the characters. The count
+// is two bytes (that of a table of bookmarks, 2.9.279, or of the authors
+// of tracked changes): it reads 0xFFFF strings at most, and needs no
+// bound of its own.
 func sttb(b []byte) []string {
 	if len(b) < 6 || le.Uint16(b) != 0xFFFF {
 		return nil
@@ -497,7 +507,7 @@ func sttb(b []byte) []string {
 	count, extra := int(le.Uint16(b[2:])), int(le.Uint16(b[4:]))
 	b = b[6:]
 	var out []string
-	for i := 0; i < count && len(b) >= 2 && len(out) < maxNotes; i++ {
+	for i := 0; i < count && len(b) >= 2; i++ {
 		n := int(le.Uint16(b))
 		b = b[2:]
 		if 2*n > len(b) {
@@ -514,19 +524,23 @@ func sttb(b []byte) []string {
 }
 
 // xsts reads strings that follow one another, each a count of characters
-// and the characters: the authors of comments.
-func xsts(b []byte) []string {
-	var out []string
-	for len(b) >= 2 && len(out) < maxNotes {
+// and the characters: the authors of comments. It reads maxNotes of them
+// at most, and returns how many more there are.
+func xsts(b []byte) (out []string, past int) {
+	for len(b) >= 2 {
 		n := int(le.Uint16(b))
 		b = b[2:]
 		if 2*n > len(b) {
 			break
 		}
-		out = append(out, wide(b[:2*n]))
+		if len(out) < maxNotes {
+			out = append(out, wide(b[:2*n]))
+		} else {
+			past++
+		}
 		b = b[2*n:]
 	}
-	return out
+	return out, past
 }
 
 func wide(b []byte) string {

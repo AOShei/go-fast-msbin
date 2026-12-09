@@ -119,6 +119,9 @@ type DocFile struct {
 	// AtrdExtra of Word 2002 and later).
 	Comments     []DocComment
 	CommentDates bool
+	// MoreAuthors writes so many more names of comment authors, empty,
+	// after those of Comments.
+	MoreAuthors int
 	// Glossary makes the document a glossary document (fGlsy): its main
 	// text is AutoText items, named by GlossaryNames with their kinds
 	// (LEGOXTR_V11's flego: 0 AutoText, 0x0A AutoCorrect), each from the
@@ -486,6 +489,7 @@ func WordStreams(d DocFile) map[string][]byte {
 			w := utf16.Encode([]rune(a))
 			xsts = append(xsts, Cat(U16(uint16(len(w))), U16(w...))...)
 		}
+		xsts = append(xsts, make([]byte, 2*d.MoreAuthors)...)
 		put(36, xsts)
 		if d.CommentDates {
 			put(112, extra)

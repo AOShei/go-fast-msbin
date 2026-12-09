@@ -48,7 +48,7 @@ document there with a `limit.exceeded` warning; which, is in the table.
 | Sheets of a workbook; slides of a presentation | 65,536 each | fixed | Those past it are not read, and said |
 | Shapes of a slide | 16,384 | fixed | Those past it are not read, and said |
 | Shapes of a Word document's drawings; pictures of a document's store | 65,536 each | fixed | Those past it are not read, and said |
-| Footnotes, endnotes or comments of a Word document, of each kind | 1 million | fixed | Those past it are not read, and said |
+| Footnotes, endnotes or comments of a Word document, of each kind; its sections; the names of its comments' authors | 1 million each | fixed | Those past it are not read, and said |
 | Lists of a Word document; its document variables | 16,384 each | fixed | Those past it are not read (the paragraphs of such a list have no label), and said |
 | Places of a slide master for the date, the footer and the slide's number | 64 | fixed | Those past it are not read, and said |
 | Cells of one table of a Word document | 4 million | fixed | The table is cut there, and said |

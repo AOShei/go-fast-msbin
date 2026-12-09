@@ -67,6 +67,8 @@ const (
 	CapVariables
 	CapLists
 	CapDrawingShapes
+	CapSections
+	CapAuthors
 	// Word and PowerPoint, and Excel's drawings.
 	CapGroupDepth
 	// PowerPoint.
@@ -132,6 +134,8 @@ var caps = [numCaps]capInfo{
 	CapVariables:          {"document variables past " + itoa(MaxVariables) + " were not read", "variable", "variables"},
 	CapLists:              {"lists past " + itoa(MaxLists) + " were not read; their paragraphs are given without labels", "list", "lists"},
 	CapDrawingShapes:      {"shapes of the document past " + itoa(MaxShapes) + " were not read", "shape", "shapes"},
+	CapSections:           {"sections past " + itoa(MaxNotes) + " were not read; what they say of their first-page headers and footers and of the numbering of their notes is not applied", "section", "sections"},
+	CapAuthors:            {"names of comment authors past " + itoa(MaxNotes) + " were not read", "name", "names"},
 	CapGroupDepth:         {"groups of shapes nested more than " + itoa(MaxGroupDepth) + " deep were not read", "group", "groups"},
 	CapSlides:             {"slides past " + itoa(MaxSlides) + " were not read", "slide", "slides"},
 	CapSlideShapes:        {"shapes of a slide past " + itoa(MaxSlideShapes) + " were not read", "shape", "shapes"},

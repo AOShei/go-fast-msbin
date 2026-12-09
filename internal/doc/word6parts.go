@@ -195,16 +195,23 @@ func (d *Doc6) readComments6(part func(at int) []byte) {
 		}
 	}
 	d.atn.text, _ = plc(part(fib6AndTxt), 0)
-	for b := part(fib6AtnOwners); len(b) > 0 && len(d.authors) < maxNotes; {
+	past := 0
+	for b := part(fib6AtnOwners); len(b) > 0; {
 		n := int(b[0])
 		if 1+n > len(b) {
 			break
+		}
+		if len(d.authors) >= maxNotes {
+			past++
+			b = b[1+n:]
+			continue
 		}
 		text, _ := charset.DecodeCodePage(d.cp, b[1:1+n])
 		name, _ := clean.String([]byte(text), clean.Prose)
 		d.authors = append(d.authors, name)
 		b = b[1+n:]
 	}
+	d.lost.Add(warn.CapAuthors, int64(past))
 }
 
 // comments6 returns the comments referred to in the paragraph whose

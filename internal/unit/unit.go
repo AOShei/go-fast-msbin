@@ -140,6 +140,15 @@ const (
 	// name as a header or footer.
 	UnreadComments6 = "comment (Word 6/95)"
 	UnreadHeaders6  = "header or footer (Word 6/95)"
+	// A paragraph of a Word 6/95 document that the file says is numbered
+	// (an outline level, a heading style's numbers, a numbered list) and
+	// that is given without its number: Word counts the number as it
+	// lays the page out, and how it counts it is not known here.
+	UnreadNumbers6 = "numbered paragraph (its number)"
+	// The glossary document of a Word 6/95 template, which keeps its
+	// AutoText: not read, and counted as one, whatever the number of its
+	// entries.
+	UnreadGlossary6 = "AutoText glossary (Word 6/95)"
 	// Speaker notes are text: what a notes page shows besides its text
 	// and tables is counted and not read, by the kinds go-fast-ooxml
 	// names, word for word.
@@ -160,6 +169,8 @@ var unreadMany = map[string]string{
 	UnreadEquations:     "equations",
 	UnreadComments6:     "comments (Word 6/95)",
 	UnreadHeaders6:      "headers or footers (Word 6/95)",
+	UnreadNumbers6:      "numbered paragraphs (their numbers)",
+	UnreadGlossary6:     "AutoText glossaries (Word 6/95)",
 	UnreadNotesPictures: "pictures in speaker notes",
 	UnreadNotesCharts:   "charts in speaker notes",
 	UnreadNotesObjects:  "objects in speaker notes",

@@ -22,7 +22,9 @@ import (
 // Bullets are read, and the numbers of numbered lists are counted as
 // Word was seen to count them (count6). The numbers of outline levels
 // are not: their counting is not known here, and a number counted
-// otherwise than Word counts it would be a wrong one.
+// otherwise than Word counts it would be a wrong one. A paragraph the
+// file says is numbered and that is given without a number is counted
+// in input.unread_content (numberedDeclared6).
 
 // The changes to a paragraph's properties that are read.
 const (
@@ -167,6 +169,13 @@ func (d *Doc6) papxRun6(fc int64) (g []byte, end int64) {
 // list6 returns which kind of list the changes g say a paragraph is in,
 // 0 for none, and its label's descriptor, or nil.
 func list6(g []byte) (kind byte, anld []byte) {
+	kind, _, anld = listOwn6(g)
+	return kind, anld
+}
+
+// listOwn6 returns what list6 does, and whether the changes g set the
+// kind of list at all.
+func listOwn6(g []byte) (kind byte, set bool, anld []byte) {
 	for len(g) > 0 {
 		n := pap6Size(g[0])
 		if n == -1 {
@@ -180,13 +189,40 @@ func list6(g []byte) (kind byte, anld []byte) {
 		}
 		switch g[0] {
 		case sprm6ListLvl:
-			kind = g[1]
+			kind, set = g[1], true
 		case sprm6Anld:
 			anld = g[2 : 1+n]
 		}
 		g = g[1+n:]
 	}
-	return kind, anld
+	return kind, set, anld
+}
+
+// numberedDeclared6 reports whether the file says the paragraph with the
+// changes g, in the style istd, is numbered: it is in an outline level
+// or a numbered list (kinds 1 to 10), by its own changes or, where they
+// do not say, by its style's or those of the styles that one is based
+// on, as a heading style that numbers its headings says it; and its
+// label's descriptor, taken the same way, numbers (its format is not
+// 255, which a bullet's is, or a label with no number), or there is
+// none, and the file does not say how. It is what input.unread_content
+// counts where no number is given (Read).
+func (d *Doc6) numberedDeclared6(g []byte, istd int) bool {
+	kind, set, anld := listOwn6(g)
+	for depth := 0; (!set || anld == nil) && istd >= 0 && istd < len(d.styles) && depth <= maxStyleDepth; depth++ {
+		k, s, a := listOwn6(d.styles[istd].papx)
+		if !set && s {
+			kind, set = k, true
+		}
+		if anld == nil {
+			anld = a
+		}
+		istd = d.styles[istd].base
+	}
+	if kind < 1 || kind > lvl6Numbers {
+		return false
+	}
+	return len(anld) == 0 || anld[anldNfc] != nfcBullet
 }
 
 // bullet6 returns the bullet of a paragraph with the changes g: the

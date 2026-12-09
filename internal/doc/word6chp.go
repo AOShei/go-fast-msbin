@@ -180,10 +180,12 @@ func walk6(g []byte, fn func(op byte, arg []byte)) bool {
 	return true
 }
 
-// style6 is what a style says of its characters.
+// style6 is what a style says of its characters, and its own changes
+// to its paragraphs.
 type style6 struct {
 	base  int    // the style it is based on, or -1
 	chpx  []byte // its changes to its characters
+	papx  []byte // a paragraph style's changes to its paragraphs (word6list.go)
 	props props6 // what it says of its characters, with the styles it is based on
 	done  bool
 }
@@ -211,8 +213,9 @@ func (d *Doc6) style6(istd, depth int) props6 {
 const maxStyleDepth = 64
 
 // readStyles6 reads of each style the one it is based on and its
-// changes to its characters ([MS-DOC] 2.9.260 describes the later form
-// of the same record; in this version a name is bytes after its length).
+// changes to its characters, and a paragraph style's to its paragraphs
+// ([MS-DOC] 2.9.260 describes the later form of the same record; in this
+// version a name is bytes after its length).
 func (d *Doc6) readStyles6(b []byte) {
 	if len(b) < 6 {
 		return
@@ -243,8 +246,10 @@ func (d *Doc6) readStyles6(b []byte) {
 			s.base = from
 		}
 		// After the name, the lists of changes, each after its length
-		// and each at an even place: a paragraph style's second is its
-		// characters', a character style's first.
+		// and each at an even place: a paragraph style's first is its
+		// paragraphs' (after the style's number, in two bytes), its
+		// second its characters'; a character style's first is its
+		// characters'.
 		at := base + 1 + int(std[base]) + 1
 		want := 1
 		if kind != 1 {
@@ -262,6 +267,9 @@ func (d *Doc6) readStyles6(b []byte) {
 			}
 			if k == want && walk6(std[at:at+n], nil) {
 				s.chpx = std[at : at+n]
+			}
+			if k == 0 && kind == 1 && n > 2 {
+				s.papx = std[at+2 : at+n]
 			}
 			at += n
 		}

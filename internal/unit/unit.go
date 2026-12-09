@@ -154,10 +154,10 @@ const (
 	// code is not read.
 	UnreadModules = "VBA module sheet (its code)"
 	// An action of a presentation that starts a program, opens a file or
-	// runs a macro, or an object's verb, and whose target (the macro's
-	// name, the program, the file) is not given: on a shape, or on text
-	// where it is no link.
-	UnreadActions = "action that starts a program, opens a file or runs a macro (what it runs)"
+	// runs a macro whose target (the macro's name, the program, the file)
+	// is not text, as go-fast-pdf counts a Launch action's: the file keeps
+	// no name of the macro or the program, or no address of the file.
+	UnreadActions = "action whose target is not text"
 	// A module of a VBA project whose source text is empty: removed, so
 	// that only its compiled code (p-code) runs, or empty. The compiled
 	// code is not read; the project is still active content. Worded as
@@ -186,7 +186,7 @@ var unreadMany = map[string]string{
 	UnreadNumbers6:      "numbered paragraphs (their numbers)",
 	UnreadModules:       "VBA module sheets (their code)",
 	UnreadNoSource:      "VBA modules with no source text (their compiled code not read)",
-	UnreadActions:       "actions that start a program, open a file or run a macro (what they run)",
+	UnreadActions:       "actions whose targets are not text",
 	UnreadGlossary6:     "AutoText glossaries (Word 6/95)",
 	UnreadNotesPictures: "pictures in speaker notes",
 	UnreadNotesCharts:   "charts in speaker notes",
@@ -201,6 +201,13 @@ var (
 	ActiveMacroSheet = gofastcore.Active{One: "macro sheet (Excel 4.0 macros)", Many: "macro sheets (Excel 4.0 macros)", Stored: true}
 	ActiveAction     = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro", Many: "actions that start a program, open a file or run a macro"}
 	ActiveDDE        = gofastcore.Active{One: "DDE field, which asks another program for data", Many: "DDE fields, which ask another program for data"}
+	// A presentation's actions: what each would run is read as text into
+	// a code block stored as a macro (Stored), but for those whose target
+	// is not text (ActiveActionNotText), as go-fast-pdf words a Launch
+	// action's.
+	ActiveActionStored  = gofastcore.Active{One: ActiveAction.One, Many: ActiveAction.Many, Stored: true}
+	ActiveActionNotText = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro named by other than text",
+		Many: "actions that start a program, open a file or run a macro named by other than text"}
 	// The modules of a VBA project a workbook lists among its sheets
 	// where no project is found: not read (UnreadModules).
 	ActiveModules = gofastcore.Active{One: "VBA module sheet (macros)", Many: "VBA module sheets (macros)"}

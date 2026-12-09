@@ -103,6 +103,7 @@ type sheet struct {
 	unreadFormulas int  // formulas that could not be read back
 	macros         bool // the sheet is a sheet of macros
 	external       int  // pictures linked to files outside the workbook
+	controls       int  // ActiveX controls (Obj records with FtPioGrbit.fCtl)
 	cutOff         bool // the records break off before their end
 	notSheet       bool // the workbook lists the sheet and does not hold it
 	cancelled      bool
@@ -292,10 +293,14 @@ func (sh *sheet) result() *unit.Result {
 		sh.unread[unreadFormula] += sh.unreadFormulas
 		sh.unreadFormulas = 0
 	}
-	return &unit.Result{Part: sh.part, Tally: unit.Tally{
+	res := &unit.Result{Part: sh.part, Tally: unit.Tally{
 		Unread: sh.unread, Macros: sh.macros, External: sh.external,
 		Limited: sh.capped || sh.budget || sh.g.Cut != "",
 	}}
+	if sh.controls > 0 {
+		res.Active = []gofastcore.Active{unit.Count(unit.ActiveXControl, sh.controls)}
+	}
+	return res
 }
 
 // read reads the records of the sheet, from its BOF record at offset at

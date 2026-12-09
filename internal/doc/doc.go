@@ -647,9 +647,7 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 			// .dotx file's building blocks.
 			r := d.glossary.read(ctx, part)
 			tally.Unread, tally.External, tally.Programs = r.unread, r.external, r.programs
-			if r.macros > 0 {
-				tally.Active = []gofastcore.Active{unit.Count(unit.ActiveAction, r.macros)}
-			}
+			tally.Active = fieldActive(r.macros, r.buttons, r.scripts, r.prints)
 			if r.unmapped > 0 {
 				part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
 			}
@@ -730,10 +728,7 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 	part.Finish()
 	tally := unit.Tally{Limited: limited, Unread: r.unread,
 		External: r.external + d.linkedShapes(r.included), Programs: r.programs}
-	if r.macros > 0 {
-		// The macros form fields run: actions that run a macro.
-		tally.Active = []gofastcore.Active{unit.Count(unit.ActiveAction, r.macros)}
-	}
+	tally.Active = fieldActive(r.macros, r.buttons, r.scripts, r.prints)
 	return &unit.Result{Part: part, Tally: tally}
 }
 

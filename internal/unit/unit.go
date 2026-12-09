@@ -213,6 +213,21 @@ var (
 	ActiveMacroSheet = gofastcore.Active{One: "macro sheet (Excel 4.0 macros)", Many: "macro sheets (Excel 4.0 macros)", Stored: true}
 	ActiveAction     = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro", Many: "actions that start a program, open a file or run a macro"}
 	ActiveDDE        = gofastcore.Active{One: "DDE field, which asks another program for data", Many: "DDE fields, which ask another program for data"}
+	// A Word MACROBUTTON field, which runs a macro when clicked, worded
+	// as go-fast-odf words a text:execute-macro field.
+	ActiveMacroField = gofastcore.Active{One: "field that runs a macro", Many: "fields that run a macro"}
+	// A Word HYPERLINK field whose address is javascript: or vbscript:
+	// (go-fast-core's fieldcode.ScriptLink), worded as go-fast-html
+	// words such a link.
+	ActiveScriptLink = gofastcore.Active{One: "address that runs a script (javascript:, vbscript:)", Many: "addresses that run a script (javascript:, vbscript:)"}
+	// An ActiveX control: an object of a Word document whose ObjInfo
+	// says so, an Obj record of a workbook with FtPioGrbit.fCtl, an
+	// ExControlContainer of a presentation; worded as go-fast-rtf words
+	// \objocx and go-fast-ooxml an activeX part.
+	ActiveXControl = gofastcore.Active{One: "ActiveX control", Many: "ActiveX controls"}
+	// A Word PRINT field, which sends its instruction's text to the
+	// printer when the document is printed.
+	ActivePrintField = gofastcore.Active{One: "field that sends code to the printer", Many: "fields that send code to the printer"}
 	// A presentation's actions: what each would run is read as text into
 	// a code block stored as a macro (Stored), but for those whose target
 	// is not text (ActiveActionNotText), as go-fast-pdf words a Launch

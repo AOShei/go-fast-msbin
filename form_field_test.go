@@ -187,8 +187,8 @@ func TestWordFormFields(tt *testing.T) {
 
 // The macros a form field of a Word document runs when it is entered and
 // when it is left are named on the note of its code (entry_macro,
-// exit_macro), and each is an action that runs a macro, said in
-// input.active_content.
+// exit_macro), and the field is a field that runs a macro, once however
+// many it names, said in input.active_content.
 func TestWordFormFieldMacros(tt *testing.T) {
 	para, data := formParagraph(
 		formCase{"FORMTEXT", "Ada", formFieldMacros(0, 0, 0, "Name", "CheckIn", "CheckOut")},
@@ -206,7 +206,7 @@ func TestWordFormFieldMacros(tt *testing.T) {
 	}
 	wantLines(tt, "code notes", got, []string{"Name [CheckIn] [CheckOut]", "Ticked [] [Recalc]", "Plain [] []"})
 	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-	if !ok || w.Severity != gofastcore.SeverityInfo || !strings.HasPrefix(w.Message, "3 actions that start a program, open a file or run a macro") {
+	if !ok || w.Severity != gofastcore.SeverityInfo || w.Message != "2 fields that run a macro; none of it is run" {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {

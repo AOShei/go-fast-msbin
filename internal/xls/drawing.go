@@ -128,8 +128,17 @@ func (sh *sheet) object(b []byte) {
 	if sh.shape.kind == objNote {
 		return
 	}
-	if id, ok := storageOf(b); ok {
-		// An embedded object: its storage stands at the shape's cell.
+	ctl, prstm := pictFlags(b)
+	if ctl {
+		// An ActiveX control: active content, as go-fast-ooxml and
+		// go-fast-rtf count one. Its state is in its storage, handed on
+		// as an embedded object, or in the Ctls stream, handed on whole.
+		sh.controls++
+	}
+	if id, ok := storageOf(b); ok && !prstm {
+		// An embedded object: its storage stands at the shape's cell. A
+		// control whose state is in the Ctls stream names a place in
+		// that stream, not a storage.
 		sh.b.placeObject(fmt.Sprintf("MBD%08X", id), ObjectPlace{Part: sh.index + 1, Row: sh.shape.row, Col: sh.shape.col})
 	}
 	if sh.shape.props.Linked() {
@@ -264,6 +273,31 @@ func (sh *sheet) shapeText(b []byte) {
 	text, removed := clean.String(raw, clean.Prose)
 	sh.removed += removed
 	sh.paragraphs(text)
+}
+
+// pictFlags reads an Obj record's FtPioGrbit ([MS-XLS] 2.5.139: ft
+// 0x0008), whose fCtl (bit 4) says the object is an ActiveX control and
+// fPrstm (bit 5) that its state is in the Ctls stream, not in a storage
+// of its own.
+func pictFlags(b []byte) (ctl, prstm bool) {
+	for at := 0; at+4 <= len(b); {
+		ft, cb := le.Uint16(b[at:]), int(le.Uint16(b[at+2:]))
+		body := b[at+4:]
+		switch {
+		case ft == 0x0000: // FtEnd
+			return false, false
+		case ft == 0x0008: // FtPioGrbit
+			if len(body) < 2 {
+				return false, false
+			}
+			flags := le.Uint16(body)
+			return flags&0x0010 != 0, flags&0x0020 != 0
+		case ft == 0x0009 || cb > len(body): // FtPictFmla comes after it
+			return false, false
+		}
+		at += 4 + cb
+	}
+	return false, false
 }
 
 // storageOf reads the number of an embedded object's storage from an Obj

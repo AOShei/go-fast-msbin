@@ -32,6 +32,21 @@ Standard library only. Sources:
                them written with Office 97 to 2003. They come in zip
                archives of a thousand files of every kind; only the members
                wanted are read from an archive, by byte range.
+  mslib        Application notes of the Microsoft Software Library for Word
+               6 and 95 (ftpmirror.your.org's mirror of
+               ftp.microsoft.com/Softlib/MSLFILES): templates with WordBasic
+               macros, and documents with none. Each note is a
+               self-extracting .EXE that is a zip archive, read by byte
+               range as govdocs's are; some members are imploded (PKZIP's
+               method 6), which explode() undoes. Each note says it may be
+               copied and distributed unmodified, with all its components,
+               and not for profit; the files listed are its Word 6/95 files
+               other than its README.
+  wolfram      A Word 6 template with a WordBasic macro from the Wolfram
+               Library Archive (MathSource 264). No licence is stated.
+
+The files of mslib and wolfram are all "dev", whatever their hash says: they
+were added for development of what they hold (WordBasic macros), and are few.
 
 Every file belongs to one of two sets, decided by its hash when the manifest
 is made: "dev", which development may look at, and "heldout" (one in five),
@@ -80,6 +95,24 @@ GOVDOCS_URL = "https://digitalcorpora.s3.amazonaws.com/corpora/files/govdocs1/zi
 GOVDOCS_THREADS = range(0, 4)
 GOVDOCS_LICENCE = "Govdocs1 (digitalcorpora.org): from United States government web sites, distributed for research without restriction"
 COMPOUND = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+# The application notes of the Microsoft Software Library: (note, year of
+# its copyright, the members listed).
+MSLIB_URL = "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/{}.EXE"
+MSLIB = [
+    ("WD0264", "1994", ["ARTICLE2.DOT", "DISSERT2.DOT", "FAX.DOT", "LETBLOCK.DOT", "LETMDSEM.DOT", "LETMODBK.DOT",
+                        "LETPERSN.DOT", "MEMO2.DOT", "PRESS.DOT", "PROPOSAL.DOT", "REPLAND.DOT", "REPSIDE.DOT",
+                        "REPSTAND.DOT", "TERM2.DOT"]),
+    ("WD1015", "1994-1995", ["WD1015.DOC"]),
+    ("WD1025", "1994", ["INSTALL.DOC"]),
+    ("WD1114", "1994", ["WD1114.DOC"]),
+    ("WD1215", "1995", ["SCANPROT.DOT", "WD1215.DOC"]),
+    ("WD1216", "1995-1996", ["WD1216.DOC"]),
+    ("WD1253", "1995", ["WD1253.DOC"]),
+]
+MSLIB_LICENCE = ("Microsoft Software Library application note {}, (c) {} Microsoft Corporation: may be copied and "
+                 "distributed unmodified, all components of the note together, not for profit")
+WOLFRAM = [("https://library.wolfram.com/infocenter/MathSource/264/MATHMACR.DOT?file_id=98", "MATHMACR.DOT",
+            "Wolfram Library Archive, MathSource 264: no licence stated (Todd Gayley, Wolfram Research, Inc., 1995)")]
 
 
 def get(url, limit=MAX_BYTES):
@@ -136,17 +169,88 @@ class Remote(io.RawIOBase):
         return len(data)
 
 
+IMPLODED = 6
+
+
+def explode(raw, size, flags):
+    """Undo PKZIP's implode (method 6), as PKWARE's APPNOTE.TXT describes
+    it: an 8K window where bit 1 of the flags is set (else 4K), and a tree
+    of literals where bit 2 is (else literals are bytes as they are)."""
+    window_bits = 7 if flags & 2 else 6
+    literal_tree = bool(flags & 4)
+    pos = 0  # in bits
+
+    def bits(n):
+        nonlocal pos
+        v = 0
+        for k in range(n):
+            byte = pos >> 3
+            if byte >= len(raw):
+                raise ValueError("the imploded data ends early")
+            v |= ((raw[byte] >> (pos & 7)) & 1) << k
+            pos += 1
+        return v
+
+    def tree(count):
+        """A Shannon-Fano tree: {(length, code read bit by bit): symbol}."""
+        nonlocal pos
+        lengths, n = [], bits(8) + 1
+        for _ in range(n):
+            b = bits(8)
+            lengths += [(b & 15) + 1] * ((b >> 4) + 1)
+        if len(lengths) != count:
+            raise ValueError("a tree of the imploded data is not of its size")
+        order = sorted(range(count), key=lambda i: lengths[i])
+        codes, code, step, last = {}, 0, 0, 0
+        for i in reversed(order):
+            code += step
+            if lengths[i] != last:
+                last = lengths[i]
+                step = 1 << (16 - last)
+            reverse = int(format(code & 0xFFFF, "016b")[::-1], 2)
+            codes[(lengths[i], reverse & ((1 << lengths[i]) - 1))] = i
+        return codes
+
+    def decode(codes):
+        v = 0
+        for n in range(1, 17):
+            v |= bits(1) << (n - 1)
+            if (n, v) in codes:
+                return codes[(n, v)]
+        raise ValueError("no code of the tree matches")
+
+    literals = tree(256) if literal_tree else None
+    lengths, distances = tree(64), tree(64)
+    out = bytearray()
+    while len(out) < size:
+        if bits(1):
+            out.append(decode(literals) if literals else bits(8))
+            continue
+        low = bits(window_bits)
+        distance = (decode(distances) << window_bits | low) + 1
+        length = decode(lengths)
+        if length == 63:
+            length += bits(8)
+        length += 3 if literal_tree else 2
+        for _ in range(min(length, size - len(out))):
+            out.append(out[-distance] if distance <= len(out) else 0)
+    return bytes(out)
+
+
 def member(url, info):
     """One member of a remote zip archive, from what the archive's directory
     says of it."""
-    if info.file_size > MAX_BYTES or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+    if info.file_size > MAX_BYTES or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, IMPLODED):
         raise ValueError("too large, or compressed in a way that is not read")
     head = get_range(url, info.header_offset, 30)
     if head[:4] != b"PK\x03\x04":
         raise ValueError("no local header where the directory says")
     skip = 30 + int.from_bytes(head[26:28], "little") + int.from_bytes(head[28:30], "little")
     raw = get_range(url, info.header_offset + skip, info.compress_size) if info.compress_size else b""
-    data = raw if info.compress_type == zipfile.ZIP_STORED else zlib.decompressobj(-15).decompress(raw, MAX_BYTES + 1)
+    if info.compress_type == IMPLODED:
+        data = explode(raw, info.file_size, info.flag_bits)
+    else:
+        data = raw if info.compress_type == zipfile.ZIP_STORED else zlib.decompressobj(-15).decompress(raw, MAX_BYTES + 1)
     if len(data) != info.file_size or zlib.crc32(data) != info.CRC:
         raise ValueError("the member is not what the directory says")
     return data
@@ -320,12 +424,53 @@ def build_govdocs():
     return out
 
 
+def build_mslib():
+    out = []
+    for note, year, names in MSLIB:
+        url = MSLIB_URL.format(note)
+        with zipfile.ZipFile(io.BufferedReader(Remote(url), 1 << 20)) as z:
+            infos = {i.filename: i for i in z.infolist()}
+        for name in names:
+            try:
+                data = member(url, infos[name])
+            except Exception as e:
+                print(f"  skipped {note}/{name}: {e}", file=sys.stderr)
+                continue
+            path = f"corpus/mslib/{note}/{name}"
+            store(path, data)
+            e = entry(f"mslib/{note}/{name}", path, url, data, MSLIB_LICENCE.format(note, year))
+            e["set"] = "dev"
+            e["member"] = name
+            out.append(e)
+    print(f"mslib: {len(out)} files from {len(MSLIB)} application notes", flush=True)
+    return out
+
+
+def build_wolfram():
+    out = []
+    for url, name, licence in WOLFRAM:
+        try:
+            data = get(url)
+        except Exception as e:
+            print(f"  skipped {name}: {e}", file=sys.stderr)
+            continue
+        path = f"corpus/wolfram/{name}"
+        store(path, data)
+        e = entry(f"wolfram/{name}", path, url, data, licence)
+        e["set"] = "dev"
+        out.append(e)
+    print(f"wolfram: {len(out)} files", flush=True)
+    return out
+
+
 def rebuild():
     manifest = []
     for source in GITHUB:
         manifest += build_github(*source)
     manifest += build_govuk()
     manifest += build_govdocs()
+    manifest += build_mslib()
+    manifest += build_wolfram()
     # The same file from two sources is kept once, under the first name.
     manifest.sort(key=lambda e: e["name"])
     seen, unique = set(), []

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"compress/zlib"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -437,8 +439,9 @@ func TestSymbolsFieldsAndLinks(tt *testing.T) {
 // An action that opens a file (Hyperlink to: Other File, the .pptx
 // ppaction://hlinkfile; Other PowerPoint Presentation, hlinkpres) is
 // active content, on a range of text or on a shape, as one that starts a
-// program is; on text, its address is still the link's. A link to an
-// address is not counted.
+// program is; on text, its address is still the link's, and the file it
+// opens is read as text (TestActionTargets). A link to an address is not
+// counted.
 func TestOpenFileAction(tt *testing.T) {
 	text := "See the report or the site or the deck"
 	deck := pptDeck{
@@ -461,7 +464,7 @@ func TestOpenFileAction(tt *testing.T) {
 		tt.Errorf("spans: %+v", b.Spans)
 	}
 	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
-	if !ok || w.Message != "4 actions that start a program, open a file or run a macro; none of it is run" || w.Severity != gofastcore.SeverityInfo {
+	if !ok || w.Message != "4 actions that start a program, open a file or run a macro (read as text into the stored part); none of it is run" || w.Severity != gofastcore.SeverityInfo {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputExternalReference); ok {
@@ -469,34 +472,130 @@ func TestOpenFileAction(tt *testing.T) {
 	}
 }
 
-// An action that is active content and gives no target as text is
-// counted in input.unread_content too: one that runs a macro or a
-// program (the name in its MacroNameAtom is not given), an object's verb
-// (II_OLEAction, active content as go-fast-ooxml counts ppaction://ole),
-// and any active action of a shape, whose address is not given. A link
-// of a range of text that opens a file gives its address as the link's,
-// and is active content only.
-func TestActionTargetsUnread(tt *testing.T) {
-	text := "Open the report or run the macro"
+// What an action that is active content would run is given as text, as
+// go-fast-pdf gives what a Launch action would start: a code block stored
+// as a macro, without a language, after what the slide shows, with the
+// place of the action's record in the stream: a block for each action's
+// record, however many run the same, so that each traces to its source,
+// and one for a link written in several runs, whose place runs from the
+// first run's action to the last's. A macro's
+// or a program's name is its MacroNameAtom, an object's verb its number,
+// a file the address of the link. An action whose target is not text (no
+// MacroNameAtom, a link to a file the presentation does not keep) is
+// active content of its own kind, and counted in input.unread_content.
+// A link to an address is not counted.
+func TestActionTargets(tt *testing.T) {
+	text := "Open the report or run the macro or the other"
+	macro := func(name string, named bool, from, to uint32) []byte {
+		return t.Cat(t.PPTRun(1, 0, name, named), t.PPTAtom(0x0FDF, 0, t.U32(from, to)...))
+	}
 	deck := pptDeck{
 		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"))},
 		slides: []pptSlide{{
 			shapes: [][]byte{
 				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Text: t.PPTText(4, text,
-					t.PPTLinkTo(1, 4, 0x0A, 9, 15), t.PPTLinkTo(0, 1, 0, 27, 32))}.Bytes(),
-				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "Run the tool"), Data: t.PPTClick(0, 2, 0)}.Bytes(),
-				t.PPTShape{Top: 700, Left: 100, Right: 900, Bottom: 900, Text: t.PPTText(4, "Play it"), Data: t.PPTClick(0, 5, 0)}.Bytes(),
+					t.PPTLinkTo(1, 4, 0x0A, 9, 15), macro("Module1.Report", true, 27, 32), macro("", false, 40, 45))}.Bytes(),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "Run the tool"), Data: t.PPTRun(2, 0, `C:\tools\tool.exe`, true)}.Bytes(),
+				t.PPTShape{Top: 700, Left: 100, Right: 900, Bottom: 900, Text: t.PPTText(4, "Play it"), Data: t.PPTRun(5, 1, "", false)}.Bytes(),
 				t.PPTShape{Top: 1000, Left: 100, Right: 900, Bottom: 1200, Text: t.PPTText(4, "The site"), Data: t.PPTClick(2, 4, 0x08)}.Bytes(),
+				t.PPTShape{Top: 1300, Left: 100, Right: 900, Bottom: 1500, Text: t.PPTText(4, "No name"), Data: t.PPTRun(2, 0, "", false)}.Bytes(),
+				t.PPTShape{Top: 1600, Left: 100, Right: 900, Bottom: 1800, Text: t.PPTText(4, "Lost file"), Data: t.PPTClick(9, 4, 0x0A)}.Bytes(),
+				t.PPTShape{Top: 1900, Left: 100, Right: 900, Bottom: 2100, Text: t.PPTText(4, "Again"), Data: t.PPTRun(2, 0, `C:\tools\tool.exe`, true)}.Bytes(),
+				t.PPTShape{Top: 2200, Left: 100, Right: 900, Bottom: 2400, Text: t.PPTText(4, "Two runs",
+					t.PPTLinkTo(1, 4, 0x0A, 0, 3), t.PPTLinkTo(1, 4, 0x0A, 3, 8))}.Bytes(),
 			},
 			layout: 1,
 		}},
 	}
-	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true})
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "4 actions that start a program, open a file or run a macro; none of it is run" {
+	f := deck.file()
+	stream := f.Streams()["PowerPoint Document"]
+	doc := mustExtract(tt, cfbtest.Compound(f.Streams()), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "6 actions that start a program, open a file or run a macro (read as text into the stored part), "+
+		"3 actions that start a program, open a file or run a macro named by other than text; none of it is run" {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent)
-	if !ok || w.Severity != gofastcore.SeverityWarning || w.Message != "3 actions that start a program, open a file or run a macro (what they run)" {
+	if !ok || w.Severity != gofastcore.SeverityWarning || w.Message != "3 actions whose targets are not text" {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	var given []string
+	var lengths []int64 // how far each place runs past its first record
+	places := map[int64]bool{}
+	shown := 0
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Attrs[gofastcore.AttrStored] == "" {
+			if len(given) > 0 {
+				tt.Errorf("%q after what the actions would run", b.Text)
+			}
+			shown++
+			continue
+		}
+		given = append(given, b.Text)
+		if b.Kind != gofastcore.KindCode || b.Language != "" || b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro {
+			tt.Errorf("%q: %+v", b.Text, b)
+		}
+		// The place of the action's record: an InteractiveInfo container
+		// in the stream, each block's its own.
+		l := b.Loc
+		if l.Path != "PowerPoint Document" || l.Length < 8 || l.Offset+l.Length > int64(len(stream)) ||
+			binary.LittleEndian.Uint16(stream[l.Offset+2:]) != t.PPTInteractive || places[l.Offset] {
+			tt.Errorf("%q: place %+v", b.Text, l)
+			continue
+		}
+		places[l.Offset] = true
+		lengths = append(lengths, l.Length-8-int64(binary.LittleEndian.Uint32(stream[l.Offset+4:])))
+	}
+	want := []string{"Action open file: report.doc", "Action run macro: Module1.Report", `Action start program: C:\tools\tool.exe`, "Action OLE verb: 1",
+		`Action start program: C:\tools\tool.exe`, "Action open file: report.doc"}
+	if shown != 8 || !slices.Equal(given, want) {
+		tt.Errorf("%d shown, given %q, want %q", shown, given, want)
+	}
+	// Each place is one record, but for the link in two runs: from its
+	// first action through the range of the first run (8 bytes and 8 of
+	// header) to the end of the second action, as long again.
+	if len(lengths) == len(want) {
+		first := int64(len(t.PPTClick(1, 4, 0x0A)))
+		if !slices.Equal(lengths[:5], []int64{0, 0, 0, 0, 0}) || lengths[5] != first+16 {
+			tt.Errorf("places beyond their records: %d (an action %d bytes)", lengths, first)
+		}
+	}
+	// They are stored: Markdown leaves them out unless asked.
+	if md := doc.Markdown(); strings.Contains(md, "Action") {
+		tt.Errorf("markdown:\n%s", md)
+	}
+	if err := doc.Validate(); err != nil {
+		tt.Error(err)
+	}
+}
+
+// What an action of a master would run is the presentation's: it is
+// given in the stored part, once however many slides show it, which a presentation with no macros has
+// for it; the control characters of a name are taken out and counted
+// there.
+func TestMasterActionTargets(tt *testing.T) {
+	deck := pptDeck{
+		master: [][]byte{t.PPTShapes(
+			t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Help"), Data: t.PPTRun(1, 0, "Show\x01Help", true)}.Bytes(),
+		)},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
+		},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	last := doc.Parts[len(doc.Parts)-1]
+	if len(doc.Parts) != 3 || last.Kind != gofastcore.PartStored || len(last.Blocks) != 1 || last.Blocks[0].Text != "Action run macro: ShowHelp" ||
+		last.Blocks[0].Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || last.Blocks[0].Loc.Length == 0 {
+		tt.Fatalf("parts: %+v", doc.Parts)
+	}
+	if w, ok := warning(last.Warnings, gofastcore.WarnTextControlCharactersRemoved); !ok || w.Message != "1" {
+		tt.Errorf("stored part: %+v", last.Warnings)
+	}
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok ||
+		w.Message != "1 action that starts a program, opens a file or runs a macro (read as text into the stored part); none of it is run" {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 }
@@ -1134,7 +1233,8 @@ func TestActionsCountedPerLink(tt *testing.T) {
 	text := "Open the report and the other one"
 	run := func(id uint32, from, to uint32) []byte { return t.PPTLinkTo(id, 4, 0x0A, from, to) }
 	hover := func(id uint32) []byte {
-		return t.PPTContainer(t.PPTInteractive, 1, t.PPTAtom(0x0FF3, 0, t.Cat(t.U32(0, id), []byte{2, 0, 0, 0, 0, 0, 0, 0})...))
+		return t.PPTContainer(t.PPTInteractive, 1, t.PPTAtom(0x0FF3, 0, t.Cat(t.U32(0, id), []byte{2, 0, 0, 0, 0, 0, 0, 0})...),
+			t.PPTCString(2, "tool.exe"))
 	}
 	title := func(n int) []byte {
 		return t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: n}.Bytes()
@@ -1148,7 +1248,7 @@ func TestActionsCountedPerLink(tt *testing.T) {
 		{"one action on two ranges apart", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 8), run(1, 20, 25))}.Bytes(), 2},
 		{"two actions one after the other", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, text, run(1, 5, 15), run(2, 15, 25))}.Bytes(), 2},
 		{"a click and a mouse-over on a shape", t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "Run"),
-			Data: t.Cat(t.PPTClick(3, 2, 0), hover(3))}.Bytes(), 1},
+			Data: t.Cat(t.PPTRun(2, 0, "tool.exe", true), hover(3))}.Bytes(), 1},
 	}
 	for _, c := range cases {
 		deck := pptDeck{
@@ -1159,7 +1259,7 @@ func TestActionsCountedPerLink(tt *testing.T) {
 		w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
 		want := strconv.Itoa(c.want) + " actions that start a program"
 		if c.want == 1 {
-			want = "1 action that starts a program, opens a file or runs a macro; none of it is run"
+			want = "1 action that starts a program, opens a file or runs a macro (read as text into the stored part); none of it is run"
 		}
 		if !strings.HasPrefix(w.Message, want) {
 			tt.Errorf("%s: %q, want %q", c.name, w.Message, want)
@@ -1182,6 +1282,22 @@ func TestActionsCountedPerLink(tt *testing.T) {
 	doc := mustExtract(tt, deck.bytes(), nil)
 	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "2 actions") {
 		tt.Errorf("on a master: %q", w.Message)
+	}
+	// What they would run is the same file: a block for each action, in
+	// the stored part, each with its own place, and not on the slides
+	// that read the master's text again.
+	var given []string
+	places := map[int64]bool{}
+	for _, p := range doc.Parts {
+		for _, b := range p.Blocks {
+			if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredMacro {
+				given = append(given, p.Kind.String()+" "+b.Text)
+				places[b.Loc.Offset] = b.Loc.Length > 0
+			}
+		}
+	}
+	if want := []string{"stored Action open file: report.doc", "stored Action open file: report.doc"}; !slices.Equal(given, want) || len(places) != 2 {
+		tt.Errorf("on a master: %q (%v), want %q", given, places, want)
 	}
 }
 

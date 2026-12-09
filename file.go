@@ -68,6 +68,7 @@ type File struct {
 	deck        []byte               // a presentation's stream of records
 	pictures    []byte               // and its stream of pictures
 	currentEdit uint32               // where the presentation's last edit is
+	deckStream  string               // the path of its stream of records in the compound file
 	book        []byte               // a workbook's stream of records
 	bookStream  unit.Stream          // or the stream itself, where it is read a sheet at a time
 	word        []byte               // a Word document's main stream
@@ -323,7 +324,7 @@ func (f *File) reader() (*session, error) {
 	}
 	if f.deck != nil {
 		cfg := ppt.Config{Pictures: f.pictures, CurrentEdit: f.currentEdit, HasStored: f.hasStored(), Chart: f.graph, Equation: equationOf,
-			Stored: f.readStored}
+			Stored: f.readStored, Stream: f.deckStream}
 		return &session{src: ppt.Open(f.deck, &f.opts, cfg)}, nil
 	}
 	if f.book != nil || f.bookStream != nil {
@@ -568,6 +569,7 @@ func (f *File) load() error {
 			data = []byte{} // an empty stream is still a presentation's
 		}
 		f.deck = data
+		f.deckStream = strings.Join(append(in[:len(in):len(in)], "PowerPoint Document"), "/")
 		// Where the last edit is: the Current User stream says.
 		if cu, err := open("Current User"); err == nil {
 			var head [20]byte

@@ -146,18 +146,27 @@ const (
 	// lays the page out, and how it counts it is not known here.
 	UnreadNumbers6 = "numbered paragraph (its number)"
 	// The glossary document of a Word 6/95 template, which keeps its
-	// AutoText: not read, and counted as one, whatever the number of its
-	// entries.
+	// AutoText, where its structures do not tell its entries apart: not
+	// read, and counted as one.
 	UnreadGlossary6 = "AutoText glossary (Word 6/95)"
+	// An entry of a Word 6/95 template's AutoText, where the glossary
+	// document's structures tell its entries apart: not read. Where they
+	// do not, the glossary is counted as one (UnreadGlossary6).
+	UnreadAutoText6 = "AutoText entry (Word 6/95)"
+	// A WordBasic macro of a Word 6/95 template: its code is WordBasic
+	// in a tokenized form, which is not read; one made execute-only, its
+	// code XORed with a key, is counted as such.
+	UnreadWordBasic       = "WordBasic macro (its code not read)"
+	UnreadWordBasicLocked = "execute-only WordBasic macro (its code not read)"
 	// The modules of a VBA project that a workbook lists among its
 	// sheets where the file has no VBA project that can be found: their
 	// code is not read.
 	UnreadModules = "VBA module sheet (its code)"
 	// An action of a presentation that starts a program, opens a file or
-	// runs a macro, or an object's verb, and whose target (the macro's
-	// name, the program, the file) is not given: on a shape, or on text
-	// where it is no link.
-	UnreadActions = "action that starts a program, opens a file or runs a macro (what it runs)"
+	// runs a macro whose target (the macro's name, the program, the file)
+	// is not text, as go-fast-pdf counts a Launch action's: the file keeps
+	// no name of the macro or the program, or no address of the file.
+	UnreadActions = "action whose target is not text"
 	// A module of a VBA project whose source text is empty: removed, so
 	// that only its compiled code (p-code) runs, or empty. The compiled
 	// code is not read; the project is still active content. Worded as
@@ -174,24 +183,27 @@ const (
 
 // unreadMany names each kind for a number other than one.
 var unreadMany = map[string]string{
-	UnreadDialogSheets:  "dialog sheets",
-	UnreadFormulas:      "formulas not read back",
-	UnreadClips:         "audio or video clips",
-	UnreadTextBoxes5:    "text boxes of Excel 5/95",
-	UnreadDropDowns:     "drop-down lists of form fields (their entries)",
-	UnreadCheckBoxes:    "check boxes of form fields (their state)",
-	UnreadEquations:     "equations",
-	UnreadComments6:     "comments (Word 6/95)",
-	UnreadHeaders6:      "headers or footers (Word 6/95)",
-	UnreadNumbers6:      "numbered paragraphs (their numbers)",
-	UnreadModules:       "VBA module sheets (their code)",
-	UnreadNoSource:      "VBA modules with no source text (their compiled code not read)",
-	UnreadActions:       "actions that start a program, open a file or run a macro (what they run)",
-	UnreadGlossary6:     "AutoText glossaries (Word 6/95)",
-	UnreadNotesPictures: "pictures in speaker notes",
-	UnreadNotesCharts:   "charts in speaker notes",
-	UnreadNotesObjects:  "objects in speaker notes",
-	UnreadNotesMedia:    "audio or video clips in speaker notes",
+	UnreadDialogSheets:    "dialog sheets",
+	UnreadFormulas:        "formulas not read back",
+	UnreadClips:           "audio or video clips",
+	UnreadTextBoxes5:      "text boxes of Excel 5/95",
+	UnreadDropDowns:       "drop-down lists of form fields (their entries)",
+	UnreadCheckBoxes:      "check boxes of form fields (their state)",
+	UnreadEquations:       "equations",
+	UnreadComments6:       "comments (Word 6/95)",
+	UnreadHeaders6:        "headers or footers (Word 6/95)",
+	UnreadNumbers6:        "numbered paragraphs (their numbers)",
+	UnreadModules:         "VBA module sheets (their code)",
+	UnreadNoSource:        "VBA modules with no source text (their compiled code not read)",
+	UnreadActions:         "actions whose targets are not text",
+	UnreadGlossary6:       "AutoText glossaries (Word 6/95)",
+	UnreadNotesPictures:   "pictures in speaker notes",
+	UnreadNotesCharts:     "charts in speaker notes",
+	UnreadNotesObjects:    "objects in speaker notes",
+	UnreadNotesMedia:      "audio or video clips in speaker notes",
+	UnreadAutoText6:       "AutoText entries (Word 6/95)",
+	UnreadWordBasic:       "WordBasic macros (their code not read)",
+	UnreadWordBasicLocked: "execute-only WordBasic macros (their code not read)",
 }
 
 // The kinds of active content, as input.active_content names them, the
@@ -207,6 +219,7 @@ var (
 	// A Word HYPERLINK field whose address is javascript: or vbscript:
 	// (go-fast-core's fieldcode.ScriptLink), worded as go-fast-html
 	// words such a link.
+	ActiveScriptLink = gofastcore.Active{One: "address that runs a script (javascript:, vbscript:)", Many: "addresses that run a script (javascript:, vbscript:)"}
 	// An ActiveX control: an object of a Word document whose ObjInfo
 	// says so, an Obj record of a workbook with FtPioGrbit.fCtl, an
 	// ExControlContainer of a presentation; worded as go-fast-rtf words
@@ -215,10 +228,20 @@ var (
 	// A Word PRINT field, which sends its instruction's text to the
 	// printer when the document is printed.
 	ActivePrintField = gofastcore.Active{One: "field that sends code to the printer", Many: "fields that send code to the printer"}
-	ActiveScriptLink = gofastcore.Active{One: "address that runs a script (javascript:, vbscript:)", Many: "addresses that run a script (javascript:, vbscript:)"}
+	// A presentation's actions: what each would run is read as text into
+	// a code block stored as a macro (Stored), but for those whose target
+	// is not text (ActiveActionNotText), as go-fast-pdf words a Launch
+	// action's.
+	ActiveActionStored  = gofastcore.Active{One: ActiveAction.One, Many: ActiveAction.Many, Stored: true}
+	ActiveActionNotText = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro named by other than text",
+		Many: "actions that start a program, open a file or run a macro named by other than text"}
 	// The modules of a VBA project a workbook lists among its sheets
 	// where no project is found: not read (UnreadModules).
 	ActiveModules = gofastcore.Active{One: "VBA module sheet (macros)", Many: "VBA module sheets (macros)"}
+	// The WordBasic macros of a Word 6/95 template, counted one by one:
+	// their names are given in the stored part, their code is not read
+	// (UnreadWordBasic).
+	ActiveWordBasic = gofastcore.Active{One: "WordBasic macro", Many: "WordBasic macros"}
 )
 
 // Count returns kind with the count n.

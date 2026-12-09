@@ -3,7 +3,9 @@
 //
 // A Word file keeps its objects in the storage ObjectPool, one storage
 // each; a workbook keeps them at its root, in storages named MBD and
-// eight digits, and its links to files in storages named LNK. What a
+// eight digits, its links to files in storages named LNK, and the state
+// of the ActiveX controls that have no storage of their own in its Ctls
+// stream, handed on whole, as it is. What a
 // storage holds, and the file in it, is go-fast-core's oleobject's to
 // say (a file in a stream, a compound document written out, or an
 // equation, which is counted and not handed on); this package finds the
@@ -31,7 +33,16 @@ type Object struct {
 	// its "\x01Ole" stream ([MS-OLEDS] 2.3.3) or, in a workbook, by its
 	// storage's name.
 	Link bool
+	// Stream says the object is a stream, not a storage: a workbook's
+	// Ctls stream, which holds the state of its ActiveX controls that
+	// have no storage of their own (FtPioGrbit.fPrstm), one after
+	// another. It is handed on as it is.
+	Stream bool
 }
+
+// CtlsStream is the stream of a workbook that holds the state of its
+// ActiveX controls.
+const CtlsStream = "Ctls"
 
 // Find lists the embedded objects of a file, in the order of its
 // directory, and counts those past the bound on their number.
@@ -44,6 +55,14 @@ func Find(f *cfb.File) (objects []Object, past int64) {
 		objects = append(objects, Object{Path: path, Link: oleobject.Inspect(f, "", path...).Link})
 	}
 	for _, name := range f.List() {
+		if name == CtlsStream && f.Has(name) && !f.IsStorage(name) {
+			if len(objects) == warn.MaxObjects {
+				past++
+				continue
+			}
+			objects = append(objects, Object{Path: []string{name}, Stream: true})
+			continue
+		}
 		if !f.IsStorage(name) {
 			continue
 		}
@@ -113,6 +132,10 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 			continue
 		}
 		label := clean.Label(o.Path[len(o.Path)-1])
+		if o.Stream {
+			res.stream(ctx, f, opts, o, label, read, decoded)
+			continue
+		}
 		obj := oleobject.Inspect(f, label, o.Path...)
 		if obj.Kind == oleobject.Equation {
 			res.Equations++ // counted, no child (Hands)
@@ -172,6 +195,57 @@ func Hand(ctx context.Context, f *cfb.File, opts *gofastcore.Options, objects []
 	return res
 }
 
+// stream hands on a stream of the file as it is (Object.Stream).
+func (res *Result) stream(ctx context.Context, f *cfb.File, opts *gofastcore.Options, o Object, label string, read bool, decoded *gofastcore.DecodeBudget) {
+	s, err := f.Open(o.Path...)
+	if err != nil {
+		res.Damaged = append(res.Damaged, label)
+		d := gofastcore.New("")
+		d.Source.Name = label
+		d.Warn(gofastcore.SeverityError, gofastcore.WarnChildFailed, "its stream is damaged: nothing of it could be read")
+		res.add(o, d)
+		return
+	}
+	size := s.Size()
+	if opts == nil || opts.Child == nil {
+		res.add(o, opts.ExtractChild(ctx, label, "", nil, size))
+		return
+	}
+	if !read || res.Limited || ctx.Err() != nil || !decoded.Take(size) {
+		res.Limited = res.Limited || read && ctx.Err() == nil
+		res.add(o, listed(label, "", size))
+		return
+	}
+	data := make([]byte, size)
+	if n, _ := s.ReadAt(data, 0); n < len(data) {
+		// What was read before the damage is handed on.
+		res.Damaged = append(res.Damaged, label)
+		data = data[:n]
+	}
+	res.add(o, opts.ExtractChild(ctx, label, "", gofastcore.OwnedBytes(data), int64(len(data))))
+}
+
+// Controls returns the number of the objects of a Word document that are
+// ActiveX controls: storages of ObjectPool whose ObjInfo stream
+// ([MS-DOC] ODT) has fOCX (bit 12) set.
+func Controls(f *cfb.File, objects []Object) int {
+	n := 0
+	for _, o := range objects {
+		if len(o.Path) != 2 || o.Path[0] != "ObjectPool" || o.Stream {
+			continue
+		}
+		s, err := f.Open(append(o.Path[:2:2], "\x03ObjInfo")...)
+		if err != nil || s.Size() < 2 {
+			continue
+		}
+		var b [2]byte
+		if k, _ := s.ReadAt(b[:], 0); k == 2 && (uint16(b[0])|uint16(b[1])<<8)&0x1000 != 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // listed is an embedded file that is named and not read, because a limit
 // was reached before it. The child extractor is not called for it: there
 // is nothing to give it.
@@ -199,6 +273,9 @@ func (res *Result) add(obj Object, d *gofastcore.Document) {
 func Hands(f *cfb.File, obj Object) bool {
 	if obj.Link {
 		return false
+	}
+	if obj.Stream {
+		return true
 	}
 	return oleobject.Inspect(f, clean.Label(obj.Path[len(obj.Path)-1]), obj.Path...).Kind != oleobject.Equation
 }

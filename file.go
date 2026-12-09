@@ -59,6 +59,7 @@ type File struct {
 	projects    [][]string           // the storages that hold a VBA project
 	vba         int                  // VBA projects, said as active content
 	modules     int                  // a workbook's module sheets whose VBA project is not found
+	controls    int                  // ActiveX controls of a Word document (its objects) or a presentation (its list of objects)
 	metaDamaged []string             // the property streams that could not be read to their end
 	wordCharts  map[string]bool      // the objects of a Word document read as charts, by their storages' names
 	custom      []customProp         // the properties the author or a program defined
@@ -202,8 +203,16 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 		return nil, err
 	}
 	f.sess, f.clean = sess, !sess.src.Limited()
-	if deck, ok := sess.src.(*ppt.Deck); ok && deck.Macros() && len(f.projects) == 0 {
-		f.vba = 1
+	if deck, ok := sess.src.(*ppt.Deck); ok {
+		if deck.Macros() && len(f.projects) == 0 {
+			f.vba = 1
+		}
+		f.controls = deck.Controls()
+	}
+	if f.info.Format == detect.Doc {
+		// A Word document's ActiveX controls are its objects whose
+		// ObjInfo says so, whether or not a CONTROL field shows them.
+		f.controls = embed.Controls(cf, f.objects)
 	}
 	if book, ok := sess.src.(*xls.Book); ok && len(f.projects) == 0 {
 		// Modules listed among the sheets with no VBA project found that
@@ -236,8 +245,9 @@ func (f *File) readStored(ctx context.Context, part *stored.Part) {
 // fileTally is what the file as a whole holds that is said with what its
 // parts give rise to, each shared code once: its VBA project (active
 // content), a workbook's module sheets whose project is not found
-// (active content, and unread), and the property streams that could not
-// be read to their end.
+// (active content, and unread), a Word document's or presentation's
+// ActiveX controls (active content), and the property streams that could
+// not be read to their end.
 func (f *File) fileTally() *unit.Tally {
 	t := &unit.Tally{Damaged: f.metaDamaged}
 	if f.vba > 0 {
@@ -246,6 +256,9 @@ func (f *File) fileTally() *unit.Tally {
 	if f.modules > 0 {
 		t.Active = append(t.Active, unit.Count(unit.ActiveModules, f.modules))
 		t.Unread = map[string]int{unit.UnreadModules: f.modules}
+	}
+	if f.controls > 0 {
+		t.Active = append(t.Active, unit.Count(unit.ActiveXControl, f.controls))
 	}
 	return t
 }

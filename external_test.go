@@ -214,9 +214,9 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 // only jumps inside the document, and a link to a place in it or to a
 // web address runs nothing. Word 6/95 documents count them by the word.
 func TestWordMacroButtonAndScriptLink(tt *testing.T) {
-	// A CONTROL field (0x57) stands for an ActiveX control, counted as
-	// go-fast-rtf counts \objocx; a PRINT field (0x30) sends code to the
-	// printer.
+	// A PRINT field (0x30) sends code to the printer. A CONTROL field
+	// (0x57) shows an ActiveX control, which is counted by its object
+	// (TestWordActiveXControls), not by the field.
 	main := []t.DocPara{
 		{Text: "\x13 MACROBUTTON Envoyer Cliquez ici \x15"},
 		{Text: "\x13 BOUTONMACRO Envoyer Cliquez ici \x15"},
@@ -238,13 +238,13 @@ func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 		want  string
 	}{
 		{"by number", []byte{0x33, 0x33, 0x32, 0x2D, 0x58, 0x58, 0x58, 0x21, 0x57, 0x30},
-			"2 fields that run a macro, 1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that sends code to the printer; none of it is run"},
+			"2 fields that run a macro, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that sends code to the printer; none of it is run"},
 		// The number decides over the word: PAGE's number on a
 		// MACROBUTTON field and on a HYPERLINK field.
 		{"number over word", []byte{0x21, 0x33, 0x32, 0x2D, 0x21, 0x58, 0x58, 0x21, 0x21, 0x21},
 			"1 DDE field, which asks another program for data, 1 field that runs a macro; none of it is run"},
 		{"by word", nil,
-			"1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro, 1 field that sends code to the printer; none of it is run"},
+			"1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro, 1 field that sends code to the printer; none of it is run"},
 	} {
 		doc := file(c.types)
 		if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != c.want {

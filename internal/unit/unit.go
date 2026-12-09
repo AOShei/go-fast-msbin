@@ -207,9 +207,10 @@ var (
 	// A Word HYPERLINK field whose address is javascript: or vbscript:
 	// (go-fast-core's fieldcode.ScriptLink), worded as go-fast-html
 	// words such a link.
-	// A Word CONTROL or HTMLCONTROL field, whose result is an ActiveX
-	// control's object (handed on as an embedded file), worded as
-	// go-fast-rtf words \objocx.
+	// An ActiveX control: an object of a Word document whose ObjInfo
+	// says so, an Obj record of a workbook with FtPioGrbit.fCtl, an
+	// ExControlContainer of a presentation; worded as go-fast-rtf words
+	// \objocx and go-fast-ooxml an activeX part.
 	ActiveXControl = gofastcore.Active{One: "ActiveX control", Many: "ActiveX controls"}
 	// A Word PRINT field, which sends its instruction's text to the
 	// printer when the document is printed.

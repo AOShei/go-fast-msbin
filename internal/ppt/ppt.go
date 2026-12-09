@@ -55,6 +55,7 @@ const (
 	rtCString             = 0x0FBA
 	rtExObjRefAtom        = 0x0BC1
 	rtExOleObjAtom        = 0x0FC3
+	rtExControl           = 0x0FEE // ExControlContainer: an ActiveX control ([MS-PPT] 2.10.10, 2.13.24)
 	rtExEmbed             = 0x0FCC
 	rtSlideListWithText   = 0x0FF0
 	rtUserEditAtom        = 0x0FF5
@@ -137,6 +138,7 @@ type Deck struct {
 	height           float64
 	store            []officeart.StoreEntry
 	objects          []uint32 // the persist numbers of the storages of embedded objects, the macros' among them
+	controls         int      // the ActiveX controls of the list of objects (ExControlContainer)
 	vba              uint32   // the persist number of the storage of the VBA project, or 0
 	damaged          []string
 	found            bool // the last edit was found by looking through the stream
@@ -465,6 +467,16 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 						kind = unit.UnreadClips
 					default:
 						kind = ""
+					}
+					if c.Type == rtExControl {
+						// An ActiveX control ([MS-PPT] 2.10.2: an
+						// ExObjListSubContainer of type
+						// RT_ExternalOleControl, an ExControlContainer,
+						// 2.10.10): active content, as
+						// go-fast-ooxml and go-fast-rtf count one. Its
+						// ExOleObjAtom names the storage of its state,
+						// handed on as any embedded object's.
+						d.controls++
 					}
 				}
 				if c.Type == rtExOleObjAtom && len(c.Body) >= 24 && len(d.objects) < warn.MaxObjects {
@@ -1058,6 +1070,10 @@ func (d *Deck) Limited() bool { return false }
 
 // Macros reports whether the presentation holds a VBA project.
 func (d *Deck) Macros() bool { return d.vba != 0 }
+
+// Controls returns the number of the presentation's ActiveX controls:
+// the ExControlContainer records of its list of objects.
+func (d *Deck) Controls() int { return d.controls }
 
 // unreadTargets counts n actions of a master or of the notes or handout
 // master whose targets are not given: once, as their actions are.

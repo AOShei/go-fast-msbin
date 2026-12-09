@@ -202,3 +202,76 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 		tt.Errorf("by word, active content: %+v", doc.Warnings)
 	}
 }
+
+// A MACROBUTTON field runs a macro when clicked, and a HYPERLINK field
+// whose address is javascript: or vbscript: runs a script when followed:
+// both are active content, a field that runs a macro (as go-fast-ooxml
+// and go-fast-rtf count it and as go-fast-odf counts a text:execute-macro
+// field) and an address that runs a script (as go-fast-html counts such
+// a link), said with the document's DDE fields. A field's type number
+// (0x33 MACROBUTTON, 0x58 HYPERLINK) decides where the file has one, as
+// for the other fields; else the first word. A GOTOBUTTON field (0x32)
+// only jumps inside the document, and a link to a place in it or to a
+// web address runs nothing. Word 6/95 documents count them by the word.
+func TestWordMacroButtonAndScriptLink(tt *testing.T) {
+	main := []t.DocPara{
+		{Text: "\x13 MACROBUTTON Envoyer Cliquez ici \x15"},
+		{Text: "\x13 BOUTONMACRO Envoyer Cliquez ici \x15"},
+		{Text: "\x13 GOTOBUTTON Fin Aller \x15"},
+		{Text: "\x13 DDE Excel \"f.xls\" \x14\x15"},
+		{Text: "\x13 HYPERLINK \"javascript:alert(1)\" \x14Click\x15"},
+		{Text: "\x13 HYPERLINK \\l \"javascript\" \x14Place\x15"},
+		{Text: "\x13 HYPERLINK \"https://example.org/\" \x14Web\x15"},
+		{Text: "\x13 PAGE \x141\x15"},
+	}
+	file := func(types []byte) *gofastcore.Document {
+		return mustExtract(tt, wordFileOf(t.DocFile{Main: main, FieldTypes: types}), nil)
+	}
+	for _, c := range []struct {
+		name  string
+		types []byte
+		want  string
+	}{
+		{"by number", []byte{0x33, 0x33, 0x32, 0x2D, 0x58, 0x58, 0x58, 0x21},
+			"2 fields that run a macro, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:); none of it is run"},
+		// The number decides over the word: PAGE's number on a
+		// MACROBUTTON field and on a HYPERLINK field.
+		{"number over word", []byte{0x21, 0x33, 0x32, 0x2D, 0x21, 0x58, 0x58, 0x21},
+			"1 DDE field, which asks another program for data, 1 field that runs a macro; none of it is run"},
+		{"by word", nil,
+			"1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro; none of it is run"},
+	} {
+		doc := file(c.types)
+		if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != c.want {
+			tt.Errorf("%s: active content: %+v", c.name, doc.Warnings)
+		}
+	}
+
+	// The script is the link's address.
+	doc := mustExtract(tt, wordFileOf(t.DocFile{Main: main}), &gofastcore.Options{Spans: true})
+	hrefs := 0
+	for _, b := range doc.Parts[0].Blocks {
+		for _, s := range b.Spans {
+			if s.Href == "javascript:alert(1)" && b.Text[s.Start:s.End] == "Click" {
+				hrefs++
+			}
+		}
+	}
+	if hrefs != 1 {
+		tt.Errorf("the javascript: address is not the link's: %+v", doc.Parts[0].Blocks)
+	}
+
+	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409,
+		Text: "a \x13 MACROBUTTON Save Save\x15 \x13 HYPERLINK \"vbscript:MsgBox(1)\" \x14b\x15.\r"}.Stream()}), nil)
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok ||
+		w.Message != "1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro; none of it is run" {
+		tt.Errorf("Word 6: %+v", doc.Warnings)
+	}
+	found := false
+	for _, b := range doc.Parts[0].Blocks {
+		found = found || b.Kind == gofastcore.KindNote && b.Text == "MACROBUTTON Save Save"
+	}
+	if !found {
+		tt.Errorf("Word 6: no note with the field's code: %+v", doc.Parts[0].Blocks)
+	}
+}

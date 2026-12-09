@@ -159,8 +159,10 @@ type reader struct {
 	unread   map[string]int
 	// external counts what refers to files outside the document (fields
 	// that bring in a file, linked pictures); programs, fields that run
-	// a program (DDE); macros, the macros form fields run.
-	external, programs, macros int
+	// a program (DDE); macros, the macros form fields run; buttons,
+	// fields that run a macro (MACROBUTTON); scripts, HYPERLINK fields
+	// whose address runs a script.
+	external, programs, macros, buttons, scripts int
 	// included holds, at the root, the places of the shapes that stand
 	// in the result of an INCLUDEPICTURE field.
 	included map[int64]bool
@@ -260,6 +262,8 @@ func (r *reader) merge(c *reader) {
 	r.external += c.external
 	r.programs += c.programs
 	r.macros += c.macros
+	r.buttons += c.buttons
+	r.scripts += c.scripts
 	r.lost.Merge(&c.lost)
 }
 
@@ -1143,8 +1147,11 @@ func (r *reader) symbolIn(font symbol.Font, code rune) {
 // outside the document or runs a program, as go-fast-ooxml and
 // go-fast-rtf count the same fields of Word's field language
 // (fieldcode): INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK and IMPORT
-// bring in a file; DDE and DDEAUTO ask a program for data. A field whose
-// result is an embedded object that is itself a link is counted with the
+// bring in a file; DDE and DDEAUTO ask a program for data; MACROBUTTON
+// runs a macro when clicked; a HYPERLINK field whose address is
+// javascript: or vbscript: runs a script when followed (where the file
+// stores a type number, only if it is HYPERLINK's). A field whose result
+// is an embedded object that is itself a link is counted with the
 // object, not again.
 func (r *reader) fieldRefers(f *field) {
 	switch f.kind() {
@@ -1154,17 +1161,26 @@ func (r *reader) fieldRefers(f *field) {
 		}
 	case fieldcode.Active:
 		r.programs++
+	case fieldcode.Macro:
+		r.buttons++
+	case fieldcode.Other:
+		if (!f.typed || f.flt == fltHyperlink) && fieldcode.ScriptLink(f.code) {
+			r.scripts++
+		}
 	}
 }
 
 // countKind counts a field nested past maxFieldDepth that brings in
-// content from outside the document, or runs a program.
+// content from outside the document, or runs a program or a macro. Its
+// code is not kept, so a HYPERLINK field's address is not read.
 func (r *reader) countKind(k fieldcode.Kind) {
 	switch k {
 	case fieldcode.External:
 		r.external++
 	case fieldcode.Active:
 		r.programs++
+	case fieldcode.Macro:
+		r.buttons++
 	}
 }
 
@@ -1190,6 +1206,27 @@ func (f *field) isIncludePicture() bool {
 
 // fltIncludePicture is the type number of INCLUDEPICTURE ([MS-DOC] 2.9.90).
 const fltIncludePicture = 0x43
+
+// fltHyperlink is the type number of HYPERLINK ([MS-DOC] 2.9.90).
+const fltHyperlink = 0x58
+
+// fieldActive gives the active content a part's fields hold, besides the
+// DDE fields (which Summary says): the macros form fields run, as
+// actions that run a macro; MACROBUTTON fields; HYPERLINK fields whose
+// address runs a script.
+func fieldActive(macros, buttons, scripts int) []gofastcore.Active {
+	var active []gofastcore.Active
+	if macros > 0 {
+		active = append(active, unit.Count(unit.ActiveAction, macros))
+	}
+	if buttons > 0 {
+		active = append(active, unit.Count(unit.ActiveMacroField, buttons))
+	}
+	if scripts > 0 {
+		active = append(active, unit.Count(unit.ActiveScriptLink, scripts))
+	}
+	return active
+}
 
 // inInclude reports whether the character being read is in the result
 // of an INCLUDEPICTURE field.

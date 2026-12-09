@@ -468,7 +468,9 @@ type reader6 struct {
 	lost      warn.Lost   // what the bounds on fields left out
 	codeNotes []fieldCode // the codes of the fields that ended in the paragraph being read
 	external  int         // fields that bring in content from outside the document
-	programs  int         // fields that run something
+	programs  int         // fields that run a program (DDE)
+	buttons   int         // fields that run a macro (MACROBUTTON)
+	scripts   int         // HYPERLINK fields whose address runs a script
 	// unnumbered counts the paragraphs the file says are numbered that
 	// are given without a number (numberedDeclared6).
 	unnumbered int
@@ -503,6 +505,8 @@ func (r *reader6) count(k fieldcode.Kind) {
 		r.external++
 	case fieldcode.Active:
 		r.programs++
+	case fieldcode.Macro:
+		r.buttons++
 	}
 }
 
@@ -572,7 +576,13 @@ func (r *reader6) endField(cp int64) {
 	r.fields = r.fields[:n-1]
 	text, _ := r.d.decode6(f.code)
 	code := strings.TrimSpace(text)
-	if code == "" || hyperlink([]byte(code)) != "" {
+	if code == "" {
+		return
+	}
+	if fieldcode.ScriptLink(code) {
+		r.scripts++
+	}
+	if hyperlink([]byte(code)) != "" {
 		return
 	}
 	r.count(fieldcode.KindOf(fieldcode.Type(code)))
@@ -619,7 +629,8 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 	}
 	part.Finish()
-	tally := unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs}
+	tally := unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs,
+		Active: fieldActive(0, r.buttons, r.scripts)}
 	if r.unnumbered > 0 {
 		tally.Unread = map[string]int{unit.UnreadNumbers6: r.unnumbered}
 	}

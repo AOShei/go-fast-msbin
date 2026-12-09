@@ -201,6 +201,13 @@ var (
 	ActiveMacroSheet = gofastcore.Active{One: "macro sheet (Excel 4.0 macros)", Many: "macro sheets (Excel 4.0 macros)", Stored: true}
 	ActiveAction     = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro", Many: "actions that start a program, open a file or run a macro"}
 	ActiveDDE        = gofastcore.Active{One: "DDE field, which asks another program for data", Many: "DDE fields, which ask another program for data"}
+	// A Word MACROBUTTON field, which runs a macro when clicked, worded
+	// as go-fast-odf words a text:execute-macro field.
+	ActiveMacroField = gofastcore.Active{One: "field that runs a macro", Many: "fields that run a macro"}
+	// A Word HYPERLINK field whose address is javascript: or vbscript:
+	// (go-fast-core's fieldcode.ScriptLink), worded as go-fast-html
+	// words such a link.
+	ActiveScriptLink = gofastcore.Active{One: "address that runs a script (javascript:, vbscript:)", Many: "addresses that run a script (javascript:, vbscript:)"}
 	// The modules of a VBA project a workbook lists among its sheets
 	// where no project is found: not read (UnreadModules).
 	ActiveModules = gofastcore.Active{One: "VBA module sheet (macros)", Many: "VBA module sheets (macros)"}

@@ -17839,6 +17839,237 @@
   "licence": "MPL-2.0 (LibreOffice import tests), commit 970e4f219461"
  },
  {
+  "name": "mslib/WD0264/ARTICLE2.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/ARTICLE2.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "5e5b8bd1893f44f17bb36eb37b98f57c93ca2754669fa3e339e80e8b382bece5",
+  "size": 16896,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "ARTICLE2.DOT"
+ },
+ {
+  "name": "mslib/WD0264/DISSERT2.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/DISSERT2.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "80935804e565523c6bb6d8e2c74e832518256c2f687744c8a988f6e78b09bc85",
+  "size": 33792,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "DISSERT2.DOT"
+ },
+ {
+  "name": "mslib/WD0264/FAX.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/FAX.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "6e4f54523f8e736448b0cae52c9fb2e592ceca1041638232fd06e61849350f43",
+  "size": 16384,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "FAX.DOT"
+ },
+ {
+  "name": "mslib/WD0264/LETBLOCK.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/LETBLOCK.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "62090c9e709d8bd44fa5c6a0a50af95deff3352ec5f2cc39678852d8e2c7bd30",
+  "size": 69632,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "LETBLOCK.DOT"
+ },
+ {
+  "name": "mslib/WD0264/LETMDSEM.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/LETMDSEM.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "01b00a8d674a5ff48cc7f7645f39020a58a7250e4f20e7dc556e7ba3dd18a3ad",
+  "size": 69632,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "LETMDSEM.DOT"
+ },
+ {
+  "name": "mslib/WD0264/LETMODBK.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/LETMODBK.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "d33e98cda7525bb3d26d2b1dae0398514dcdd9cce59f41b9d6cbf3bd47adb1ae",
+  "size": 69632,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "LETMODBK.DOT"
+ },
+ {
+  "name": "mslib/WD0264/LETPERSN.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/LETPERSN.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "1a578edbec6db5d991c181e00936671afe87e4abbf4adf6128249a5dc35c193f",
+  "size": 69120,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "LETPERSN.DOT"
+ },
+ {
+  "name": "mslib/WD0264/MEMO2.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/MEMO2.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "6291ff3980f8f443ba0e9bf806f02767fadaf4bb959216f26dc872713b209bb0",
+  "size": 37888,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "MEMO2.DOT"
+ },
+ {
+  "name": "mslib/WD0264/PRESS.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/PRESS.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "72493f8dccfda860857cf3f81e911e73986040fe40524a715c9eb8fccfd4c9c8",
+  "size": 16384,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "PRESS.DOT"
+ },
+ {
+  "name": "mslib/WD0264/PROPOSAL.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/PROPOSAL.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "f1631ef435c267dda7bba29d0b716a93265c96619081f5365525bb898a377c1e",
+  "size": 16384,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "PROPOSAL.DOT"
+ },
+ {
+  "name": "mslib/WD0264/REPLAND.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/REPLAND.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "daceb24333893eb572a187c5e91f7da3297149593c2fbd01840ac461ca2cb772",
+  "size": 22528,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "REPLAND.DOT"
+ },
+ {
+  "name": "mslib/WD0264/REPSIDE.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/REPSIDE.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "41fcbea78427391d18800cab2e312acd3388581aa6120597692d994653d0c7b1",
+  "size": 22528,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "REPSIDE.DOT"
+ },
+ {
+  "name": "mslib/WD0264/REPSTAND.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/REPSTAND.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "54a5bd8832bbc18f707458efa983dace67c0fee1a49ec06b05d3e63071572adc",
+  "size": 22528,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "REPSTAND.DOT"
+ },
+ {
+  "name": "mslib/WD0264/TERM2.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD0264/TERM2.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD0264.EXE",
+  "sha256": "7b4d6ad72920a7697db9ef167166a1ff18e60dc0cb3801b3c6319a776b2a1a77",
+  "size": 20992,
+  "licence": "Microsoft Software Library application note WD0264, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "TERM2.DOT"
+ },
+ {
+  "name": "mslib/WD1015/WD1015.DOC",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1015/WD1015.DOC",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1015.EXE",
+  "sha256": "3d7cb7c23456a6bb4711c2707a7a53925ef7c353b3d5a21eb1533820a81698aa",
+  "size": 57856,
+  "licence": "Microsoft Software Library application note WD1015, (c) 1994-1995 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "WD1015.DOC"
+ },
+ {
+  "name": "mslib/WD1025/INSTALL.DOC",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1025/INSTALL.DOC",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1025.EXE",
+  "sha256": "fe6ee63eaec42e3ae60c0538d6763aca8344f56f468a62787ba453a3323c12dc",
+  "size": 138240,
+  "licence": "Microsoft Software Library application note WD1025, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "INSTALL.DOC"
+ },
+ {
+  "name": "mslib/WD1114/WD1114.DOC",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1114/WD1114.DOC",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1114.EXE",
+  "sha256": "530ce0f36055c96d2f6f22ca63f19569205ceaaa16aab847dbb98b3c6a3338e4",
+  "size": 34304,
+  "licence": "Microsoft Software Library application note WD1114, (c) 1994 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "WD1114.DOC"
+ },
+ {
+  "name": "mslib/WD1215/SCANPROT.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1215/SCANPROT.DOT",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1215.EXE",
+  "sha256": "2abb97211ef4871b36f07282aab985a76c29636ffdd9b2ee65c3bc408820d374",
+  "size": 49664,
+  "licence": "Microsoft Software Library application note WD1215, (c) 1995 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "SCANPROT.DOT"
+ },
+ {
+  "name": "mslib/WD1215/WD1215.DOC",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1215/WD1215.DOC",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1215.EXE",
+  "sha256": "ce1bda86c8a2da06fc716ef168caa6414f89f0a38a9d54701ea3c591fcf975b8",
+  "size": 33280,
+  "licence": "Microsoft Software Library application note WD1215, (c) 1995 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "WD1215.DOC"
+ },
+ {
+  "name": "mslib/WD1216/WD1216.DOC",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1216/WD1216.DOC",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1216.EXE",
+  "sha256": "e9159b5925d17ffa481ae56fce97a4d9c11c752e5e4fdd2f8fa0e365ac912035",
+  "size": 57856,
+  "licence": "Microsoft Software Library application note WD1216, (c) 1995-1996 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "WD1216.DOC"
+ },
+ {
+  "name": "mslib/WD1253/WD1253.DOC",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/mslib/WD1253/WD1253.DOC",
+  "url": "https://ftpmirror.your.org/pub/misc/ftp.microsoft.com/Softlib/MSLFILES/WD1253.EXE",
+  "sha256": "1b8e5bd8291a80d86a8020185bf49b0ecd40dbae50b61f0a0296289df9185bcf",
+  "size": 42496,
+  "licence": "Microsoft Software Library application note WD1253, (c) 1995 Microsoft Corporation: may be copied and distributed unmodified, all components of the note together, not for profit",
+  "member": "WD1253.DOC"
+ },
+ {
   "name": "poi/test-data/document/47304.doc",
   "format": "doc",
   "set": "dev",
@@ -26117,5 +26348,15 @@
   "sha256": "8fb45ccb850257acd24dbcd64f7f018c127d625b575dea8bcd8fbd87fd141580",
   "size": 593920,
   "licence": "Apache-2.0 (Apache Tika test documents), commit 6ef8f501b161"
+ },
+ {
+  "name": "wolfram/MATHMACR.DOT",
+  "format": "doc",
+  "set": "dev",
+  "path": "corpus/wolfram/MATHMACR.DOT",
+  "url": "https://library.wolfram.com/infocenter/MathSource/264/MATHMACR.DOT?file_id=98",
+  "sha256": "f7636ce2b267aaf5109ebcda93ef4cc1c52127e5098ce37169a6f2780b81334b",
+  "size": 28672,
+  "licence": "Wolfram Library Archive, MathSource 264: no licence stated (Todd Gayley, Wolfram Research, Inc., 1995)"
  }
 ]

@@ -109,8 +109,16 @@ type slideReader struct {
 	budget   bool
 	programs int // actions that start a program, open a file or run a macro
 	// targets counts those of them whose target (the macro's name, the
-	// program, the file, an object's verb) is not given: unread content.
+	// program, the file) is not text: unread content.
 	targets int
+	// actions are the code blocks of what those actions would run, read
+	// as text (action), one for each record of an action, each record
+	// once (given, by where it is in the stream); again says the text
+	// being read is a master's read again for the slide, whose actions
+	// were given with the master.
+	actions []actionBlock
+	given   map[int64]bool
+	again   bool
 	unread  map[string]int // content of kinds that are not read, by kind
 	linked  int            // pictures linked to files outside the presentation
 	onNotes bool           // the shapes being read are a notes page's
@@ -204,23 +212,33 @@ func (s *slideReader) text(recs []byte, it *item) {
 	// same, is one, as go-fast-ooxml counts consecutive runs with the
 	// same action and target as one. pending is the action read and not
 	// yet counted, last the active link counted last.
-	// An active action that is no link to an address (one that runs a
-	// macro or a program, or an object's verb) gives no target: it is
-	// counted as unread content too.
+	// What an active action would run is given as text (action);
+	// one whose target is not text is counted as unread content too.
 	var pending, last struct {
-		key    string // the records of the action
-		to     int    // where its range ends
+		key    string        // the records of the action
+		rec    officeart.Rec // the action
+		line   string        // what it would run, as text
+		rm     int           // the control characters taken out of line
+		to     int           // where its range ends
 		active bool
-		unread bool
 		set    bool
 	}
+	// given is the block given for the link counted last, or -1: a link
+	// written in several runs is one block, whose place runs from the
+	// first run's action to the last's.
+	given := -1
 	count := func(from, to int) {
 		if pending.set && pending.active {
 			if !last.set || last.key != pending.key || last.to != from || from < 0 {
 				s.programs++
-				if pending.unread {
+				given = -1
+				if pending.line == "" {
 					s.targets++
+				} else {
+					given = s.give(pending.line, pending.rec, pending.rm)
 				}
+			} else if given >= 0 {
+				s.d.extendLoc(&s.actions[given].Loc, pending.rec)
 			}
 			last = pending
 			last.to, last.set = to, from >= 0
@@ -288,9 +306,10 @@ func (s *slideReader) text(recs []byte, it *item) {
 		case rtInteractiveInfo:
 			count(-1, -1) // an action with no range of its own
 			var active bool
-			var act byte
-			href, active, act = s.action(r)
-			pending.key, pending.active, pending.unread, pending.set = string(r.Body), active, active && act != actionHyperlink, true
+			var line string
+			var rm int
+			href, active, line, rm = s.action(r)
+			pending.key, pending.rec, pending.line, pending.rm, pending.active, pending.set = string(r.Body), r, line, rm, active, true
 		case rtTxInteractiveInfo:
 			if len(r.Body) >= 8 {
 				count(int(int32(le.Uint32(r.Body))), int(int32(le.Uint32(r.Body[4:]))))
@@ -480,11 +499,45 @@ func (s *slideReader) text(recs []byte, it *item) {
 
 // textAgain reads again, for a slide or a notes page, a text of a master
 // or of the notes master whose fields the page fills in. Its actions were
-// counted when the master was read, once.
+// counted, and given, when the master was read, once.
 func (s *slideReader) textAgain(recs []byte, it *item) {
 	n, m := s.programs, s.targets
+	s.again = true
 	s.text(recs, it)
-	s.programs, s.targets = n, m
+	s.programs, s.targets, s.again = n, m, false
+}
+
+// give gives what an action would run (line, from action) as a code
+// block stored as a macro, without a language, as go-fast-pdf gives
+// what a Launch action would start, with the place of the action's
+// record (rec) in the stream: a block for each record, so that each
+// block traces to its source, however many actions run the same, and a
+// record read twice once. It returns the block's index in actions, or
+// -1. removed counts the control characters taken out of line.
+func (s *slideReader) give(line string, rec officeart.Rec, removed int) int {
+	if s.again {
+		return -1
+	}
+	loc := s.d.recordLoc(rec)
+	if loc.Length > 0 {
+		if s.given[loc.Offset] {
+			return -1
+		}
+		if s.given == nil {
+			s.given = map[int64]bool{}
+		}
+		s.given[loc.Offset] = true
+	}
+	s.actions = append(s.actions, actionBlock{gofastcore.Block{Kind: gofastcore.KindCode, Text: line,
+		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}, Loc: loc}, removed})
+	return len(s.actions) - 1
+}
+
+// actionBlock is what an action would run, as a block, and the control
+// characters taken out of its text.
+type actionBlock struct {
+	gofastcore.Block
+	removed int
 }
 
 // The kinds of link (hyperlinkType, [MS-PPT] 2.13.17 LinkToEnum) of an
@@ -521,18 +574,31 @@ const (
 	actionOLE       = 0x05 // II_OLEAction: a verb of an embedded object is run
 )
 
-// action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
-// it says whether it starts a program, opens a file or runs a macro
-// (active: the caller counts it), and returns the address of one that
-// follows a link, one that opens a file among them, and the action. An
-// object's verb (open it, edit it, play it) is run by the program that
-// made the object, and so is active content, as go-fast-ooxml counts
-// ppaction://ole. The name of a macro or a program (MacroNameAtom) is
-// not given.
-func (s *slideReader) action(r officeart.Rec) (href string, active bool, act byte) {
+// action reads what a click does (InteractiveInfo, [MS-PPT] 2.8.13 and
+// 2.8.14): it says whether it starts a program, opens a file or runs a
+// macro (active: the caller counts it), and returns the address of one
+// that follows a link, one that opens a file among them, and, for one
+// that is active, what it would run as a line of text (line; "" where
+// that is not text). An object's verb (open it, edit it, play it) is
+// run by the program that made the object, and so is active content, as
+// go-fast-ooxml counts ppaction://ole.
+//
+// The lines, as go-fast-pdf words what a Launch action would start:
+// "Action run macro: " and the macro's name, "Action start program: "
+// and the program (each the MacroNameAtom of the action), "Action OLE
+// verb: " and the verb's number (oleVerb), "Action open file: " and the
+// address of a link to a file or another presentation. removed counts
+// the control characters taken out of the line.
+func (s *slideReader) action(r officeart.Rec) (href string, active bool, line string, removed int) {
+	var act, verb byte
+	name, named := "", false
 	officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
-		if c.Type == rtInteractiveInfoAtom && len(c.Body) >= 9 {
+		switch {
+		case c.Type == rtInteractiveInfoAtom && len(c.Body) >= 9:
 			act = c.Body[8]
+			if len(c.Body) >= 10 {
+				verb = c.Body[9]
+			}
 			switch act {
 			case actionMacro, actionProgram, actionOLE:
 				active = true
@@ -548,10 +614,36 @@ func (s *slideReader) action(r officeart.Rec) (href string, active bool, act byt
 					}
 				}
 			}
+		case c.Type == rtCString && c.Inst == 2:
+			// MacroNameAtom: the macro's name, or the program's.
+			name, removed = clean.String([]byte(wide(c.Body)), clean.Trim)
+			named = true
 		}
 		return true
 	})
-	return href, active, act
+	if !active {
+		return href, false, "", 0
+	}
+	switch act {
+	case actionMacro:
+		if named && name != "" {
+			line = "Action run macro: " + name
+		}
+	case actionProgram:
+		if named && name != "" {
+			line = "Action start program: " + name
+		}
+	case actionOLE:
+		line = "Action OLE verb: " + strconv.Itoa(int(verb))
+	case actionHyperlink:
+		if href != "" {
+			line = "Action open file: " + href
+		}
+	}
+	if line == "" {
+		removed = 0
+	}
+	return href, true, line, removed
 }
 
 // charRuns reads the character runs of a StyleTextPropAtom, which follow
@@ -842,6 +934,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 				hasChild := false
 				clicked := false     // the shape says what a click on it does
 				shapeActive := false // what a click on it or the mouse over it does is active content
+				notText := false     // what one of those actions would run is not text
 				officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 					switch c.Type {
 					case 0xF009: // the group's own coordinates
@@ -884,9 +977,18 @@ func (s *slideReader) shapes(drawing []byte) []item {
 								// counted once for the shape, whether
 								// a click, the mouse passing over it, or
 								// both do one, as go-fast-ooxml counts
-								// it.
-								href, active, _ := s.action(p)
+								// it. What each would run is given as
+								// text; the shape's actions are counted
+								// as unread content once if one of
+								// them names its target by other than
+								// text.
+								href, active, line, rm := s.action(p)
 								shapeActive = shapeActive || active
+								if active && line == "" {
+									notText = true
+								} else if active {
+									s.give(line, p, rm)
+								}
 								if p.Inst == 0 {
 									clicked = true
 									if !active {
@@ -911,10 +1013,10 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					return true
 				})
 				if shapeActive {
-					// The shape gives no address of an action that is
-					// active content: its target is not given.
 					s.programs++
-					s.targets++
+					if notText {
+						s.targets++
+					}
 				}
 				if isGroup {
 					// The group's own shape: where the group is, and
@@ -1328,6 +1430,16 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 			part.Blocks = append(part.Blocks, c)
 		}
 	}
+	// What the actions of the slide and its notes page would run, read
+	// as text, after what the slide shows, as go-fast-pdf gives a page's
+	// scripts on the page.
+	for _, b := range s.actions {
+		if !s.take(gofastcore.BlockCost + len(b.Text)) {
+			break
+		}
+		part.Blocks = append(part.Blocks, b.Block)
+		s.removed += b.removed
+	}
 	// What the handout master puts on every handout: once, with the
 	// first slide, as go-fast-ooxml gives it.
 	if index == 0 && !s.cut {
@@ -1342,10 +1454,11 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 	capped := s.lost.Say(&part)
 	hasText, hasImage := false, s.sawImage
 	for i := range part.Blocks {
-		if part.Blocks[i].Kind == gofastcore.KindImage {
+		switch {
+		case part.Blocks[i].Kind == gofastcore.KindImage:
 			hasImage = true
-		} else {
-			hasText = true
+		case part.Blocks[i].Attrs[gofastcore.AttrStored] == "":
+			hasText = true // what the slide's actions would run is not shown
 		}
 	}
 	if !hasText {

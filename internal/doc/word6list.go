@@ -20,7 +20,9 @@ import (
 // the page out, and is not in the file.
 //
 // Bullets are read, and the numbers of numbered lists are counted as
-// Word was seen to count them (count6). The numbers of outline levels
+// Word was seen to count them (count6). A label of text alone, where an
+// outline level's or a numbered list's descriptor gives no number, is
+// read as it is (textLabel6). The numbers of outline levels
 // are not: their counting is not known here, and a number counted
 // otherwise than Word counts it would be a wrong one. A paragraph the
 // file says is numbered and that is given without a number is counted
@@ -79,7 +81,8 @@ const sprm6Ttp = 25
 // cellText6 returns the text the paragraph whose mark is at the stream
 // offset fc gives a table cell: a paragraph of a list of bullets keeps
 // its bullet in front of its text, as a Word 97 cell's list items keep
-// their labels, and the bullet alone where the paragraph has no text.
+// their labels, and the bullet alone where the paragraph has no text; a
+// paragraph whose label is text alone (textLabel6) keeps that label so.
 // The mark that ends a row has none. In a note, as in the body there,
 // no bullet is given.
 func (d *Doc6) cellText6(fc int64, text string, inNote bool) string {
@@ -91,6 +94,9 @@ func (d *Doc6) cellText6(fc int64, text string, inNote bool) string {
 		return text
 	}
 	mark, ok := d.bullet6(g)
+	if !ok {
+		mark, ok = d.textLabel6(g, d.istd(fc))
+	}
 	switch {
 	case !ok:
 		return text
@@ -198,16 +204,12 @@ func listOwn6(g []byte) (kind byte, set bool, anld []byte) {
 	return kind, set, anld
 }
 
-// numberedDeclared6 reports whether the file says the paragraph with the
-// changes g, in the style istd, is numbered: it is in an outline level
-// or a numbered list (kinds 1 to 10), by its own changes or, where they
-// do not say, by its style's or those of the styles that one is based
-// on, as a heading style that numbers its headings says it; and its
-// label's descriptor, taken the same way, numbers (its format is not
-// 255, which a bullet's is, or a label with no number), or there is
-// none, and the file does not say how. It is what input.unread_content
-// counts where no number is given (Read).
-func (d *Doc6) numberedDeclared6(g []byte, istd int) bool {
+// listOf6 returns which kind of list a paragraph with the changes g, in
+// the style istd, is in, and its label's descriptor: each by the
+// paragraph's own changes or, where they do not say, by its style's or
+// those of the styles that one is based on, as a heading style that
+// numbers its headings says it.
+func (d *Doc6) listOf6(g []byte, istd int) (kind byte, anld []byte) {
 	kind, set, anld := listOwn6(g)
 	for depth := 0; (!set || anld == nil) && istd >= 0 && istd < len(d.styles) && depth <= maxStyleDepth; depth++ {
 		k, s, a := listOwn6(d.styles[istd].papx)
@@ -219,10 +221,57 @@ func (d *Doc6) numberedDeclared6(g []byte, istd int) bool {
 		}
 		istd = d.styles[istd].base
 	}
+	return kind, anld
+}
+
+// numberedDeclared6 reports whether the file says the paragraph with the
+// changes g, in the style istd, is numbered: it is in an outline level
+// or a numbered list (kinds 1 to 10), as listOf6 finds it; and its
+// label's descriptor numbers (its format is not 255, which a bullet's
+// is, or a label of text alone: textLabel6), or there is none, and the
+// file does not say how. It is what input.unread_content counts where
+// no number is given (Read).
+func (d *Doc6) numberedDeclared6(g []byte, istd int) bool {
+	kind, anld := d.listOf6(g, istd)
 	if kind < 1 || kind > lvl6Numbers {
 		return false
 	}
 	return len(anld) == 0 || anld[anldNfc] != nfcBullet
+}
+
+// textLabel6 returns the label of a paragraph of an outline level or a
+// numbered list (kinds 1 to 10, as listOf6 finds them) whose descriptor
+// gives text and no number (format 255): its text before and after the
+// place of the number, which is all of the label, and is in the file. In
+// a symbol font each character is a code, given as label.Bullet gives
+// it. ok is false for any other paragraph, and for a label with nothing
+// to show.
+func (d *Doc6) textLabel6(g []byte, istd int) (marker string, ok bool) {
+	kind, anld := d.listOf6(g, istd)
+	if kind < 1 || kind > lvl6Numbers || len(anld) < anldSize || anld[anldNfc] != nfcBullet {
+		return "", false
+	}
+	n := int(anld[anldBefore]) + int(anld[anldAfter])
+	if n == 0 || n > anldSize-anldText {
+		return "", false
+	}
+	raw := anld[anldText : anldText+n]
+	if font := d.anldFont(anld); symbol.ByName(font) != symbol.None {
+		var b strings.Builder
+		for _, c := range raw {
+			if c != ' ' {
+				b.WriteString(label.Bullet(string(rune(c)), font))
+			}
+		}
+		marker = b.String()
+	} else {
+		marker, _ = charset.DecodeCodePage(d.cp, raw)
+		marker = strings.TrimSpace(marker)
+	}
+	if marker == "" || strings.ContainsFunc(marker, unicode.IsControl) {
+		return "", false
+	}
+	return marker, true
 }
 
 // bullet6 returns the bullet of a paragraph with the changes g: the

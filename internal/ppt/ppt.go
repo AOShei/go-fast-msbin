@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/clean"
@@ -115,6 +117,9 @@ type Config struct {
 	// can be read.
 	Equation  func(storage []byte) (text string, unmapped int, ok bool)
 	HasStored bool
+	// Stream is the path of the PowerPoint Document stream in the
+	// compound file, for the places of records (Location.Path).
+	Stream string
 }
 
 // slideRef is a slide as the presentation lists it.
@@ -130,6 +135,7 @@ type Deck struct {
 	opts             *gofastcore.Options
 	cfg              Config
 	persist          map[uint32]uint32 // where each object is in the stream
+	actions          []actionBlock     // what the actions of the masters would run (giveActions)
 	slides           []slideRef
 	masterRefs       []slideRef
 	notes            map[uint32]uint32 // the persist number of each notes page, by its number
@@ -603,6 +609,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			d.linked += r.linked
 			d.programs += r.programs
 			d.unreadTargets(r.targets)
+			d.giveActions(r)
 			// What the bounds left out of a master is the presentation's.
 			d.docLost.Merge(&r.lost)
 		}
@@ -659,6 +666,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	d.linked += r.linked
 	d.programs += r.programs
 	d.unreadTargets(r.targets)
+	d.giveActions(r)
 	d.docLost.Merge(&r.lost)
 }
 
@@ -687,6 +695,7 @@ func (d *Deck) readPaper(persist uint32, typ uint16) []item {
 	d.linked += r.linked
 	d.programs += r.programs
 	d.unreadTargets(r.targets)
+	d.giveActions(r)
 	d.docLost.Merge(&r.lost)
 	return out
 }
@@ -1041,7 +1050,7 @@ func (d *Deck) Len() int {
 
 // Stored returns the index of the stored part, or -1.
 func (d *Deck) Stored() int {
-	if !d.cfg.HasStored && d.vba == 0 {
+	if !d.cfg.HasStored && d.vba == 0 && len(d.actions) == 0 {
 		return -1
 	}
 	return max(len(d.slides), 1)
@@ -1060,7 +1069,7 @@ func (d *Deck) Limited() bool { return false }
 func (d *Deck) Macros() bool { return d.vba != 0 }
 
 // unreadTargets counts n actions of a master or of the notes or handout
-// master whose targets are not given: once, as their actions are.
+// master whose targets are not text: once, as their actions are.
 func (d *Deck) unreadTargets(n int) {
 	if n > 0 {
 		if d.unread == nil {
@@ -1068,6 +1077,42 @@ func (d *Deck) unreadTargets(n int) {
 		}
 		d.unread[unit.UnreadActions] += n
 	}
+}
+
+// giveActions keeps what the actions of a master, or of the notes or
+// handout master, would run (read by r) for the stored part: a master is
+// the presentation's, however many slides show it, as go-fast-pdf puts
+// the scripts of the catalog's actions there. A block for each record
+// of an action, each record once.
+func (d *Deck) giveActions(r *slideReader) {
+	for _, b := range r.actions {
+		if b.Loc.Length == 0 || !slices.ContainsFunc(d.actions, func(a actionBlock) bool { return a.Loc == b.Loc }) {
+			d.actions = append(d.actions, b)
+		}
+	}
+}
+
+// recordLoc returns where the record rec is in the PowerPoint Document
+// stream (Config.Stream): its header and body, as bytes of the stream.
+// A record not read from the stream gets no place.
+func (d *Deck) recordLoc(rec officeart.Rec) gofastcore.Location {
+	at := cap(d.data) - cap(rec.Body) - 8
+	if len(rec.Body) == 0 || at < 0 || at+8 >= len(d.data) || &d.data[at+8] != &rec.Body[0] {
+		return gofastcore.Location{}
+	}
+	return gofastcore.Location{Path: d.cfg.Stream, Offset: int64(at), Length: int64(8 + len(rec.Body))}
+}
+
+// extendLoc extends loc, the place of an action's record, to the end of
+// rec, a record of the same link after it in the stream: the place of a
+// link written in several runs runs from the first run's action to the
+// last's.
+func (d *Deck) extendLoc(loc *gofastcore.Location, rec officeart.Rec) {
+	next := d.recordLoc(rec)
+	if loc.Length == 0 || next.Length == 0 || next.Path != loc.Path || next.Offset < loc.Offset {
+		return
+	}
+	loc.Length = max(loc.Length, next.Offset+next.Length-loc.Offset)
 }
 
 // Summary turns what was found while the slides were read into warnings
@@ -1080,12 +1125,16 @@ func (d *Deck) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	}
 	// The actions of the masters are counted once, as their linked
 	// pictures are: a master is one place, however many slides show it.
-	programs := d.programs
+	// What an action would run is read as text, but where its target is
+	// not text (counted in input.unread_content as well).
+	programs, notText := d.programs, d.unread[unit.UnreadActions]
 	for _, t := range tallies {
 		programs += t.Programs
+		notText += t.Unread[unit.UnreadActions]
 	}
 	if programs > 0 {
-		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveAction, programs)}})
+		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{
+			unit.Count(unit.ActiveActionStored, programs-notText), unit.Count(unit.ActiveActionNotText, notText)}})
 	}
 	if len(d.unread) > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: d.unread})
@@ -1237,6 +1286,16 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 		part := stored.NewPart(ctx, index+1)
 		if d.vba != 0 {
 			d.macros(ctx, part)
+		}
+		removed := 0
+		for _, b := range d.actions {
+			if !part.Add(b.Block) {
+				break
+			}
+			removed += b.removed
+		}
+		if removed > 0 {
+			part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(removed))
 		}
 		if d.cfg.Stored != nil {
 			d.cfg.Stored(ctx, part)

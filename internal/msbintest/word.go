@@ -3,6 +3,7 @@ package msbintest
 import (
 	"encoding/binary"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -682,6 +683,11 @@ type Word6Doc struct {
 	// AutoText (fGlsy). Of that block only these, its text's place and
 	// its length are written.
 	Glossary string
+	// GlossaryNames, where set, are the names of the glossary's entries:
+	// its structures that tell them apart (SttbfGlsy and PlcfGlsy, at
+	// 0xA0 and 0xA8 of its block) are written, the text shared among the
+	// entries evenly, the last ending before the text's last character.
+	GlossaryNames []string
 	// Paras are the paragraphs of the text, each with the bytes it
 	// covers (its mark among them) and its changes to the properties of
 	// a paragraph; text they do not cover has none. Fonts are the names
@@ -699,6 +705,77 @@ type Word6Doc struct {
 	// it. The text is then read as UTF-8, and the Len of Runs and Paras
 	// count characters (UTF-16 code units).
 	Wide bool
+	// Macros are WordBasic macros the command table declares (at fcCmds,
+	// 0x118), each with its code after the text. MacroExtras puts a menu
+	// entry and two toolbars (one built in and changed, one of the
+	// template's own) in the table before its strings, as Word places
+	// them. Cmds, where set, is written as the command table in place of
+	// the one Macros make: bytes that may be no such table.
+	Macros      []Word6Macro
+	MacroExtras bool
+	Cmds        []byte
+}
+
+// Word6Macro is a WordBasic macro of a template of Word 6 or 95: its
+// name (none: the table names it nowhere), its description, the key its
+// code is XORed with (0 for none; a macro made execute-only has one),
+// and its code.
+type Word6Macro struct {
+	Name, Desc string
+	Key        byte
+	Code       []byte
+}
+
+// word6Cmds appends the code of the macros to b and returns the command
+// table that declares them: the macros, the menus and toolbars where
+// extras is set, the string table (each named macro's name, then its
+// description, where it has one) and the table of names.
+func word6Cmds(b []byte, macros []Word6Macro, extras bool) ([]byte, []byte) {
+	le := binary.LittleEndian
+	var mcds, strs, names []byte
+	nstr, named := 0, 0
+	str := func(v string) uint16 {
+		strs = Cat(strs, []byte{byte(len(v))}, []byte(v), U16(1))
+		nstr++
+		return uint16(nstr - 1)
+	}
+	for i, m := range macros {
+		at := len(b)
+		b = append(b, m.Code...)
+		ibst := uint16(0x1C + 4*i)
+		name, desc := uint16(0xFFFF), uint16(0xFFFF)
+		if m.Name != "" {
+			name = str(m.Name)
+			if m.Desc != "" {
+				desc = str(m.Desc)
+			}
+			names = Cat(names, U16(ibst), []byte{byte(len(m.Name))}, []byte(strings.ToUpper(m.Name)), []byte{0})
+			named++
+		}
+		mcd := make([]byte, 24)
+		mcd[0], mcd[1] = 0x55, m.Key
+		le.PutUint16(mcd[2:], ibst)
+		le.PutUint16(mcd[4:], name)
+		le.PutUint16(mcd[6:], desc)
+		le.PutUint32(mcd[8:], uint32(at))
+		le.PutUint32(mcd[12:], uint32(len(m.Code)))
+		le.PutUint32(mcd[20:], uint32(at))
+		mcds = append(mcds, mcd...)
+	}
+	t := Cat([]byte{0xFF, 0x01}, U16(uint16(len(macros))), mcds)
+	if extras {
+		// A menu entry: 12 bytes. Toolbars: the sizes of a head (18), of
+		// a button of the template's own toolbar (14) and of a change to
+		// a built-in one (20); a built-in toolbar with one change, the
+		// template's own with two buttons, and its name.
+		t = Cat(t, []byte{0x05}, U16(1), []byte{0x0A, 0, 4, 0, 0, 0, 2, 0, 0x1C, 0, 0xFF, 0xFF})
+		t = Cat(t, []byte{0x12, 0, 0, 6}, U16(18, 14, 20, 2),
+			U16(8), make([]byte, 16), U16(1), make([]byte, 20),
+			U16(0xFFFF), make([]byte, 16), U16(2), make([]byte, 28),
+			[]byte{5}, []byte("Tools"))
+	}
+	t = Cat(t, []byte{0x10}, U16(uint16(2+len(strs))), strs, []byte{0x11}, U16(uint16(named)), names, []byte{0x40})
+	return b, t
 }
 
 // Word6Stream returns the WordDocument stream of a document of Word 6 or
@@ -1021,6 +1098,15 @@ func (d Word6Doc) Stream() []byte {
 		le.PutUint32(b[0x164:], uint32(len(clx)))
 		b = append(b, clx...)
 	}
+	if d.Macros != nil || d.Cmds != nil {
+		t := d.Cmds
+		if t == nil {
+			b, t = word6Cmds(b, d.Macros, d.MacroExtras)
+		}
+		le.PutUint32(b[0x118:], uint32(len(b)))
+		le.PutUint32(b[0x11C:], uint32(len(t)))
+		b = append(b, t...)
+	}
 	if d.Glossary != "" {
 		// A template (fDot) whose glossary document begins at the next
 		// page: a file information block that says it holds only
@@ -1036,6 +1122,26 @@ func (d Word6Doc) Stream() []byte {
 		le.PutUint32(g[0x18:], uint32(len(b)+at))
 		le.PutUint32(g[0x34:], uint32(len(d.Glossary)))
 		b = append(append(b, g...), d.Glossary...)
+		if d.GlossaryNames != nil {
+			start := len(b) - len(g) - len(d.Glossary)
+			var names []byte
+			for _, n := range d.GlossaryNames {
+				names = Cat(names, []byte{byte(len(n))}, []byte(n), []byte{0})
+			}
+			names = Cat(U16(uint16(2+len(names))), names)
+			var cps []uint32
+			last := len(d.Glossary) - 1
+			for i := range d.GlossaryNames {
+				cps = append(cps, uint32(i*last/len(d.GlossaryNames)))
+			}
+			plc := U32(append(cps, uint32(last), uint32(len(d.Glossary)))...)
+			le.PutUint32(b[start+0xA0:], uint32(len(b)))
+			le.PutUint32(b[start+0xA4:], uint32(len(names)))
+			b = append(b, names...)
+			le.PutUint32(b[start+0xA8:], uint32(len(b)))
+			le.PutUint32(b[start+0xAC:], uint32(len(plc)))
+			b = append(b, plc...)
+		}
 	}
 	return b
 }

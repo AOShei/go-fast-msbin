@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -37,11 +38,39 @@ func whole(t testing.TB, e *gofastmsbin.Extractor, path string, o *gofastcore.Op
 	return buf.Bytes(), nil
 }
 
-// streamed is the JSON the command writes a part at a time.
-func streamed(e *gofastmsbin.Extractor, path string, o *gofastcore.Options, indent bool) ([]byte, error) {
+// wholeRendered is the Markdown or text of the document read whole, as
+// the command wrote it before it wrote a part at a time.
+func wholeRendered(e *gofastmsbin.Extractor, path string, o *gofastcore.Options, md bool, render *gofastcore.RenderOptions) ([]byte, error) {
+	doc, err := e.ExtractFile(context.Background(), path, o)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if md {
+		err = doc.WriteMarkdown(&buf, render)
+	} else {
+		err = doc.WriteText(&buf, render)
+	}
+	return buf.Bytes(), err
+}
+
+// streamed is what the command writes a part at a time: JSON, or with
+// render set Markdown (md) or text.
+func streamed(e *gofastmsbin.Extractor, path string, o *gofastcore.Options, indent, md bool, render *gofastcore.RenderOptions) ([]byte, error) {
 	var buf bytes.Buffer
 	w := bufio.NewWriter(&buf)
-	_, _, err := streamFile(context.Background(), e, path, o, newPartWriter(w, indent))
+	open := func(head *gofastcore.Document) gofastcore.PartWriter {
+		switch {
+		case render != nil && md:
+			return gofastcore.NewMarkdownRenderer(w, head, render)
+		case render != nil:
+			return gofastcore.NewTextRenderer(w, head, render)
+		case indent:
+			return gofastcore.NewJSONWriter(w, head, &gofastcore.JSONOptions{Indent: "  "})
+		}
+		return gofastcore.NewJSONWriter(w, head, nil)
+	}
+	_, _, err := streamFile(context.Background(), e, path, o, w, open, func() {})
 	w.Flush()
 	return buf.Bytes(), err
 }
@@ -56,7 +85,37 @@ func sameJSON(t *testing.T, path string, o gofastcore.Options, indent bool) bool
 	}
 	o.Name = filepath.Base(path)
 	a, errA := whole(t, e, path, &o, indent)
-	b, errB := streamed(e, path, &o, indent)
+	b, errB := streamed(e, path, &o, indent, false, nil)
+	return same(t, path, o, fmt.Sprintf("JSON, indent %v", indent), a, b, errA, errB)
+}
+
+// sameRendered checks one file under one set of options as sameJSON
+// does, in Markdown and in text.
+func sameRendered(t *testing.T, path string, o gofastcore.Options, render *gofastcore.RenderOptions) bool {
+	t.Helper()
+	e := &gofastmsbin.Extractor{}
+	o.Child = func(ctx context.Context, name, mime string, r io.ReaderAt, size int64, co *gofastcore.Options) (*gofastcore.Document, error) {
+		return e.Extract(ctx, r, size, co)
+	}
+	o.Name = filepath.Base(path)
+	for _, md := range []bool{true, false} {
+		a, errA := wholeRendered(e, path, &o, md, render)
+		b, errB := streamed(e, path, &o, false, md, render)
+		what := "text"
+		if md {
+			what = "Markdown"
+		}
+		if !same(t, path, o, fmt.Sprintf("%s, %+v", what, *render), a, b, errA, errB) {
+			return false
+		}
+	}
+	return true
+}
+
+// same reports whether a file gives the same bytes read whole (a) and a
+// part at a time (b), or the same error and nothing written.
+func same(t *testing.T, path string, o gofastcore.Options, what string, a, b []byte, errA, errB error) bool {
+	t.Helper()
 	switch {
 	case (errA == nil) != (errB == nil):
 		t.Errorf("%s %+v: read whole: %v; a part at a time: %v", path, o.Limits, errA, errB)
@@ -73,8 +132,8 @@ func sameJSON(t *testing.T, path string, o gofastcore.Options, indent bool) bool
 			i++
 		}
 		from := max(i-80, 0)
-		t.Errorf("%s (workers %d, limits %+v, indent %v): differ at byte %d of %d and %d:\nwhole:    %q\nstreamed: %q",
-			path, o.Workers, o.Limits, indent, i, len(a), len(b), a[from:min(i+80, len(a))], b[from:min(i+80, len(b))])
+		t.Errorf("%s (%s, workers %d, limits %+v): differ at byte %d of %d and %d:\nwhole:    %q\nstreamed: %q",
+			path, what, o.Workers, o.Limits, i, len(a), len(b), a[from:min(i+80, len(a))], b[from:min(i+80, len(b))])
 		return false
 	}
 	return true
@@ -120,6 +179,38 @@ func TestStreamedJSONIsTheDocument(t *testing.T) {
 	}
 }
 
+// renderCases are the render options the Markdown and text written a part
+// at a time are checked with: the defaults, every option, and some kinds
+// and reasons only.
+var renderCases = []*gofastcore.RenderOptions{
+	{},
+	{Furniture: true, Stored: true, PartMarkers: true, LocMarkers: true, Children: true},
+	{Children: true, ExcludeDisplay: gofastcore.DisplayAny, StoredKinds: []string{gofastcore.StoredMacro}},
+}
+
+// The Markdown and text written a part at a time are, byte for byte,
+// those of the document read whole, under every setting that changes
+// what is read.
+func TestStreamedMarkdownIsTheDocument(t *testing.T) {
+	path := sample(t, t.TempDir(), "a.doc")
+	for _, o := range []gofastcore.Options{
+		{},
+		{Workers: 1},
+		{Parts: gofastcore.PartRange{First: 1, Last: 1}},
+		{Parts: gofastcore.PartRange{First: 5, Last: 6}},
+		{Limits: gofastcore.Limits{MaxTextBytes: 20}},
+		{Limits: gofastcore.Limits{MaxDecodedBytes: 10}},
+		{Limits: gofastcore.Limits{MaxDepth: 1}},
+		{Limits: gofastcore.Limits{MaxParts: 1}},
+	} {
+		for _, render := range renderCases {
+			sameRendered(t, path, o, render)
+		}
+	}
+}
+
+// Over the corpus, the JSON written a part at a time is that of the
+// document read whole, and so are the Markdown and text.
 func TestStreamedJSONOverTheCorpus(t *testing.T) {
 	entries, err := msbintest.Corpus(filepath.Join("..", "..", "testdata"))
 	if err != nil {
@@ -140,69 +231,7 @@ func TestStreamedJSONOverTheCorpus(t *testing.T) {
 			o.Workers = 1
 		}
 		sameJSON(t, e.Path, o, i%2 == 1)
-	}
-}
-
-// A part is written a block at a time and a table a row at a time, and
-// is byte for byte what the encoder writes for it: whatever the cells
-// hold, with rows and tables that are empty or absent, and with a text
-// that has in it what marks the place of the blocks or of the rows. One
-// writer writes them all, its buffer reused, with bytes held at its start
-// that it keeps.
-func TestPartIsWrittenAsTheEncoderWritesIt(t *testing.T) {
-	rows := [][]string{
-		{"plain", "with \"quotes\"", `a\b`, "two\nlines", "a\ttab"},
-		{"café", "日本語", "line\u2028separator", "paragraph\u2029separator", "<b>&amp;</b>"},
-		{"not \xff UTF-8", "\x01control", "", "\"rows\": []", `"blocks":[]`},
-		// Longer than the output's buffer: encoded apart, then written.
-		{strings.Repeat("long \"cell\" \xff ", 600), "after"},
-		nil,
-		{},
-		{"one"},
-	}
-	parts := []gofastcore.Part{
-		{Kind: gofastcore.PartSheet, Number: 1, Name: `"blocks": []`, Blocks: []gofastcore.Block{
-			{Kind: gofastcore.KindParagraph, Text: "before\n      \"rows\": []\n    \"blocks\": []", Attrs: map[string]string{"rows": "[]"}},
-			{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: rows, HeaderRows: 1, Merges: []gofastcore.Merge{{Row: 0, Col: 0, RowSpan: 1, ColSpan: 2}},
-				Cells: []gofastcore.CellDetail{{Row: 0, Col: 1, Formula: "=A1"}}}, Loc: gofastcore.Location{Range: "A1:E6"}},
-			{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: [][]string{}}},
-			{Kind: gofastcore.KindTable, Table: &gofastcore.Table{}},
-			{Kind: gofastcore.KindTable, Table: &gofastcore.Table{Rows: [][]string{{"x"}}}, Display: gofastcore.DisplayHidden},
-		}, Warnings: []gofastcore.Warning{{Code: "part.no_text", Severity: gofastcore.SeverityInfo, Message: `"blocks": []`}}},
-		{Kind: gofastcore.PartBody, Number: 2, Blocks: []gofastcore.Block{}},
-		{Kind: gofastcore.PartBody, Number: 3},
-		{Kind: gofastcore.PartSlide, Number: 4, Width: 720, Height: 540, Blocks: []gofastcore.Block{{Kind: gofastcore.KindHeading, Level: 1, Text: "A title"}}},
-	}
-	for _, indent := range []bool{false, true} {
-		var got bytes.Buffer
-		w := bufio.NewWriter(&got)
-		p := newPartWriter(w, indent)
-		const held = "held"
-		for depth := 0; depth < 4; depth++ {
-			for i := range parts {
-				var want bytes.Buffer
-				enc := json.NewEncoder(&want)
-				enc.SetEscapeHTML(false)
-				if indent {
-					enc.SetIndent(strings.Repeat("  ", depth), "  ")
-				}
-				if err := enc.Encode(&parts[i]); err != nil {
-					t.Fatal(err)
-				}
-				got.Reset()
-				p.buf = append(p.buf[:0], held...)
-				if err := p.part(&parts[i], depth, len(held)); err != nil {
-					t.Fatal(err)
-				}
-				w.Flush()
-				if !bytes.Equal(got.Bytes(), v2Form(bytes.TrimSuffix(want.Bytes(), []byte("\n")))) {
-					t.Errorf("part %d, indent %v, depth %d:\n got %s\nwant %s", parts[i].Number, indent, depth, got.Bytes(), want.Bytes())
-				}
-				if string(p.buf[:len(held)]) != held {
-					t.Errorf("part %d, indent %v, depth %d: the bytes held at the start of the buffer are now %q", parts[i].Number, indent, depth, p.buf[:len(held)])
-				}
-			}
-		}
+		sameRendered(t, e.Path, o, renderCases[i%len(renderCases)])
 	}
 }
 
@@ -325,32 +354,5 @@ func TestCommandReadsEmbeddedFiles(t *testing.T) {
 	}
 	if c := doc.Children[2]; len(c.Parts) != 0 || len(c.Warnings) == 0 || c.Warnings[0].Code != gofastcore.WarnChildUnsupported {
 		t.Errorf("the other file: %+v %+v", c.Source, c.Warnings)
-	}
-}
-
-// v2Form gives what encoding/json wrote in the form core's AppendJSON
-// and AppendJSONString write on every toolchain: built by Go 1.26 (or
-// with GOEXPERIMENT=nojsonv2), encoding/json writes a byte that is not
-// UTF-8 as the escape \ufffd, which here becomes U+FFFD itself. The
-// strings of the test hold no backslash before "ufffd".
-func v2Form(b []byte) []byte {
-	return bytes.ReplaceAll(b, []byte(`\ufffd`), []byte("\xef\xbf\xbd"))
-}
-
-// The writer keeps its buffers from one document to the next, unless a
-// document grew one past maxKeptBuffer.
-func TestPartWriterBuffers(t *testing.T) {
-	p := newPartWriter(bufio.NewWriter(&bytes.Buffer{}), false)
-	p.buf = make([]byte, 0, 1<<10)
-	p.cell = make([]byte, 0, 1<<10)
-	p.done()
-	if cap(p.buf) != 1<<10 || cap(p.cell) != 1<<10 {
-		t.Errorf("small buffers dropped: capacities %d and %d", cap(p.buf), cap(p.cell))
-	}
-	p.buf = make([]byte, 0, maxKeptBuffer+1)
-	p.cell = make([]byte, 0, maxKeptBuffer+1)
-	p.done()
-	if p.buf != nil || p.cell != nil {
-		t.Errorf("large buffers kept: capacities %d and %d", cap(p.buf), cap(p.cell))
 	}
 }

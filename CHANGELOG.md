@@ -12,6 +12,7 @@ minor version may change the API.
 - `Open` and `OpenReaderAt` have tests of their own (`TestOpen`, `TestOpenReaderAt`).
 - README: the status line names v0.12.0 on go-fast-core v0.5.0, and the Layout lists every go-fast-core package imported (`blocktext`, `envelope`, `fieldcode`, `inflate`, `oleobject` and `order` were missing).
 - Over the corpus's `.doc` files, JSON with default options: 21 of the 714 dev files change, and only as above (247 code notes gain a name, 3 check boxes give `checked`, drop-down `choices` notes move after their own code and to their field's characters); 7 of the 193 held-out files change, in the same ways only (run and counted, not looked at). No warning changes.
+- **The command writes Markdown and text a part at a time**, as it already wrote JSON: a sheet, a slide or a Word document's body as soon as it is read, so that it holds about one part and not the whole document; the bytes are those of the document read whole. With `-children=separate` a document is still read whole. The command's own JSON part writer is gone: JSON, Markdown and text are written by go-fast-core's `PartWriter` (`JSONWriter`, `Renderer`), the same bytes as before; go-fast-ooxml's command does the same. Over the corpus files of its formats, its output is byte for byte that of the command before: JSON, Markdown and text with the default render options, Markdown and text with `-furniture -stored -part-markers -loc-markers`, JSON and Markdown with `-children=separate`. Needs the go-fast-core release that has `PartWriter`.
 
 ## [0.12.0] - 2026-12-08
 

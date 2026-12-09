@@ -214,6 +214,8 @@ func TestWordFieldTypeNumbers(tt *testing.T) {
 // only jumps inside the document, and a link to a place in it or to a
 // web address runs nothing. Word 6/95 documents count them by the word.
 func TestWordMacroButtonAndScriptLink(tt *testing.T) {
+	// A CONTROL field (0x57) stands for an ActiveX control, counted as
+	// go-fast-rtf counts \objocx.
 	main := []t.DocPara{
 		{Text: "\x13 MACROBUTTON Envoyer Cliquez ici \x15"},
 		{Text: "\x13 BOUTONMACRO Envoyer Cliquez ici \x15"},
@@ -223,6 +225,7 @@ func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 		{Text: "\x13 HYPERLINK \\l \"javascript\" \x14Place\x15"},
 		{Text: "\x13 HYPERLINK \"https://example.org/\" \x14Web\x15"},
 		{Text: "\x13 PAGE \x141\x15"},
+		{Text: "\x13 CONTROL Forms.CommandButton.1 \\s \x14\x15"},
 	}
 	file := func(types []byte) *gofastcore.Document {
 		return mustExtract(tt, wordFileOf(t.DocFile{Main: main, FieldTypes: types}), nil)
@@ -232,14 +235,14 @@ func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 		types []byte
 		want  string
 	}{
-		{"by number", []byte{0x33, 0x33, 0x32, 0x2D, 0x58, 0x58, 0x58, 0x21},
-			"2 fields that run a macro, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:); none of it is run"},
+		{"by number", []byte{0x33, 0x33, 0x32, 0x2D, 0x58, 0x58, 0x58, 0x21, 0x57},
+			"2 fields that run a macro, 1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:); none of it is run"},
 		// The number decides over the word: PAGE's number on a
 		// MACROBUTTON field and on a HYPERLINK field.
-		{"number over word", []byte{0x21, 0x33, 0x32, 0x2D, 0x21, 0x58, 0x58, 0x21},
+		{"number over word", []byte{0x21, 0x33, 0x32, 0x2D, 0x21, 0x58, 0x58, 0x21, 0x21},
 			"1 DDE field, which asks another program for data, 1 field that runs a macro; none of it is run"},
 		{"by word", nil,
-			"1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro; none of it is run"},
+			"1 ActiveX control, 1 DDE field, which asks another program for data, 1 address that runs a script (javascript:, vbscript:), 1 field that runs a macro; none of it is run"},
 	} {
 		doc := file(c.types)
 		if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != c.want {
@@ -273,5 +276,29 @@ func TestWordMacroButtonAndScriptLink(tt *testing.T) {
 	}
 	if !found {
 		tt.Errorf("Word 6: no note with the field's code: %+v", doc.Parts[0].Blocks)
+	}
+}
+
+// A DATABASE field (the result of a query of a database) and an RD field
+// (a file a table of contents or an index takes in) refer outside the
+// document, as an INCLUDETEXT field does. go-fast-core's KnownNumber
+// lists no type number for them, so the first word says it, with the
+// number "not a known type" (0x01) or none.
+func TestWordDatabaseAndRDFields(tt *testing.T) {
+	main := []t.DocPara{
+		{Text: "\x13 DATABASE \\d \"C:\\\\data\\\\orders.mdb\" \\s \"SELECT * FROM Orders\" \x14result\x15"},
+		{Text: "\x13 RD \"chapter2.doc\" \\f \x14\x15"},
+		{Text: "\x13 PAGE \x141\x15"},
+	}
+	for _, types := range [][]byte{nil, {0x01, 0x01, 0x21}} {
+		doc := mustExtract(tt, wordFileOf(t.DocFile{Main: main, FieldTypes: types}), nil)
+		if got, want := externalWarning(doc), "2 references to files or addresses outside the document; nothing was fetched"; got != want {
+			tt.Errorf("types %x: got %q, want %q", types, got, want)
+		}
+	}
+	doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409,
+		Text: "a \x13 DATABASE \\d \"a.mdb\" \x14b\x15.\r"}.Stream()}), nil)
+	if got, want := externalWarning(doc), "1 reference to a file or address outside the document; nothing was fetched"; got != want {
+		tt.Errorf("Word 6: got %q, want %q", got, want)
 	}
 }

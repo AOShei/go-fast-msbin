@@ -207,6 +207,10 @@ var (
 	// A Word HYPERLINK field whose address is javascript: or vbscript:
 	// (go-fast-core's fieldcode.ScriptLink), worded as go-fast-html
 	// words such a link.
+	// A Word CONTROL or HTMLCONTROL field, whose result is an ActiveX
+	// control's object (handed on as an embedded file), worded as
+	// go-fast-rtf words \objocx.
+	ActiveXControl   = gofastcore.Active{One: "ActiveX control", Many: "ActiveX controls"}
 	ActiveScriptLink = gofastcore.Active{One: "address that runs a script (javascript:, vbscript:)", Many: "addresses that run a script (javascript:, vbscript:)"}
 	// The modules of a VBA project a workbook lists among its sheets
 	// where no project is found: not read (UnreadModules).

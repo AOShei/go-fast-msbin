@@ -130,6 +130,7 @@ const (
 	UnreadClips      = "audio or video clip"
 	UnreadTextBoxes5 = "text box of Excel 5/95"
 	UnreadDropDowns  = "drop-down list of a form field (its entries)"
+	UnreadCheckBoxes = "check box of a form field (its state)"
 	// An embedded object that is an equation of Equation Editor or
 	// MathType ("Equation Native") and is not read as text: not a file to
 	// hand on (go-fast-core's oleobject).
@@ -155,6 +156,7 @@ var unreadMany = map[string]string{
 	UnreadClips:         "audio or video clips",
 	UnreadTextBoxes5:    "text boxes of Excel 5/95",
 	UnreadDropDowns:     "drop-down lists of form fields (their entries)",
+	UnreadCheckBoxes:    "check boxes of form fields (their state)",
 	UnreadEquations:     "equations",
 	UnreadComments6:     "comments (Word 6/95)",
 	UnreadHeaders6:      "headers or footers (Word 6/95)",

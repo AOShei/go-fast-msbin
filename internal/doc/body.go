@@ -174,10 +174,9 @@ type reader struct {
 	high     rune // the first half of a surrogate pair
 	dels     []deletion
 	fields   []field
-	deep     deepFields         // the fields nested past maxFieldDepth inside them
-	codes    []fieldCode        // the codes of the fields that ended in it
-	choices  []gofastcore.Block // the entries of drop-down form fields that ended in it
-	inCell   bool               // it is in a table cell: its text is charged with the table
+	deep     deepFields  // the fields nested past maxFieldDepth inside them
+	codes    []fieldCode // the codes of the fields that ended in it
+	inCell   bool        // it is in a table cell: its text is charged with the table
 	// merged says the paragraph is in a cell merged into the one above
 	// it, whose list items Word neither numbers nor shows a label for.
 	merged bool
@@ -825,17 +824,9 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// shows carries as a link: it is no note. An .docx
 					// file keeps a link as an element, not as a field.
 					if code := strings.TrimSpace(string(f.code)); code != "" && hyperlink(f.code) == "" {
-						r.codes = append(r.codes, fieldCode{code: code, from: f.from, to: cp + 1})
-						// A drop-down list of a form: what is chosen is
-						// the field's result, and so is text; the entries
-						// to choose from, in the form field's data, are a
-						// choices note after the field's code, with the
-						// field's name, as go-fast-rtf and go-fast-odf
-						// give theirs. Where its data cannot be read, the
-						// list is counted.
-						if strings.HasPrefix(code, "FORMDROPDOWN") {
-							r.dropDown(&f)
-						}
+						fc := fieldCode{code: code, from: f.from, to: cp + 1}
+						r.formField(&f, code, &fc)
+						r.codes = append(r.codes, fc)
 					}
 				}
 				continue
@@ -997,33 +988,72 @@ func (r *reader) equation(a attrs, id uint32) bool {
 	return true
 }
 
-// dropDown gives the entries of a drop-down form field as a choices note
-// with the field's name, or counts the list where its data cannot be read.
-func (r *reader) dropDown(f *field) {
+// formField reads the data of a form field (FORMTEXT, FORMCHECKBOX,
+// FORMDROPDOWN), as go-fast-ooxml reads w:ffData: the note of its code
+// carries its name in field. What is chosen, or typed, is the field's
+// result, and so is text. A drop-down list's entries follow its code as
+// a choices note, as go-fast-rtf and go-fast-odf give theirs, and a
+// ticked check box as a paragraph "checked", as go-fast-odf gives a form
+// control's state, each with the field's name and at the field's
+// characters. A drop-down list or a check box whose data cannot be read
+// is counted.
+func (r *reader) formField(f *field, code string, fc *fieldCode) {
+	kind := -1
+	switch {
+	case strings.HasPrefix(code, "FORMTEXT"):
+		kind = 0
+	case strings.HasPrefix(code, "FORMCHECKBOX"):
+		kind = 1
+	case strings.HasPrefix(code, "FORMDROPDOWN"):
+		kind = 2
+	default:
+		return
+	}
+	var ff formField
+	ok := false
 	if f.hasFF {
-		if ff, ok := readFormField(r.d.dataStream(), f.ffdata); ok && ff.kind == 2 {
-			var lines []string
-			for _, e := range ff.entries {
-				if e, _ = clean.String([]byte(e), clean.Prose); e != "" {
-					lines = append(lines, e)
-				}
-			}
-			if len(lines) == 0 {
-				return
-			}
-			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: strings.Join(lines, "\n"),
-				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteChoices}}
-			if name, _ := clean.String([]byte(ff.name), clean.Prose); name != "" {
-				b.Attrs[gofastcore.AttrField] = r.lost.Name(name)
-			}
-			r.choices = append(r.choices, b)
-			return
+		ff, ok = readFormField(r.d.dataStream(), f.ffdata)
+	}
+	if ok {
+		if name, _ := clean.String([]byte(ff.name), clean.Prose); name != "" {
+			fc.name = r.lost.Name(name)
 		}
 	}
-	if r.unread == nil {
-		r.unread = map[string]int{}
+	loc := gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}
+	block := func(b gofastcore.Block) {
+		if fc.name != "" {
+			b.Attrs[gofastcore.AttrField] = fc.name
+		}
+		b.Loc = loc
+		fc.form = append(fc.form, b)
 	}
-	r.unread[unit.UnreadDropDowns]++
+	switch {
+	case ok && ff.kind == kind && kind == 2:
+		var lines []string
+		for _, e := range ff.entries {
+			if e, _ = clean.String([]byte(e), clean.Prose); e != "" {
+				lines = append(lines, e)
+			}
+		}
+		if len(lines) > 0 {
+			block(gofastcore.Block{Kind: gofastcore.KindNote, Text: strings.Join(lines, "\n"),
+				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteChoices}})
+		}
+	case ok && ff.kind == kind && kind == 1:
+		if ff.checked {
+			block(gofastcore.Block{Kind: gofastcore.KindParagraph, Text: "checked",
+				Attrs: map[string]string{"control": "checkbox"}})
+		}
+	case kind == 1 || kind == 2:
+		if r.unread == nil {
+			r.unread = map[string]int{}
+		}
+		if kind == 1 {
+			r.unread[unit.UnreadCheckBoxes]++
+		} else {
+			r.unread[unit.UnreadDropDowns]++
+		}
+	}
 }
 
 // isGraph reports whether a field's code embeds a Microsoft Graph chart
@@ -1339,16 +1369,20 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		code, removed := clean.String([]byte(fc.code), clean.Prose)
 		r.removed += removed
 		// Its place: the field, from its begin mark to its end mark, in
-		// however many paragraphs.
-		add(gofastcore.Block{Kind: gofastcore.KindNote, Text: code,
+		// however many paragraphs. A form field's carries its name, and
+		// what its data gives follows it (formField).
+		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: code,
 			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode},
-			Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}})
+			Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}}
+		if fc.name != "" {
+			b.Attrs[gofastcore.AttrField] = fc.name
+		}
+		add(b)
+		for _, b := range fc.form {
+			add(b)
+		}
 	}
 	r.codes = r.codes[:0]
-	for _, b := range r.choices {
-		add(b)
-	}
-	r.choices = r.choices[:0]
 	// Pictures in the line of the text.
 	for _, pic := range r.pics {
 		if b, ok := r.inline(pic.at, pic.include, pic.href); ok {
@@ -1756,4 +1790,8 @@ func (r *reader) label(p *pap, st *style) (marker string, ordered, ok bool) {
 type fieldCode struct {
 	code     string
 	from, to int64
+	// name is a form field's name, and form the blocks its data gives
+	// after its code: a drop-down list's entries, a ticked check box.
+	name string
+	form []gofastcore.Block
 }

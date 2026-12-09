@@ -11,12 +11,22 @@ const maxChoices = 1024
 // formField is what a form field's data says ([MS-DOC] 2.9.78 FFData,
 // in the binary data of a NilPICFAndBinData of the Data stream, 2.9.158):
 // its kind (0 a text box, 1 a check box, 2 a drop-down list), its name,
-// and the entries of a drop-down list.
+// whether a check box is ticked, and the entries of a drop-down list.
 type formField struct {
 	kind    int
 	name    string
+	checked bool
 	entries []string
 }
+
+// resDefault is the state of a check box (FFDataBits.iRes) that says
+// none of its own; the box then has its default state, wDef, as a .docx
+// check box with no w:checked has its w:default (go-fast-ooxml).
+// [MS-DOC] 2.9.79 calls 25 undefined, treated as unchecked; LibreOffice
+// gives wDef: its test file checkbox-radiobutton.doc has a box whose
+// text says it is checked, with iRes 25 and wDef 1, and LibreOffice's
+// HTML export test requires that box checked.
+const resDefault = 25
 
 // readFormField reads the form field data at the given place of the Data
 // stream; ok is false where it is not there or breaks off.
@@ -33,7 +43,9 @@ func readFormField(data []byte, at uint32) (ff formField, ok bool) {
 	if len(b) < 10 || le.Uint32(b) != 0xFFFFFFFF {
 		return ff, false
 	}
-	ff.kind = int(le.Uint16(b[4:]) & 3)
+	bits := le.Uint16(b[4:]) // FFDataBits (2.9.79): iType, then iRes
+	ff.kind = int(bits & 3)
+	res := bits >> 2 & 0x1F
 	b = b[10:] // version, bits, cch, hps
 	// An Xstz: a count of characters, the characters, and a null.
 	xstz := func() (string, bool) {
@@ -61,7 +73,16 @@ func readFormField(data []byte, at uint32) (ff formField, ok bool) {
 		if len(b) < 2 {
 			return ff, false
 		}
-		b = b[2:] // the default state or entry
+		// The default state or entry (wDef): a check box's where its
+		// own state (iRes) is resDefault. A box is ticked where the
+		// state is anything but 0 (unchecked).
+		if ff.kind == 1 {
+			if res == resDefault {
+				res = le.Uint16(b)
+			}
+			ff.checked = res != 0
+		}
+		b = b[2:]
 	}
 	for range 5 { // the format, the help and status texts, the macros
 		if _, ok = xstz(); !ok {

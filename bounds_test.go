@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
@@ -61,4 +62,42 @@ func TestBoundsSaid(tt *testing.T) {
 		shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}}}}
 	doc = mustExtract(tt, deck.bytes(), nil)
 	said("master", doc.Warnings, "places of a master for the date, the footer and the slide's number past 64 were not read")
+}
+
+// A Word document's sections past the bound on their number, and names of
+// its comments' authors past it, are not read, and that is said with how
+// many, as limit.exceeded; Word 6 and 95 too. The sections before it and
+// the names before it are read.
+func TestWordSectionsAndAuthorsBound(tt *testing.T) {
+	const past = 3
+	sections := make([]t.DocSection, 1<<20+past)
+	doc := mustExtract(tt, wordFileOf(t.DocFile{Main: []t.DocPara{{Text: "Text."}}, Sections: sections}), nil)
+	if w, ok := partWarning(doc.Parts[0], gofastcore.WarnLimitExceeded, "sections past 1048576 were not read"); !ok || !strings.Contains(w.Message, "3 sections") || w.Severity != gofastcore.SeverityError {
+		tt.Errorf("sections: %+v", doc.Parts[0].Warnings)
+	}
+
+	doc = mustExtract(tt, wordFileOf(t.DocFile{
+		Main:        []t.DocPara{{Text: "A claim\x05."}},
+		Comments:    []t.DocComment{{Author: "Ada", Text: []t.DocPara{{Text: "\x05 Check this."}}}},
+		MoreAuthors: 1<<20 - 1 + past,
+	}), nil)
+	if w, ok := partWarning(doc.Parts[0], gofastcore.WarnLimitExceeded, "names of comment authors past 1048576 were not read"); !ok || !strings.Contains(w.Message, "3 names") || w.Severity != gofastcore.SeverityError {
+		tt.Errorf("authors: %+v", doc.Parts[0].Warnings)
+	}
+	author := ""
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteComment {
+			author = b.Attrs[gofastcore.AttrAuthor]
+		}
+	}
+	if author != "Ada" {
+		tt.Errorf("the comment's author: %q", author)
+	}
+
+	authors := append([]string{"Ann"}, make([]string, 1<<20-1+past)...)
+	doc = mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": t.Word6Doc{Lid: 0x0409, Text: "Body\x05.\r",
+		Comments: []t.Word6Comment{{At: 4, Text: "c"}}, Authors: authors}.Stream()}), nil)
+	if w, ok := partWarning(doc.Parts[0], gofastcore.WarnLimitExceeded, "names of comment authors past 1048576 were not read"); !ok || !strings.Contains(w.Message, "3 names") {
+		tt.Errorf("Word 6 authors: %+v", doc.Parts[0].Warnings)
+	}
 }

@@ -58,6 +58,7 @@ type File struct {
 	opened      []gofastcore.Warning // warnings about the document known when it was opened
 	projects    [][]string           // the storages that hold a VBA project
 	vba         int                  // VBA projects, said as active content
+	modules     int                  // a workbook's module sheets whose VBA project is not found
 	metaDamaged []string             // the property streams that could not be read to their end
 	wordCharts  map[string]bool      // the objects of a Word document read as charts, by their storages' names
 	custom      []customProp         // the properties the author or a program defined
@@ -204,6 +205,11 @@ func (e *Extractor) open(ctx context.Context, r io.ReaderAt, size int64, opts *g
 	if deck, ok := sess.src.(*ppt.Deck); ok && deck.Macros() && len(f.projects) == 0 {
 		f.vba = 1
 	}
+	if book, ok := sess.src.(*xls.Book); ok && len(f.projects) == 0 {
+		// Modules listed among the sheets with no VBA project found that
+		// holds their code: macros, and code that is not read.
+		f.modules = book.Modules()
+	}
 	f.parts, f.noun = sess.src.Len(), sess.src.Noun()
 	f.stored = sess.src.Stored()
 	return f, nil
@@ -229,11 +235,17 @@ func (f *File) readStored(ctx context.Context, part *stored.Part) {
 
 // fileTally is what the file as a whole holds that is said with what its
 // parts give rise to, each shared code once: its VBA project (active
-// content) and the property streams that could not be read to their end.
+// content), a workbook's module sheets whose project is not found
+// (active content, and unread), and the property streams that could not
+// be read to their end.
 func (f *File) fileTally() *unit.Tally {
 	t := &unit.Tally{Damaged: f.metaDamaged}
 	if f.vba > 0 {
 		t.Active = []gofastcore.Active{unit.Count(unit.ActiveVBA, f.vba)}
+	}
+	if f.modules > 0 {
+		t.Active = append(t.Active, unit.Count(unit.ActiveModules, f.modules))
+		t.Unread = map[string]int{unit.UnreadModules: f.modules}
 	}
 	return t
 }
@@ -671,7 +683,7 @@ func (f *File) tree(ctx context.Context) (_ context.Context, done func()) {
 // on to does not grow with the parts read.
 func (f *File) record(index int, t *unit.Tally) {
 	empty := len(t.Unread) == 0 && len(t.Damaged) == 0 && t.External == 0 && t.Programs == 0 && !t.Macros && !t.Limited &&
-		len(t.Warnings) == 0
+		len(t.Warnings) == 0 && len(t.Active) == 0
 	f.mu.Lock()
 	if empty {
 		delete(f.tallies, index)

@@ -289,15 +289,16 @@ func TestSheetsAndWhatTheyDeclare(tt *testing.T) {
 	if b := doc.Parts[1].Blocks[0]; b.Display != gofastcore.DisplayHidden {
 		tt.Errorf("the blocks of a hidden sheet: %v", b.Display)
 	}
-	// What is not read is said: a dialog sheet. A macro sheet's cells are
-	// read, and it is active content.
+	// What is not read is said: a dialog sheet, and the module of a VBA
+	// project the file does not have (TestModuleSheets). A macro sheet's
+	// cells are read, and it is active content.
 	if len(doc.Parts[3].Blocks) != 0 || len(doc.Parts[5].Blocks) != 0 || len(doc.Parts[4].Blocks) != 1 {
 		tt.Errorf("chart %d, macros %d, dialog %d blocks", len(doc.Parts[3].Blocks), len(doc.Parts[4].Blocks), len(doc.Parts[5].Blocks))
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 dialog sheet" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Message != "1 VBA module sheet (its code), 1 dialog sheet" {
 		tt.Errorf("%+v", doc.Warnings)
 	}
-	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 macro sheet (Excel 4.0 macros) (read as text into the stored part); none of it is run" {
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 VBA module sheet (macros), 1 macro sheet (Excel 4.0 macros) (read as text into the stored part); none of it is run" {
 		tt.Errorf("%+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Parts[6].Warnings, gofastcore.WarnPartNoText); !ok {
@@ -503,6 +504,36 @@ func TestWorkbookWithMacros(tt *testing.T) {
 	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
 	if len(doc.Parts) != 3 || doc.Parts[2].Kind != gofastcore.PartStored || doc.Parts[2].Number != 3 || doc.Parts[2].Blocks[0].Kind != gofastcore.KindCode {
 		tt.Fatalf("%d parts", len(doc.Parts))
+	}
+}
+
+// A module of a VBA project that a workbook lists among its sheets, where
+// the file has no VBA project that can be found, is macros whose code is
+// not read: active content, and unread content. With the project, its
+// code is read into the stored part, and only the project is said.
+func TestModuleSheets(tt *testing.T) {
+	sheets := []t.Sheet{{Name: "One", Records: [][]byte{t.RKInt(0, 0, xfGeneral, 1, false)}}, {Name: "Module1", Kind: 6}, {Name: "Module2", Kind: 6}}
+	for _, five := range []bool{false, true} {
+		name, stream := "Workbook", t.Workbook(styles, sheets...)
+		if five {
+			name, stream = "Book", t.Workbook5([][]byte{t.Font5("Arial"), t.XF5(0, 0)}, t.Sheet{Name: "One", Records: [][]byte{t.Label5(0, 0, 0, "x")}}, sheets[1], sheets[2])
+		}
+		doc := mustExtract(tt, cfbtest.Compound(map[string][]byte{name: stream}), nil)
+		if w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); !ok || w.Severity != gofastcore.SeverityWarning || w.Message != "2 VBA module sheets (their code)" {
+			tt.Errorf("Excel 5/95 %v: %+v", five, doc.Warnings)
+		}
+		if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "2 VBA module sheets (macros); none of it is run" {
+			tt.Errorf("Excel 5/95 %v: %+v", five, doc.Warnings)
+		}
+	}
+	streams := vbatest.VBAStreams("_VBA_PROJECT_CUR/", 1252, vbatest.VBAModule{Name: "Module1", Code: "Sub A()\r\nEnd Sub\r\n"})
+	streams["Workbook"] = t.Workbook(styles, sheets...)
+	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
+		tt.Errorf("%+v", doc.Warnings)
+	}
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "1 VBA project (macros) (read as text into the stored part); none of it is run" {
+		tt.Errorf("%+v", doc.Warnings)
 	}
 }
 

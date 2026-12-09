@@ -602,6 +602,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			}
 			d.linked += r.linked
 			d.programs += r.programs
+			d.unreadTargets(r.targets)
 			// What the bounds left out of a master is the presentation's.
 			d.docLost.Merge(&r.lost)
 		}
@@ -657,6 +658,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	// those of a master are.
 	d.linked += r.linked
 	d.programs += r.programs
+	d.unreadTargets(r.targets)
 	d.docLost.Merge(&r.lost)
 }
 
@@ -684,6 +686,7 @@ func (d *Deck) readPaper(persist uint32, typ uint16) []item {
 	}
 	d.linked += r.linked
 	d.programs += r.programs
+	d.unreadTargets(r.targets)
 	d.docLost.Merge(&r.lost)
 	return out
 }
@@ -1055,6 +1058,17 @@ func (d *Deck) Limited() bool { return false }
 
 // Macros reports whether the presentation holds a VBA project.
 func (d *Deck) Macros() bool { return d.vba != 0 }
+
+// unreadTargets counts n actions of a master or of the notes or handout
+// master whose targets are not given: once, as their actions are.
+func (d *Deck) unreadTargets(n int) {
+	if n > 0 {
+		if d.unread == nil {
+			d.unread = map[string]int{}
+		}
+		d.unread[unit.UnreadActions] += n
+	}
+}
 
 // Summary turns what was found while the slides were read into warnings
 // about the document.

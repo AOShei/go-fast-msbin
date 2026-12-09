@@ -1,6 +1,7 @@
 package gofastmsbin_test
 
 import (
+	"context"
 	"encoding/binary"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-msbin"
 	t "github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
 
@@ -17,6 +19,12 @@ import (
 // box, 2 a drop-down list) and state (FFDataBits.iRes, 2.9.79), with its
 // default state (wDef, for a check box or a list), its name and entries.
 func formFieldData(kind, res, def uint16, name string, entries ...string) []byte {
+	return formFieldMacros(kind, res, def, name, "", "", entries...)
+}
+
+// formFieldMacros is formFieldData with the macros the field runs when
+// it is entered and when it is left.
+func formFieldMacros(kind, res, def uint16, name, entry, exit string, entries ...string) []byte {
 	xstz := func(s string) []byte {
 		u := utf16.Encode([]rune(s))
 		return t.Cat(t.U16(uint16(len(u))), t.U16(u...), t.U16(0))
@@ -27,8 +35,8 @@ func formFieldData(kind, res, def uint16, name string, entries ...string) []byte
 	} else {
 		ff = append(ff, t.U16(def)...)
 	}
-	for range 5 {
-		ff = append(ff, xstz("")...)
+	for _, text := range []string{"", "", "", entry, exit} { // the format, help, status, macros
+		ff = append(ff, xstz(text)...)
 	}
 	if kind == 2 {
 		ff = append(ff, t.U16(0xFFFF, uint16(len(entries)), 0)...)
@@ -174,6 +182,49 @@ func TestWordFormFields(tt *testing.T) {
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
 		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+}
+
+// The macros a form field of a Word document runs when it is entered and
+// when it is left are named on the note of its code (entry_macro,
+// exit_macro), and each is an action that runs a macro, said in
+// input.active_content.
+func TestWordFormFieldMacros(tt *testing.T) {
+	para, data := formParagraph(
+		formCase{"FORMTEXT", "Ada", formFieldMacros(0, 0, 0, "Name", "CheckIn", "CheckOut")},
+		formCase{"FORMCHECKBOX", "", formFieldMacros(1, 1, 0, "Ticked", "", "Recalc")},
+		formCase{"FORMTEXT", "Bo", formFieldData(0, 0, 0, "Plain")},
+	)
+	streams := t.WordStreams(t.DocFile{Styles: docStyles, Main: []t.DocPara{para}})
+	streams["Data"] = data
+	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteField {
+			got = append(got, b.Attrs[gofastcore.AttrField]+" ["+b.Attrs["entry_macro"]+"] ["+b.Attrs["exit_macro"]+"]")
+		}
+	}
+	wantLines(tt, "code notes", got, []string{"Name [CheckIn] [CheckOut]", "Ticked [] [Recalc]", "Plain [] []"})
+	w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent)
+	if !ok || w.Severity != gofastcore.SeverityInfo || !strings.HasPrefix(w.Message, "3 actions that start a program, open a file or run a macro") {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	// Read a part at a time, as the command reads it, the same.
+	f, err := gofastmsbin.OpenBytes(cfbtest.Compound(streams), nil)
+	if err != nil {
+		tt.Fatal(err)
+	}
+	defer f.Close()
+	for _, err := range f.Parts(context.Background()) {
+		if err != nil {
+			tt.Fatal(err)
+		}
+	}
+	if w2, ok := warning(f.Warnings(), gofastcore.WarnInputActiveContent); !ok || w2.Message != w.Message {
+		tt.Errorf("a part at a time: %+v", f.Warnings())
 	}
 }
 

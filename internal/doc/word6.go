@@ -33,7 +33,8 @@ import (
 // characters, which are in a coding of this version's own (word6chp.go),
 // these are read: hidden text, text a tracked change removed, the
 // formatting given as spans, the font (for its code page) and symbols.
-// The numbers of numbered paragraphs are not read.
+// The numbers of numbered paragraphs are read where Word was seen to
+// count them (word6list.go); a template's AutoText is not read.
 
 // Doc6 is a document of Word 6 or 95 opened for reading.
 type Doc6 struct {
@@ -299,8 +300,10 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 // countUnread counts what a document of this version holds and this
 // reader does not read, for input.unread_content: the stories of the
 // headers' text past those its flags account for, that have text;
-// comments that give no text; and comment text where no comment gives
-// any (one comment, at least).
+// comments that give no text; comment text where no comment gives any
+// (one comment, at least); and a template's AutoText (glossary6). The
+// paragraphs given without their numbers are counted as the text is
+// read (Read).
 func (d *Doc6) countUnread() {
 	d.unread = map[string]int{}
 	_, others := d.headerStories()
@@ -354,6 +357,33 @@ func (d *Doc6) countUnread() {
 	if lost > 0 {
 		d.unread[unit.UnreadComments6] = lost
 	}
+	if d.glossary6() {
+		d.unread[unit.UnreadGlossary6] = 1
+	}
+}
+
+// glossary6 reports whether the document is a template that keeps
+// AutoText: it says it is a template (fDot), and at pnNext x 512 in its
+// stream is a file information block of this version that says it holds
+// only AutoText (fGlsy) and has text, as a Word 97 template's glossary
+// document is found (glossary.go). Its entries are not read, and not
+// counted: where each begins and what each is named are not checked
+// here against a template of this version, so the glossary is counted
+// as one.
+func (d *Doc6) glossary6() bool {
+	if le.Uint16(d.stream[10:])&fibDot == 0 {
+		return false
+	}
+	at := int64(le.Uint16(d.stream[8:])) * 512
+	if at == 0 || at+fib6MinLength > int64(len(d.stream)) {
+		return false
+	}
+	g := d.stream[at:]
+	ident, nFib := le.Uint16(g), le.Uint16(g[2:])
+	if ident != 0xA5DC && (nFib < 101 || nFib > 104) {
+		return false
+	}
+	return le.Uint16(g[10:])&fibGlsy != 0 && int32(le.Uint32(g[fib6CcpText:])) > 0
 }
 
 // maxStories6 bounds the stories of the headers and footers looked at.
@@ -439,11 +469,14 @@ type reader6 struct {
 	codeNotes []fieldCode // the codes of the fields that ended in the paragraph being read
 	external  int         // fields that bring in content from outside the document
 	programs  int         // fields that run something
-	seenFtn   int
-	seenEdn   int
-	inNote    bool
-	bt        blocktext.Builder // the text of a paragraph that has hidden text
-	joined    blocktext.Lines   // the paragraphs of a note being joined
+	// unnumbered counts the paragraphs the file says are numbered that
+	// are given without a number (numberedDeclared6).
+	unnumbered int
+	seenFtn    int
+	seenEdn    int
+	inNote     bool
+	bt         blocktext.Builder // the text of a paragraph that has hidden text
+	joined     blocktext.Lines   // the paragraphs of a note being joined
 	// The run of characters being read: the stream offsets it covers,
 	// its changes, and whether a tracked change removed its text.
 	runFrom, runTo int64
@@ -584,7 +617,11 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnPartNoText, "")
 	}
 	part.Finish()
-	return &unit.Result{Part: part, Tally: unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs}}
+	tally := unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs}
+	if r.unnumbered > 0 {
+		tally.Unread = map[string]int{unit.UnreadNumbers6: r.unnumbered}
+	}
+	return &unit.Result{Part: part, Tally: tally}
 }
 
 // undecodable counts n characters the code page cp does not define.
@@ -675,15 +712,17 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	broken := false   // the text before ended at a page break, inside its paragraph
 	// numbered counts the paragraph whose text ends with the mark b at
 	// the stream offset fc, w bytes wide, and returns its number's label,
-	// or "". A page
-	// break inside a paragraph (where the run of its properties goes on,
-	// as it does not past a section's mark) does not end it: the text
-	// after it is the rest of the paragraph, which is counted once, and
-	// an empty text before it is none.
+	// or "". A page break inside a paragraph (where the run of its
+	// properties goes on, as it does not past a section's mark) does not
+	// end it: the text after it is the rest of the paragraph, which is
+	// counted once, and an empty text before it is none. A paragraph of
+	// a note, a comment or a header or footer has no number. One the
+	// file says is numbered and that has none is counted as such
+	// (unnumbered); the mark that ends a table's row is no paragraph.
 	numbered := func(fc, w int64, b byte, text string, inCell bool) string {
 		g, end := d.papxRun6(fc)
 		inside := b == chPage && end != fc+w
-		if r.inNote || inside && text == "" {
+		if inside && text == "" {
 			return ""
 		}
 		rest := broken
@@ -691,7 +730,13 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		if rest {
 			return ""
 		}
-		marker, _ := num.para(d, g, text != "" && !inCell)
+		marker := ""
+		if !r.inNote {
+			marker, _ = num.para(d, g, text != "" && !inCell)
+		}
+		if marker == "" && !ttp6(g) && d.numberedDeclared6(g, d.istd(fc)) {
+			r.unnumbered++
+		}
 		return marker
 	}
 	flush := func() {

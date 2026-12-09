@@ -124,6 +124,7 @@ type Book struct {
 	external    int       // links to other workbooks and files
 	unreadNames int       // defined names whose formulas are not read back
 	macroSheets bool      // the workbook has sheets of macros
+	modules     int       // the modules of the VBA project it lists among its sheets
 	lost        warn.Lost // what the bounds left out of the stored part
 	damaged     []string  // what could not be read to its end
 	docLost     warn.Lost
@@ -338,7 +339,11 @@ func (b *Book) globals() {
 				links.sheets = append(links.sheets, clean.Label(shown))
 			}
 			if ref.kind == dtVBA {
-				continue // a module: its source is read with the VBA project
+				// A module: its source is read with the VBA project, or,
+				// where the file has none that can be found, counted
+				// (Modules).
+				b.modules++
+				continue
 			}
 			b.macroSheets = b.macroSheets || ref.kind == dtMacro
 			if len(b.refs) >= warn.MaxSheets {
@@ -610,6 +615,11 @@ func (b *Book) Stored() int {
 
 // Noun names the parts of a workbook.
 func (b *Book) Noun() string { return "sheets" }
+
+// Modules returns how many modules of a VBA project the workbook lists
+// among its sheets (BoundSheet8 records of type 6): Excel 5/95 lists
+// each module sheet so, and Excel 97 to 2003 keeps listing them.
+func (b *Book) Modules() int { return b.modules }
 
 // Begin starts a pass over the workbook: the limits count from here.
 func (b *Book) Begin() { b.cells.Store(b.cfg.MaxCells) }

@@ -140,6 +140,24 @@ const (
 	// name as a header or footer.
 	UnreadComments6 = "comment (Word 6/95)"
 	UnreadHeaders6  = "header or footer (Word 6/95)"
+	// A paragraph of a Word 6/95 document that the file says is numbered
+	// (an outline level, a heading style's numbers, a numbered list) and
+	// that is given without its number: Word counts the number as it
+	// lays the page out, and how it counts it is not known here.
+	UnreadNumbers6 = "numbered paragraph (its number)"
+	// The glossary document of a Word 6/95 template, which keeps its
+	// AutoText: not read, and counted as one, whatever the number of its
+	// entries.
+	UnreadGlossary6 = "AutoText glossary (Word 6/95)"
+	// The modules of a VBA project that a workbook lists among its
+	// sheets where the file has no VBA project that can be found: their
+	// code is not read.
+	UnreadModules = "VBA module sheet (its code)"
+	// An action of a presentation that starts a program, opens a file or
+	// runs a macro, or an object's verb, and whose target (the macro's
+	// name, the program, the file) is not given: on a shape, or on text
+	// where it is no link.
+	UnreadActions = "action that starts a program, opens a file or runs a macro (what it runs)"
 	// Speaker notes are text: what a notes page shows besides its text
 	// and tables is counted and not read, by the kinds go-fast-ooxml
 	// names, word for word.
@@ -160,6 +178,10 @@ var unreadMany = map[string]string{
 	UnreadEquations:     "equations",
 	UnreadComments6:     "comments (Word 6/95)",
 	UnreadHeaders6:      "headers or footers (Word 6/95)",
+	UnreadNumbers6:      "numbered paragraphs (their numbers)",
+	UnreadModules:       "VBA module sheets (their code)",
+	UnreadActions:       "actions that start a program, open a file or run a macro (what they run)",
+	UnreadGlossary6:     "AutoText glossaries (Word 6/95)",
 	UnreadNotesPictures: "pictures in speaker notes",
 	UnreadNotesCharts:   "charts in speaker notes",
 	UnreadNotesObjects:  "objects in speaker notes",
@@ -173,6 +195,9 @@ var (
 	ActiveMacroSheet = gofastcore.Active{One: "macro sheet (Excel 4.0 macros)", Many: "macro sheets (Excel 4.0 macros)", Stored: true}
 	ActiveAction     = gofastcore.Active{One: "action that starts a program, opens a file or runs a macro", Many: "actions that start a program, open a file or run a macro"}
 	ActiveDDE        = gofastcore.Active{One: "DDE field, which asks another program for data", Many: "DDE fields, which ask another program for data"}
+	// The modules of a VBA project a workbook lists among its sheets
+	// where no project is found: not read (UnreadModules).
+	ActiveModules = gofastcore.Active{One: "VBA module sheet (macros)", Many: "VBA module sheets (macros)"}
 )
 
 // Count returns kind with the count n.

@@ -159,8 +159,8 @@ type reader struct {
 	unread   map[string]int
 	// external counts what refers to files outside the document (fields
 	// that bring in a file, linked pictures); programs, fields that run
-	// a program (DDE).
-	external, programs int
+	// a program (DDE); macros, the macros form fields run.
+	external, programs, macros int
 	// included holds, at the root, the places of the shapes that stand
 	// in the result of an INCLUDEPICTURE field.
 	included map[int64]bool
@@ -259,6 +259,7 @@ func (r *reader) merge(c *reader) {
 	r.removed += c.removed
 	r.external += c.external
 	r.programs += c.programs
+	r.macros += c.macros
 	r.lost.Merge(&c.lost)
 }
 
@@ -995,8 +996,10 @@ func (r *reader) equation(a attrs, id uint32) bool {
 // a choices note, as go-fast-rtf and go-fast-odf give theirs, and a
 // ticked check box as a paragraph "checked", as go-fast-odf gives a form
 // control's state, each with the field's name and at the field's
-// characters. A drop-down list or a check box whose data cannot be read
-// is counted.
+// characters. The macros it runs when it is entered and left are named
+// on the note of its code (AttrEntryMacro, AttrExitMacro), and each is
+// counted as active content. A drop-down list or a check box whose data
+// cannot be read is counted.
 func (r *reader) formField(f *field, code string, fc *fieldCode) {
 	kind := -1
 	switch {
@@ -1017,6 +1020,17 @@ func (r *reader) formField(f *field, code string, fc *fieldCode) {
 	if ok {
 		if name, _ := clean.String([]byte(ff.name), clean.Prose); name != "" {
 			fc.name = r.lost.Name(name)
+		}
+		// The macros it runs: their names on the note of its code, each
+		// an action that runs a macro.
+		for _, m := range [...]struct {
+			from string
+			to   *string
+		}{{ff.entry, &fc.entry}, {ff.exit, &fc.exit}} {
+			if name, _ := clean.String([]byte(m.from), clean.Prose); name != "" {
+				*m.to = r.lost.Name(name)
+				r.macros++
+			}
 		}
 	}
 	loc := gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}
@@ -1376,6 +1390,12 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}}
 		if fc.name != "" {
 			b.Attrs[gofastcore.AttrField] = fc.name
+		}
+		if fc.entry != "" {
+			b.Attrs[AttrEntryMacro] = fc.entry
+		}
+		if fc.exit != "" {
+			b.Attrs[AttrExitMacro] = fc.exit
 		}
 		add(b)
 		for _, b := range fc.form {
@@ -1792,6 +1812,8 @@ type fieldCode struct {
 	from, to int64
 	// name is a form field's name, and form the blocks its data gives
 	// after its code: a drop-down list's entries, a ticked check box.
-	name string
-	form []gofastcore.Block
+	// entry and exit are the macros it runs when it is entered and left.
+	name        string
+	form        []gofastcore.Block
+	entry, exit string
 }

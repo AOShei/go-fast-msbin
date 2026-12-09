@@ -2,6 +2,7 @@ package msbintest
 
 import (
 	"encoding/binary"
+	"strconv"
 	"unicode/utf16"
 )
 
@@ -608,9 +609,21 @@ type Word6Run struct {
 }
 
 // Word6Para is a paragraph of a document of Word 6 or 95: how many
-// bytes of the text, and its changes to the properties of a paragraph.
+// bytes of the text, its changes to the properties of a paragraph, and
+// its style (0, Normal, or one of Word6Doc.Styles).
 type Word6Para struct {
 	Len  int
+	Papx []byte
+	Istd byte
+}
+
+// Word6Style is a paragraph style of a document of Word 6 or 95: which
+// built-in style it is (1 to 9 the headings, 0x0FFE one of the user's),
+// the style it is based on (0x0FFF for none), and its changes to its
+// paragraphs.
+type Word6Style struct {
+	Sti  uint16
+	Base uint16
 	Papx []byte
 }
 
@@ -660,6 +673,15 @@ type Word6Doc struct {
 	// CharStyleChpx is what a character style, the style 1, says of its
 	// characters; it needs StyleChpx.
 	CharStyleChpx []byte
+	// Styles are paragraph styles after Normal (and after the character
+	// style, where there is one): the first is the style 1, or 2.
+	Styles []Word6Style
+	// Glossary, where not empty, makes the document a template (fDot)
+	// that keeps AutoText: the text of its glossary document, whose file
+	// information block is at pnNext x 512 and says it holds only
+	// AutoText (fGlsy). Of that block only these, its text's place and
+	// its length are written.
+	Glossary string
 	// Paras are the paragraphs of the text, each with the bytes it
 	// covers (its mark among them) and its changes to the properties of
 	// a paragraph; text they do not cover has none. Fonts are the names
@@ -926,23 +948,30 @@ func (d Word6Doc) Stream() []byte {
 		}
 		n, top, fc := len(paras), 510, at
 		le.PutUint32(p, uint32(fc))
+		// Paragraphs with the same properties share them, as Word's do.
+		written := map[string]int{}
 		for i, q := range paras {
 			fc += q.Len * width
 			le.PutUint32(p[4*(i+1):], uint32(fc))
-			papx := append([]byte{0, 0}, q.Papx...)
+			papx := append([]byte{q.Istd, 0}, q.Papx...)
 			if len(papx)%2 != 0 {
 				papx = append(papx, 0)
+			}
+			if off, ok := written[string(papx)]; ok {
+				p[4*(n+1)+7*i] = byte(off / 2)
+				continue
 			}
 			top = (top - 1 - len(papx)) &^ 1
 			p[top] = byte(len(papx) / 2)
 			copy(p[top+1:], papx)
 			p[4*(n+1)+7*i] = byte(top / 2)
+			written[string(papx)] = top
 		}
 		p[511] = byte(n)
 		b = append(b, p...)
 		bins(0xC0, pn)
 	}
-	if d.StyleChpx != nil {
+	if d.StyleChpx != nil || d.Styles != nil {
 		// The style sheet: one paragraph style, "Normal", based on none.
 		std := Cat(U16(0, 1|0x0FFF<<4, 2, 0), []byte{6}, []byte("Normal"), []byte{0})
 		if len(std)%2 != 0 {
@@ -960,6 +989,23 @@ func (d Word6Doc) Stream() []byte {
 			std = append(std, Cat(U16(uint16(len(d.CharStyleChpx))), d.CharStyleChpx)...)
 			stsh = Cat(U16(4, 2, 8), stsh[6:], U16(uint16(len(std))), std)
 		}
+		for i, st := range d.Styles {
+			// A paragraph style, "S" and its number: its paragraphs'
+			// changes after its own number, at an even place, and its
+			// characters', none.
+			istd := le.Uint16(stsh[2:])
+			name := "S" + strconv.Itoa(i+1)
+			std := Cat(U16(st.Sti, 1|st.Base<<4, 2, 0), []byte{byte(len(name))}, []byte(name), []byte{0})
+			if len(std)%2 != 0 {
+				std = append(std, 0)
+			}
+			std = append(std, Cat(U16(uint16(2+len(st.Papx)), istd), st.Papx)...)
+			if len(std)%2 != 0 {
+				std = append(std, 0)
+			}
+			std = append(std, U16(0)...)
+			stsh = Cat(U16(4, istd+1, 8), stsh[6:], U16(uint16(len(std))), std)
+		}
 		le.PutUint32(b[0x60:], uint32(len(b)))
 		le.PutUint32(b[0x64:], uint32(len(stsh)))
 		b = append(b, stsh...)
@@ -974,6 +1020,22 @@ func (d Word6Doc) Stream() []byte {
 		le.PutUint32(b[0x160:], uint32(len(b)))
 		le.PutUint32(b[0x164:], uint32(len(clx)))
 		b = append(b, clx...)
+	}
+	if d.Glossary != "" {
+		// A template (fDot) whose glossary document begins at the next
+		// page: a file information block that says it holds only
+		// AutoText (fGlsy), with its text after it.
+		pn := page()
+		le.PutUint16(b[8:], uint16(pn))
+		le.PutUint16(b[10:], le.Uint16(b[10:])|0x0001)
+		g := make([]byte, at)
+		le.PutUint16(g, 0xA5DC)
+		le.PutUint16(g[2:], 104)
+		le.PutUint16(g[6:], lid)
+		le.PutUint16(g[10:], 0x0002)
+		le.PutUint32(g[0x18:], uint32(len(b)+at))
+		le.PutUint32(g[0x34:], uint32(len(d.Glossary)))
+		b = append(append(b, g...), d.Glossary...)
 	}
 	return b
 }

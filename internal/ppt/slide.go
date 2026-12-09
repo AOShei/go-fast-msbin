@@ -107,11 +107,14 @@ type slideReader struct {
 	unmapped int               // characters of equations that Unicode has nothing for
 	sawImage bool
 	budget   bool
-	programs int            // actions that start a program, open a file or run a macro
-	unread   map[string]int // content of kinds that are not read, by kind
-	linked   int            // pictures linked to files outside the presentation
-	onNotes  bool           // the shapes being read are a notes page's
-	onPaper  bool           // the shapes being read are the notes master's
+	programs int // actions that start a program, open a file or run a macro
+	// targets counts those of them whose target (the macro's name, the
+	// program, the file, an object's verb) is not given: unread content.
+	targets int
+	unread  map[string]int // content of kinds that are not read, by kind
+	linked  int            // pictures linked to files outside the presentation
+	onNotes bool           // the shapes being read are a notes page's
+	onPaper bool           // the shapes being read are the notes master's
 	// The working space of arrange, kept from one call to the next.
 	units, members []order.Item
 	order          []int
@@ -201,16 +204,23 @@ func (s *slideReader) text(recs []byte, it *item) {
 	// same, is one, as go-fast-ooxml counts consecutive runs with the
 	// same action and target as one. pending is the action read and not
 	// yet counted, last the active link counted last.
+	// An active action that is no link to an address (one that runs a
+	// macro or a program, or an object's verb) gives no target: it is
+	// counted as unread content too.
 	var pending, last struct {
 		key    string // the records of the action
 		to     int    // where its range ends
 		active bool
+		unread bool
 		set    bool
 	}
 	count := func(from, to int) {
 		if pending.set && pending.active {
 			if !last.set || last.key != pending.key || last.to != from || from < 0 {
 				s.programs++
+				if pending.unread {
+					s.targets++
+				}
 			}
 			last = pending
 			last.to, last.set = to, from >= 0
@@ -278,8 +288,9 @@ func (s *slideReader) text(recs []byte, it *item) {
 		case rtInteractiveInfo:
 			count(-1, -1) // an action with no range of its own
 			var active bool
-			href, active = s.action(r)
-			pending.key, pending.active, pending.set = string(r.Body), active, true
+			var act byte
+			href, active, act = s.action(r)
+			pending.key, pending.active, pending.unread, pending.set = string(r.Body), active, active && act != actionHyperlink, true
 		case rtTxInteractiveInfo:
 			if len(r.Body) >= 8 {
 				count(int(int32(le.Uint32(r.Body))), int(int32(le.Uint32(r.Body[4:]))))
@@ -471,9 +482,9 @@ func (s *slideReader) text(recs []byte, it *item) {
 // or of the notes master whose fields the page fills in. Its actions were
 // counted when the master was read, once.
 func (s *slideReader) textAgain(recs []byte, it *item) {
-	n := s.programs
+	n, m := s.programs, s.targets
 	s.text(recs, it)
-	s.programs = n
+	s.programs, s.targets = n, m
 }
 
 // The kinds of link (hyperlinkType, [MS-PPT] 2.13.17 LinkToEnum) of an
@@ -501,17 +512,31 @@ func inPresentation(linkTo byte) bool {
 	return false
 }
 
+// The actions of InteractiveInfoAtom that are read ([MS-PPT]
+// InteractiveInfoActionEnum).
+const (
+	actionMacro     = 0x01 // II_MacroAction: a macro is run
+	actionProgram   = 0x02 // II_RunProgramAction: a program is run
+	actionHyperlink = 0x04 // II_HyperlinkAction: a link is followed
+	actionOLE       = 0x05 // II_OLEAction: a verb of an embedded object is run
+)
+
 // action reads what a click does (InteractiveInfoAtom, [MS-PPT] 2.8.14):
 // it says whether it starts a program, opens a file or runs a macro
 // (active: the caller counts it), and returns the address of one that
-// follows a link, one that opens a file among them.
-func (s *slideReader) action(r officeart.Rec) (href string, active bool) {
+// follows a link, one that opens a file among them, and the action. An
+// object's verb (open it, edit it, play it) is run by the program that
+// made the object, and so is active content, as go-fast-ooxml counts
+// ppaction://ole. The name of a macro or a program (MacroNameAtom) is
+// not given.
+func (s *slideReader) action(r officeart.Rec) (href string, active bool, act byte) {
 	officeart.Walk(r.Body, func(c officeart.Rec, _ int) bool {
 		if c.Type == rtInteractiveInfoAtom && len(c.Body) >= 9 {
-			switch c.Body[8] {
-			case 1, 2:
+			act = c.Body[8]
+			switch act {
+			case actionMacro, actionProgram, actionOLE:
 				active = true
-			case 4:
+			case actionHyperlink:
 				switch {
 				case len(c.Body) < 13:
 					href = s.d.links[le.Uint32(c.Body[4:])]
@@ -526,7 +551,7 @@ func (s *slideReader) action(r officeart.Rec) (href string, active bool) {
 		}
 		return true
 	})
-	return href, active
+	return href, active, act
 }
 
 // charRuns reads the character runs of a StyleTextPropAtom, which follow
@@ -860,7 +885,7 @@ func (s *slideReader) shapes(drawing []byte) []item {
 								// a click, the mouse passing over it, or
 								// both do one, as go-fast-ooxml counts
 								// it.
-								href, active := s.action(p)
+								href, active, _ := s.action(p)
 								shapeActive = shapeActive || active
 								if p.Inst == 0 {
 									clicked = true
@@ -886,7 +911,10 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					return true
 				})
 				if shapeActive {
+					// The shape gives no address of an action that is
+					// active content: its target is not given.
 					s.programs++
+					s.targets++
 				}
 				if isGroup {
 					// The group's own shape: where the group is, and
@@ -1334,6 +1362,12 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.UnmappedEquation(s.unmapped))
 	}
 	part.Finish()
+	if s.targets > 0 {
+		if s.unread == nil {
+			s.unread = map[string]int{}
+		}
+		s.unread[unit.UnreadActions] += s.targets
+	}
 	return &unit.Result{Part: part, Tally: unit.Tally{Limited: s.cut || s.budget || capped, Programs: s.programs, External: s.linked, Damaged: s.damaged, Unread: s.unread}}
 }
 

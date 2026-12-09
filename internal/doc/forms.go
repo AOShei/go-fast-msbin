@@ -4,6 +4,17 @@ import (
 	"unicode/utf16"
 )
 
+// The keys of the note of a form field's code that name the macros the
+// field runs when it is entered and when it is left (FFData's
+// xstzEntryMcr and xstzExitMcr): the instruction to run something, given
+// as text, as a field's code is. go-fast-ooxml (w:entryMacro,
+// w:exitMacro) and go-fast-rtf (\ffentrymcr, \ffexitmcr) give theirs
+// under the same keys.
+const (
+	AttrEntryMacro = "entry_macro"
+	AttrExitMacro  = "exit_macro"
+)
+
 // maxChoices bounds the entries of a drop-down form field read (Word
 // allows 25).
 const maxChoices = 1024
@@ -11,12 +22,15 @@ const maxChoices = 1024
 // formField is what a form field's data says ([MS-DOC] 2.9.78 FFData,
 // in the binary data of a NilPICFAndBinData of the Data stream, 2.9.158):
 // its kind (0 a text box, 1 a check box, 2 a drop-down list), its name,
-// whether a check box is ticked, and the entries of a drop-down list.
+// whether a check box is ticked, the macros Word runs when the field is
+// entered and when it is left (xstzEntryMcr, xstzExitMcr), and the
+// entries of a drop-down list.
 type formField struct {
-	kind    int
-	name    string
-	checked bool
-	entries []string
+	kind        int
+	name        string
+	checked     bool
+	entry, exit string
+	entries     []string
 }
 
 // resDefault is the state of a check box (FFDataBits.iRes) that says
@@ -84,11 +98,13 @@ func readFormField(data []byte, at uint32) (ff formField, ok bool) {
 		}
 		b = b[2:]
 	}
-	for range 5 { // the format, the help and status texts, the macros
-		if _, ok = xstz(); !ok {
+	var texts [5]string // the format, the help and status texts, the macros
+	for i := range texts {
+		if texts[i], ok = xstz(); !ok {
 			return ff, false
 		}
 	}
+	ff.entry, ff.exit = texts[3], texts[4]
 	if ff.kind != 2 {
 		return ff, true
 	}

@@ -469,6 +469,38 @@ func TestOpenFileAction(tt *testing.T) {
 	}
 }
 
+// An action that is active content and gives no target as text is
+// counted in input.unread_content too: one that runs a macro or a
+// program (the name in its MacroNameAtom is not given), an object's verb
+// (II_OLEAction, active content as go-fast-ooxml counts ppaction://ole),
+// and any active action of a shape, whose address is not given. A link
+// of a range of text that opens a file gives its address as the link's,
+// and is active content only.
+func TestActionTargetsUnread(tt *testing.T) {
+	text := "Open the report or run the macro"
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(1, "report.doc"), t.PPTHyperlink(2, "https://example.com/"))},
+		slides: []pptSlide{{
+			shapes: [][]byte{
+				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Text: t.PPTText(4, text,
+					t.PPTLinkTo(1, 4, 0x0A, 9, 15), t.PPTLinkTo(0, 1, 0, 27, 32))}.Bytes(),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 600, Text: t.PPTText(4, "Run the tool"), Data: t.PPTClick(0, 2, 0)}.Bytes(),
+				t.PPTShape{Top: 700, Left: 100, Right: 900, Bottom: 900, Text: t.PPTText(4, "Play it"), Data: t.PPTClick(0, 5, 0)}.Bytes(),
+				t.PPTShape{Top: 1000, Left: 100, Right: 900, Bottom: 1200, Text: t.PPTText(4, "The site"), Data: t.PPTClick(2, 4, 0x08)}.Bytes(),
+			},
+			layout: 1,
+		}},
+	}
+	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true})
+	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok || w.Message != "4 actions that start a program, open a file or run a macro; none of it is run" {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+	w, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent)
+	if !ok || w.Severity != gofastcore.SeverityWarning || w.Message != "3 actions that start a program, open a file or run a macro (what they run)" {
+		tt.Errorf("warnings: %+v", doc.Warnings)
+	}
+}
+
 // What a master holds of its own is on every slide that follows it, at
 // its head or its foot; the date, the footer and the number of the slide
 // are shown where the presentation says, in the master's words.

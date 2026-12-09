@@ -214,6 +214,17 @@ func PPTClick(id uint32, action, linkTo byte) []byte {
 	return PPTContainer(PPTInteractive, 0, info)
 }
 
+// PPTRun is what a click does that runs something: action 1 runs a
+// macro and 2 a program, named (where named is set) by name in the
+// action's MacroNameAtom; 5 runs the verb verb of an embedded object.
+func PPTRun(action, verb byte, name string, named bool) []byte {
+	info := PPTAtom(0x0FF3, 0, Cat(U32(0, 0), []byte{action, verb, 0, 0, 0, 0, 0, 0})...)
+	if !named {
+		return PPTContainer(PPTInteractive, 0, info)
+	}
+	return PPTContainer(PPTInteractive, 0, info, PPTCString(2, name))
+}
+
 // PPTHyperlink is an entry of the links: its number and where it leads.
 func PPTHyperlink(id uint32, target string) []byte {
 	return PPTContainer(PPTExHyperlink, 0, PPTAtom(0x0FD3, 0, U32(id)...), PPTCString(0, target), PPTCString(1, target))

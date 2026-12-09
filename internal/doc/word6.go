@@ -310,7 +310,7 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 // reader does not read, for input.unread_content: the stories of the
 // headers' text past those its flags account for, that have text;
 // comments that give no text; comment text where no comment gives any
-// (one comment, at least); and a template's AutoText (glossary6). The
+// (one comment, at least, where the comments' story has text); and a template's AutoText (glossary6). The
 // paragraphs given without their numbers are counted as the text is
 // read (Read).
 func (d *Doc6) countUnread() {
@@ -334,7 +334,9 @@ func (d *Doc6) countUnread() {
 	}
 	// Comments that give no text, as read; where none does, the
 	// references are not to be trusted, and what is known is that there
-	// is comment text, if there is.
+	// is comment text, if there is: if the comments' story has text. A
+	// story of its last mark alone, which Word writes for a document with
+	// no comments, has none.
 	lost := 0
 	base := d.ccpText + d.ccpFtn + d.ccpHdd
 	for i := range d.atn.refs {
@@ -359,8 +361,11 @@ func (d *Doc6) countUnread() {
 	}
 	if lost == len(d.atn.refs) {
 		lost = 0
-		if d.ccpAtn > 0 {
-			lost = 1
+		for _, b := range r.story(base, base+d.ccpAtn) {
+			if b.Text != "" {
+				lost = 1
+				break
+			}
 		}
 	}
 	if lost > 0 {

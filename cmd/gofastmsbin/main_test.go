@@ -16,6 +16,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 	"github.com/go-fast-docs/go-fast-core/vba/vbatest"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 	"github.com/go-fast-docs/go-fast-msbin"
 	"github.com/go-fast-docs/go-fast-msbin/internal/msbintest"
 )
@@ -296,12 +297,19 @@ func TestCommand(t *testing.T) {
 // here as the zip package it is.
 func docx(t *testing.T, text string) []byte {
 	t.Helper()
+	return docxOf(t, `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>`+text+`</w:t></w:r></w:p></w:body></w:document>`)
+}
+
+// docxOf is a small Word document whose body part is document, as
+// written.
+func docxOf(t *testing.T, document string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	for name, body := range map[string]string{
 		"[Content_Types].xml": `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
 		"_rels/.rels":         `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
-		"word/document.xml":   `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>` + text + `</w:t></w:r></w:p></w:body></w:document>`,
+		"word/document.xml":   document,
 	} {
 		w, err := z.Create(name)
 		if err != nil {
@@ -354,5 +362,62 @@ func TestCommandReadsEmbeddedFiles(t *testing.T) {
 	}
 	if c := doc.Children[2]; len(c.Parts) != 0 || len(c.Warnings) == 0 || c.Warnings[0].Code != gofastcore.WarnChildUnsupported {
 		t.Errorf("the other file: %+v %+v", c.Source, c.Warnings)
+	}
+}
+
+// An Office Open XML file embedded in a document is read past a document
+// type declaration in its body, and says so: one before the root element
+// that declares an entity (an internal subset) is passed over, and its
+// entity is not expanded; one out of place, inside the root element, is
+// passed over where it is and counted as XML that breaks a rule. Both
+// are input.repaired in go-fast-core's words. With go-fast-ooxml v0.14.0
+// (go-fast-core v0.6.1) the body stopped at the declaration, with no
+// warning: the first file gave no text, the second its first paragraph.
+func TestCommandReadsEmbeddedFilesPastADoctype(t *testing.T) {
+	const w = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+	streams := msbintest.WordStreams(msbintest.DocFile{Main: []msbintest.DocPara{{Text: "The outer document."}}})
+	streams["ObjectPool/_1000000001/Package"] = docxOf(t, `<?xml version="1.0"?><!DOCTYPE w:document [<!ENTITY e "expanded">]><w:document `+w+`><w:body><w:p><w:r><w:t>Before &e; after.</w:t></w:r></w:p><w:p><w:r><w:t>The second paragraph.</w:t></w:r></w:p></w:body></w:document>`)
+	streams["ObjectPool/_1000000002/Package"] = docxOf(t, `<?xml version="1.0"?><w:document `+w+`><w:body><w:p><w:r><w:t>The first paragraph.</w:t></w:r></w:p><!DOCTYPE w:document><w:p><w:r><w:t>The second paragraph.</w:t></w:r></w:p></w:body></w:document>`)
+	path := filepath.Join(t.TempDir(), "outer.doc")
+	if err := os.WriteFile(path, cfbtest.Compound(streams), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if status := run(context.Background(), []string{"-quiet", path}, &out, &errs); status != 0 {
+		t.Fatalf("status %d: %s", status, errs.String())
+	}
+	var doc gofastcore.Document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Children) != 2 {
+		t.Fatalf("%d children", len(doc.Children))
+	}
+	for i, c := range []struct{ first, repaired string }{
+		{"Before &e; after.", xmlscan.InternalSubsetMessage(1)},
+		{"The first paragraph.", "out of place"},
+	} {
+		d := doc.Children[i]
+		var texts []string
+		for _, p := range d.Parts {
+			for _, b := range p.Blocks {
+				texts = append(texts, b.Text)
+			}
+		}
+		if want := []string{c.first, "The second paragraph."}; fmt.Sprint(texts) != fmt.Sprint(want) {
+			t.Errorf("child %d: text %q, want %q (warnings %+v)", i+1, texts, want, d.Warnings)
+		}
+		repaired := false
+		for _, w := range d.Warnings {
+			if w.Code == gofastcore.WarnPartFailed {
+				t.Errorf("child %d: %+v", i+1, w)
+			}
+			if w.Code == gofastcore.WarnInputRepaired && strings.Contains(w.Message, c.repaired) {
+				repaired = true
+			}
+		}
+		if !repaired {
+			t.Errorf("child %d: no input.repaired saying %q: %+v", i+1, c.repaired, d.Warnings)
+		}
 	}
 }

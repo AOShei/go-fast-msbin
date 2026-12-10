@@ -12,8 +12,8 @@ import (
 type Entry struct {
 	Name    string `json:"name"`
 	Format  string `json:"format"`
-	Set     string `json:"set"` // dev or heldout
-	Path    string `json:"path"`
+	Set     string `json:"set"`  // dev or heldout
+	Path    string `json:"path"` // below testdata, in its set's tree: corpus/dev/<name> or corpus/heldout/<name>
 	URL     string `json:"url"`
 	SHA256  string `json:"sha256"`
 	Size    int64  `json:"size"`

@@ -6,7 +6,11 @@ Office 97 to 2003 (and older), from public sources. The files are not
 committed; the manifest lists each one by URL and SHA-256, and this script
 downloads them into testdata/corpus/. The manifest is one file per set,
 testdata/corpus-dev.json and testdata/corpus-heldout.json, so that reading
-the development files' entries never shows a held-out file's name.
+the development files' entries never shows a held-out file's name, and the
+files are in one tree per set, testdata/corpus/dev/<source>/ and
+testdata/corpus/heldout/<source>/, so that listing the development files
+never shows one either. A file still where it was before the corpus was
+split by set (testdata/corpus/<source>/) is moved into its set's tree.
 
   python3 testdata/fetch.py            download what the manifest lists
                                        (both sets) and check each hash
@@ -290,10 +294,16 @@ def which_set(digest):
     return "heldout" if int(digest[:8], 16) % 5 == 0 else "dev"
 
 
-def entry(name, path, url, data, licence):
-    ext = path.rsplit(".", 1)[-1].lower()
+def entry(name, url, data, licence, which=None):
+    """The manifest entry of a file, which is stored in its set's tree:
+    corpus/dev/<name> or corpus/heldout/<name>. The set is the one its hash
+    gives, or which where that is given."""
+    ext = name.rsplit(".", 1)[-1].lower()
     digest = hashlib.sha256(data).hexdigest()
-    return {"name": name, "format": FORMATS[ext], "set": which_set(digest), "path": path, "url": url,
+    which = which or which_set(digest)
+    path = f"corpus/{which}/{name}"
+    store(path, data)
+    return {"name": name, "format": FORMATS[ext], "set": which, "path": path, "url": url,
             "sha256": digest, "size": len(data), "licence": licence}
 
 
@@ -340,12 +350,10 @@ def build_github(name, repo, commit, licence, directories):
         except Exception as e:
             print(f"  skipped {p}: {e}", file=sys.stderr)
             return None
-        path = f"corpus/{name}/" + p
         plain = unscramble(data) if name == "libreoffice" else None
-        e = entry(f"{name}/" + p, path, url, plain or data, licence)
+        e = entry(f"{name}/" + p, url, plain or data, licence)
         if plain:
             e["unscrambled"] = True
-        store(path, plain or data)
         return e
 
     return [e for e in parallel(one, wanted) if e]
@@ -385,10 +393,8 @@ def build_govuk():
             if data[:8] != COMPOUND:
                 return None  # an error page, or a file of another format under this name
             digest = hashlib.sha256(data).hexdigest()
-            path = f"corpus/govuk/{digest[:16]}.{ext}"
-            store(path, data)
             licence = "Open Government Licence v3.0 (data.gov.uk" + (f"; publisher: {publisher}" if publisher else "") + ")"
-            return entry(f"govuk/{digest[:16]}.{ext}", path, url, data, licence)
+            return entry(f"govuk/{digest[:16]}.{ext}", url, data, licence)
 
         got, hashes = [], set()
         for e in parallel(one, candidates):
@@ -416,9 +422,7 @@ def build_govdocs():
                 return None
             if data[:8] != COMPOUND:
                 return None  # a file of another format under this name
-            path = "corpus/govdocs/" + info.filename
-            store(path, data)
-            e = entry("govdocs/" + info.filename, path, url, data, GOVDOCS_LICENCE)
+            e = entry("govdocs/" + info.filename, url, data, GOVDOCS_LICENCE)
             e["member"] = info.filename
             return e
 
@@ -440,10 +444,7 @@ def build_mslib():
             except Exception as e:
                 print(f"  skipped {note}/{name}: {e}", file=sys.stderr)
                 continue
-            path = f"corpus/mslib/{note}/{name}"
-            store(path, data)
-            e = entry(f"mslib/{note}/{name}", path, url, data, MSLIB_LICENCE.format(note, year))
-            e["set"] = "dev"
+            e = entry(f"mslib/{note}/{name}", url, data, MSLIB_LICENCE.format(note, year), "dev")
             e["member"] = name
             out.append(e)
     print(f"mslib: {len(out)} files from {len(MSLIB)} application notes", flush=True)
@@ -458,11 +459,7 @@ def build_wolfram():
         except Exception as e:
             print(f"  skipped {name}: {e}", file=sys.stderr)
             continue
-        path = f"corpus/wolfram/{name}"
-        store(path, data)
-        e = entry(f"wolfram/{name}", path, url, data, licence)
-        e["set"] = "dev"
-        out.append(e)
+        out.append(entry(f"wolfram/{name}", url, data, licence, "dev"))
     print(f"wolfram: {len(out)} files", flush=True)
     return out
 
@@ -483,11 +480,12 @@ def rebuild():
             seen.add(e["sha256"])
             unique.append(e)
     kept = {e["path"] for e in unique}
-    for base, _, files in os.walk(os.path.join(HERE, "corpus")):
-        for f in files:
-            rel = os.path.relpath(os.path.join(base, f), HERE).replace(os.sep, "/")
-            if rel not in kept:
-                os.remove(os.path.join(base, f))
+    for which in MANIFESTS:
+        for base, _, files in os.walk(os.path.join(HERE, "corpus", which)):
+            for f in files:
+                rel = os.path.relpath(os.path.join(base, f), HERE).replace(os.sep, "/")
+                if rel not in kept:
+                    os.remove(os.path.join(base, f))
     for which, path in MANIFESTS.items():
         with open(path, "w", encoding="utf-8") as f:
             json.dump([e for e in unique if e["set"] == which], f, ensure_ascii=False, indent=1)
@@ -509,12 +507,23 @@ def fetch():
                     directories[url] = {i.filename: i for i in z.infolist()}
             return directories[url]
 
+    def same(path, e):
+        if not os.path.isfile(path):
+            return False
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest() == e["sha256"]
+
     def one(e):
         full = os.path.join(HERE, e["path"])
-        if os.path.exists(full):
-            with open(full, "rb") as f:
-                if hashlib.sha256(f.read()).hexdigest() == e["sha256"]:
-                    return "present"
+        if same(full, e):
+            return "present"
+        # Where the corpus was fetched before it was split by set, the
+        # file is at corpus/<name>: it is moved into its set's tree.
+        old = os.path.join(HERE, "corpus", e["name"])
+        if same(old, e):
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            os.replace(old, full)
+            return "moved"
         try:
             if "member" in e:
                 data = member(e["url"], directory(e["url"])[e["member"]])
@@ -532,7 +541,7 @@ def fetch():
         return "downloaded"
 
     results = parallel(one, manifest)
-    for status in ("present", "downloaded", "unavailable", "changed"):
+    for status in ("present", "moved", "downloaded", "unavailable", "changed"):
         print(f"{status}: {results.count(status)}")
 
 

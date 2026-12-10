@@ -5,6 +5,10 @@ What changes for someone who uses the library. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0 a
 minor version may change the API.
 
+## Unreleased
+
+- **The corpus files are in one tree per set**: `testdata/corpus/dev/<source>/` and `testdata/corpus/heldout/<source>/` in place of `testdata/corpus/<source>/`, so that listing the development files never shows a held-out file's name. Each manifest entry's `path` names the file in its set's tree (`corpus/dev/...` or `corpus/heldout/...`); nothing else in an entry changes, and the tests and scripts, which open a file by its `path`, read the same files. `testdata/fetch.py` stores each file in its set's tree, and moves a file it finds where it was before into its tree (counted as `moved`).
+
 ## [0.13.0] - 2026-12-10
 
 - **Pins go-fast-core v0.6.4 and go-fast-ooxml v0.15.0.** This library reads no XML itself; the command reads an Office Open XML file embedded in a document with go-fast-ooxml, which now reads a part past a document type declaration and says so. One that declares anything (an internal subset), before the root element, is passed over with `input.repaired` in go-fast-core's words (`xmlscan.InternalSubsetMessage`), and nothing it declares is read; one out of place, inside the root element or after another, is passed over where it is and counted as XML that breaks a rule, also `input.repaired`. With go-fast-ooxml v0.14.0 the part stopped at the declaration, with no warning: an embedded Word document lost its body from there. `TestCommandReadsEmbeddedFilesPastADoctype`. Over the corpus with the command, JSON and default options, against the main branch: no output changes, of the 2,035 dev files and of the 515 held-out files (run and counted, not looked at).

@@ -132,34 +132,37 @@ type slideRef struct {
 
 // Deck is a presentation opened for reading a slide at a time.
 type Deck struct {
-	data             []byte
-	opts             *gofastcore.Options
-	cfg              Config
-	persist          map[uint32]uint32 // where each object is in the stream
-	actions          []actionBlock     // what the actions of the masters would run (giveActions)
-	slides           []slideRef
-	masterRefs       []slideRef
-	notes            map[uint32]uint32 // the persist number of each notes page, by its number
-	width            float64           // of a slide, in points
-	height           float64
-	store            []officeart.StoreEntry
-	objects          []uint32 // the persist numbers of the storages of embedded objects, the macros' among them
-	controls         int      // the ActiveX controls of the list of objects (ExControlContainer)
-	vba              uint32   // the persist number of the storage of the VBA project, or 0
-	damaged          []string
-	found            bool // the last edit was found by looking through the stream
-	docLost          warn.Lost
-	symbols          []symbol.Font     // of each font, if it is a symbol font
-	links            map[uint32]string // the addresses of the links, by number
-	byRef            map[uint32]uint32 // the storage of each embedded object, by the number shapes name it by
-	graphs           map[uint32]bool   // the storages that hold a Microsoft Graph chart
-	equations        map[uint32]bool   // the storages that are said to hold an equation
-	unread           map[string]int    // content of kinds that are not read: sounds, videos
-	linked           int               // pictures of the masters linked to files outside
-	programs         int               // actions of the masters and the notes master that are active content
-	first            int               // the number of the first slide
-	omitTitle        bool              // title slides show no date, footer or number
-	slideHF, notesHF headFoot          // what slides and notes pages show at head and foot
+	data    []byte
+	opts    *gofastcore.Options
+	cfg     Config
+	persist map[uint32]uint32 // where each object is in the stream
+	actions []actionBlock     // what the actions of the masters' placeholders would run (giveAction)
+	// What the actions of the notes master and the handout master would
+	// run that is given on the pages (paperActs).
+	notesActs, handoutActs []actionBlock
+	slides                 []slideRef
+	masterRefs             []slideRef
+	notes                  map[uint32]uint32 // the persist number of each notes page, by its number
+	width                  float64           // of a slide, in points
+	height                 float64
+	store                  []officeart.StoreEntry
+	objects                []uint32 // the persist numbers of the storages of embedded objects, the macros' among them
+	controls               int      // the ActiveX controls of the list of objects (ExControlContainer)
+	vba                    uint32   // the persist number of the storage of the VBA project, or 0
+	damaged                []string
+	found                  bool // the last edit was found by looking through the stream
+	docLost                warn.Lost
+	symbols                []symbol.Font     // of each font, if it is a symbol font
+	links                  map[uint32]string // the addresses of the links, by number
+	byRef                  map[uint32]uint32 // the storage of each embedded object, by the number shapes name it by
+	graphs                 map[uint32]bool   // the storages that hold a Microsoft Graph chart
+	equations              map[uint32]bool   // the storages that are said to hold an equation
+	unread                 map[string]int    // content of kinds that are not read: sounds, videos
+	linked                 int               // pictures of the masters linked to files outside
+	programs               int               // actions of the masters and the notes master that are active content
+	first                  int               // the number of the first slide
+	omitTitle              bool              // title slides show no date, footer or number
+	slideHF, notesHF       headFoot          // what slides and notes pages show at head and foot
 	// notesHFSaid says the presentation has a record of what notes pages
 	// show at head and foot (NotesHeadersFootersContainer). [MS-PPT]
 	// makes the record optional and says nothing of what holds without
@@ -594,10 +597,10 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				b = rest
 			}
 			applyStyles(m.styles, atoms)
-			// Its shapes: the text and the pictures of its own, which
-			// every slide that follows it shows, and the places of the
-			// date, the footer and the number of a slide.
-			r := &slideReader{d: d, ref: &d.masterRefs[i], styles: m.styles}
+			// Its shapes: the text, the pictures and the tables of its
+			// own, which every slide that follows it shows, and the
+			// places of the date, the footer and the number of a slide.
+			r := &slideReader{d: d, ref: &d.masterRefs[i], styles: m.styles, inMaster: true}
 			// A master that holds the same thing twice in the same place
 			// shows it once.
 			for _, it := range r.shapes(drawingOf(obj)) {
@@ -611,7 +614,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 						m.has[key] = true
 						m.foot = append(m.foot, it)
 					}
-				case it.placeholder < 0 && (len(it.paras) > 0 || it.blip > 0 || it.fields) && it.rows == nil:
+				case it.placeholder < 0 && (len(it.paras) > 0 || it.blip > 0 || it.fields || it.rows != nil):
 					if key := sameAs(&it); !m.has[key] {
 						m.has[key] = true
 						m.static = append(m.static, it)
@@ -621,7 +624,22 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			d.linked += r.linked
 			d.programs += r.programs
 			d.unreadTargets(r.targets)
-			d.giveActions(r)
+			// What its actions would run: those of its shapes on the
+			// slides that show them, those of its placeholders, which no
+			// slide shows, in the stored part.
+			for _, a := range r.actions {
+				switch a.placeholder {
+				case -1:
+					m.acts = append(m.acts, a)
+				case phMasterDate, phMasterNumber, phMasterFooter:
+					if m.footActs == nil {
+						m.footActs = map[int][]actionBlock{}
+					}
+					m.footActs[a.placeholder] = append(m.footActs[a.placeholder], a)
+				default:
+					d.giveAction(a)
+				}
+			}
 			// What the bounds left out of a master is the presentation's.
 			d.docLost.Merge(&r.lost)
 		}
@@ -653,7 +671,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	if persist == 0 || !ok || obj.Type != rtNotes {
 		return
 	}
-	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true}
+	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true, inMaster: true}
 	for _, it := range r.shapes(drawingOf(obj)) {
 		switch it.placeholder {
 		case phMasterDate, phMasterNumber, phNotesSlideImage, phMasterNotesSlideImage, phMasterHeader, phMasterFooter:
@@ -678,7 +696,7 @@ func (d *Deck) readNotesMaster(persist uint32) {
 	d.linked += r.linked
 	d.programs += r.programs
 	d.unreadTargets(r.targets)
-	d.giveActions(r)
+	d.notesActs = d.paperActs(r)
 	d.docLost.Merge(&r.lost)
 }
 
@@ -692,7 +710,7 @@ func (d *Deck) readPaper(persist uint32, typ uint16) []item {
 	if persist == 0 || !ok || obj.Type != typ {
 		return nil
 	}
-	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true}
+	r := &slideReader{d: d, ref: &slideRef{}, styles: d.masters[0].styles, hf: d.notesHF, onPaper: true, inMaster: true}
 	var out []item
 	for _, it := range r.shapes(drawingOf(obj)) {
 		switch {
@@ -707,8 +725,25 @@ func (d *Deck) readPaper(persist uint32, typ uint16) []item {
 	d.linked += r.linked
 	d.programs += r.programs
 	d.unreadTargets(r.targets)
-	d.giveActions(r)
+	d.handoutActs = d.paperActs(r)
 	d.docLost.Merge(&r.lost)
+	return out
+}
+
+// paperActs returns what the actions of the notes master or the handout
+// master (read by r) would run that is given with what it puts on a page:
+// those of its header, its footer and its shapes of its own. Those of its
+// other placeholders, which no page shows, are given in the stored part.
+func (d *Deck) paperActs(r *slideReader) []actionBlock {
+	var out []actionBlock
+	for _, a := range r.actions {
+		switch a.placeholder {
+		case -1, phMasterHeader, phMasterFooter:
+			out = append(out, a)
+		default:
+			d.giveAction(a)
+		}
+	}
 	return out
 }
 
@@ -848,11 +883,17 @@ func applyStyles(styles map[int][]paraStyle, atoms map[int][]byte) {
 // master is what a master gives the slides that follow it.
 type master struct {
 	styles map[int][]paraStyle // of the kinds of text
-	static []item              // the text and the pictures of its own
+	static []item              // the text, the pictures and the tables of its own
 	foot   []item              // the places of the date, the footer and the slide's number
 	parent *master             // the master a title master follows
 	follow bool                // it shows its parent's shapes too
 	has    map[same]bool       // what it holds, for telling a repeat
+	// acts is what the actions of its shapes of its own would run, given
+	// on every slide that follows it; footActs, those of the places of
+	// the date, the footer and the slide's number, by kind, given where
+	// those are.
+	acts     []actionBlock
+	footActs map[int][]actionBlock
 }
 
 // outlineKey names a text of the outline: the slide's number and the
@@ -1095,16 +1136,14 @@ func (d *Deck) unreadTargets(n int) {
 	}
 }
 
-// giveActions keeps what the actions of a master, or of the notes or
-// handout master, would run (read by r) for the stored part: a master is
-// the presentation's, however many slides show it, as go-fast-pdf puts
-// the scripts of the catalog's actions there. A block for each record
-// of an action, each record once.
-func (d *Deck) giveActions(r *slideReader) {
-	for _, b := range r.actions {
-		if b.Loc.Length == 0 || !slices.ContainsFunc(d.actions, func(a actionBlock) bool { return a.Loc == b.Loc }) {
-			d.actions = append(d.actions, b)
-		}
+// giveAction keeps what an action of a placeholder of a master, or of
+// the notes or handout master, would run, for the stored part: no slide
+// or page shows the placeholder (a slide's own takes after its text and
+// look, not its actions), as go-fast-ooxml gives a .pptx file's. A block
+// for each record of an action, each record once.
+func (d *Deck) giveAction(b actionBlock) {
+	if b.Loc.Length == 0 || !slices.ContainsFunc(d.actions, func(a actionBlock) bool { return a.Loc == b.Loc }) {
+		d.actions = append(d.actions, b)
 	}
 }
 
@@ -1117,6 +1156,13 @@ func (d *Deck) recordLoc(rec officeart.Rec) gofastcore.Location {
 		return gofastcore.Location{}
 	}
 	return gofastcore.Location{Path: d.cfg.Stream, Offset: int64(at), Length: int64(8 + len(rec.Body))}
+}
+
+// recordPlace returns where the record rec is in the stream, as
+// recordLoc does, in the few bytes an item keeps.
+func (d *Deck) recordPlace(rec officeart.Rec) recPlace {
+	loc := d.recordLoc(rec)
+	return recPlace{loc.Offset, loc.Length}
 }
 
 // extendLoc extends loc, the place of an action's record, to the end of

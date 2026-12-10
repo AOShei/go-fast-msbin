@@ -53,13 +53,23 @@ def read(path, dest):
     return {"ok": True, "biff": book.biff_version, "sheets": book.nsheets}
 
 
+def load_manifest(testdata):
+    """The corpus entries of both sets (corpus-dev.json, corpus-heldout.json),
+    in the order of their names."""
+    entries = []
+    for which in ("dev", "heldout"):
+        with open(os.path.join(testdata, f"corpus-{which}.json"), encoding="utf-8") as f:
+            entries += json.load(f)
+    return sorted(entries, key=lambda e: e["name"])
+
+
 def main():
     if sys.argv[1] == "--one":
         print(json.dumps(read(sys.argv[2], sys.argv[3])))
         return
     testdata, dest = sys.argv[1], sys.argv[2]
     os.makedirs(dest, exist_ok=True)
-    entries = [e for e in json.load(open(os.path.join(testdata, "corpus.json"))) if e["format"] == "xls"]
+    entries = [e for e in load_manifest(testdata) if e["format"] == "xls"]
     index_path = os.path.join(dest, "index.json")
     index = json.load(open(index_path)) if os.path.exists(index_path) else {}
     todo = [e for e in entries if e["sha256"] not in index and os.path.exists(os.path.join(testdata, e["path"]))]

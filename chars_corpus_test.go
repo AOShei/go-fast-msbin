@@ -22,7 +22,7 @@ import (
 // the reading that made the block, as Word shows it (a field's code left
 // out but in a field's own note).
 func TestDocCharsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("testdata/corpus.json")
+	raw, err := os.ReadFile("testdata/corpus-dev.json")
 	if err != nil {
 		t.Skip("no corpus manifest")
 	}

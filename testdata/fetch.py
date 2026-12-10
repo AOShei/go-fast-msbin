@@ -3,10 +3,13 @@
 
 The corpus is real Word, Excel and PowerPoint files in the binary formats of
 Office 97 to 2003 (and older), from public sources. The files are not
-committed; testdata/corpus.json lists each one by URL and SHA-256, and this
-script downloads them into testdata/corpus/.
+committed; the manifest lists each one by URL and SHA-256, and this script
+downloads them into testdata/corpus/. The manifest is one file per set,
+testdata/corpus-dev.json and testdata/corpus-heldout.json, so that reading
+the development files' entries never shows a held-out file's name.
 
   python3 testdata/fetch.py            download what the manifest lists
+                                       (both sets) and check each hash
   python3 testdata/fetch.py --rebuild  query the sources again and rewrite
                                        the manifest (changes what is tested;
                                        review the diff)
@@ -51,7 +54,8 @@ were added for development of what they hold (WordBasic macros), and are few.
 Every file belongs to one of two sets, decided by its hash when the manifest
 is made: "dev", which development may look at, and "heldout" (one in five),
 which is only ever scored. Nobody opens a held-out file to see why it scores
-as it does.
+as it does, and nothing here prints a held-out file's name: a held-out file
+that cannot be fetched is only counted.
 
 A file that is no longer available, or whose content has changed, is reported
 and skipped; tests skip corpus files that are absent.
@@ -69,7 +73,7 @@ import zipfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MANIFEST = os.path.join(HERE, "corpus.json")
+MANIFESTS = {s: os.path.join(HERE, f"corpus-{s}.json") for s in ("dev", "heldout")}
 USER_AGENT = "corpus-fetch/0.1"
 MAX_BYTES = 25 * 1024 * 1024
 
@@ -484,17 +488,17 @@ def rebuild():
             rel = os.path.relpath(os.path.join(base, f), HERE).replace(os.sep, "/")
             if rel not in kept:
                 os.remove(os.path.join(base, f))
-    with open(MANIFEST, "w", encoding="utf-8") as f:
-        json.dump(unique, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    for which, path in MANIFESTS.items():
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump([e for e in unique if e["set"] == which], f, ensure_ascii=False, indent=1)
+            f.write("\n")
     summary(unique)
 
 
 # ---------------------------------------------------------------------- fetch
 
 def fetch():
-    with open(MANIFEST, encoding="utf-8") as f:
-        manifest = json.load(f)
+    manifest = load()
     directories, lock = {}, threading.Lock()
 
     def directory(url):
@@ -517,12 +521,12 @@ def fetch():
             else:
                 data = get(e["url"])
         except Exception as err:
-            print(f"  unavailable: {e['name']}: {err}", file=sys.stderr)
+            print(f"  unavailable: {shown(e)}: {err if e['set'] == 'dev' else type(err).__name__}", file=sys.stderr)
             return "unavailable"
         if e.get("unscrambled"):
             data = unscramble(data) or data
         if hashlib.sha256(data).hexdigest() != e["sha256"]:
-            print(f"  changed at the source, skipped: {e['name']}", file=sys.stderr)
+            print(f"  changed at the source, skipped: {shown(e)}", file=sys.stderr)
             return "changed"
         store(e["path"], data)
         return "downloaded"
@@ -530,6 +534,20 @@ def fetch():
     results = parallel(one, manifest)
     for status in ("present", "downloaded", "unavailable", "changed"):
         print(f"{status}: {results.count(status)}")
+
+
+def load():
+    """The entries of both sets, in the order of their names."""
+    manifest = []
+    for path in MANIFESTS.values():
+        with open(path, encoding="utf-8") as f:
+            manifest += json.load(f)
+    return sorted(manifest, key=lambda e: e["name"])
+
+
+def shown(e):
+    """A file's name, or, for a held-out file, only that it is one."""
+    return e["name"] if e["set"] == "dev" else "a held-out file"
 
 
 def summary(manifest):

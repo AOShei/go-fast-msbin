@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
-// Entry is one file of the corpus, as testdata/corpus.json lists it.
+// Entry is one file of the corpus, as testdata/corpus-dev.json or
+// testdata/corpus-heldout.json lists it.
 type Entry struct {
 	Name    string `json:"name"`
 	Format  string `json:"format"`
@@ -23,21 +25,31 @@ type Entry struct {
 // file or at its output to see why.
 func (e Entry) HeldOut() bool { return e.Set != "dev" }
 
-// Corpus reads the manifest in the given testdata directory and returns
-// the entries whose files are present, with Path made a path that can be
-// opened. It returns nothing where the corpus was not downloaded.
+// Manifests are the files of the manifest, one per set, so that reading
+// the development files' entries never shows a held-out file's name.
+var Manifests = []string{"corpus-dev.json", "corpus-heldout.json"}
+
+// Corpus reads the manifests in the given testdata directory and returns
+// the entries whose files are present, in the order of their names, with
+// Path made a path that can be opened. It returns nothing where the
+// corpus was not downloaded.
 func Corpus(testdata string) ([]Entry, error) {
-	raw, err := os.ReadFile(filepath.Join(testdata, "corpus.json"))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	var all []Entry
-	if err := json.Unmarshal(raw, &all); err != nil {
-		return nil, err
+	for _, name := range Manifests {
+		raw, err := os.ReadFile(filepath.Join(testdata, name))
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		var set []Entry
+		if err := json.Unmarshal(raw, &set); err != nil {
+			return nil, err
+		}
+		all = append(all, set...)
 	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 	var present []Entry
 	for _, e := range all {
 		e.Path = filepath.Join(testdata, filepath.FromSlash(e.Path))

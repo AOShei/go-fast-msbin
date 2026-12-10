@@ -98,12 +98,22 @@ def convert(src, dest, twin=False, fmt="xls", text=False):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def load_manifest(testdata):
+    """The corpus entries of both sets (corpus-dev.json, corpus-heldout.json),
+    in the order of their names."""
+    entries = []
+    for which in ("dev", "heldout"):
+        with open(os.path.join(testdata, f"corpus-{which}.json"), encoding="utf-8") as f:
+            entries += json.load(f)
+    return sorted(entries, key=lambda e: e["name"])
+
+
 def main():
     testdata, dest = sys.argv[1], sys.argv[2]
     twin, text = "--twin" in sys.argv[3:], "--text" in sys.argv[3:]
     fmt = sys.argv[sys.argv.index("--format") + 1] if "--format" in sys.argv else "xls"
     os.makedirs(dest, exist_ok=True)
-    entries = [e for e in json.load(open(os.path.join(testdata, "corpus.json"))) if e["format"] == fmt]
+    entries = [e for e in load_manifest(testdata) if e["format"] == fmt]
     index_path = os.path.join(dest, "index.json")
     index = json.load(open(index_path)) if os.path.exists(index_path) else {}
     todo = [e for e in entries if e["sha256"] not in index and os.path.exists(os.path.join(testdata, e["path"]))]

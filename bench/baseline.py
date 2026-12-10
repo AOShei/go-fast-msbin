@@ -61,8 +61,13 @@ def save(section, value):
 
 
 def manifest():
-    with open(os.path.join(TESTDATA, "corpus.json"), encoding="utf-8") as f:
-        entries = json.load(f)
+    """The entries of both sets (corpus-dev.json, corpus-heldout.json), in
+    the order of their names, whose files are present."""
+    entries = []
+    for which in ("dev", "heldout"):
+        with open(os.path.join(TESTDATA, f"corpus-{which}.json"), encoding="utf-8") as f:
+            entries += json.load(f)
+    entries.sort(key=lambda e: e["name"])
     return [e for e in entries if os.path.exists(os.path.join(TESTDATA, e["path"]))]
 
 

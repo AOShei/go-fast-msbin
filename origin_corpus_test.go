@@ -17,7 +17,7 @@ import (
 // a presentation's the slide that shows it (most do), and that part is a
 // slide.
 func TestObjectOrigins(t *testing.T) {
-	raw, err := os.ReadFile("testdata/corpus.json")
+	raw, err := os.ReadFile("testdata/corpus-dev.json")
 	if err != nil {
 		t.Skip("no corpus manifest")
 	}

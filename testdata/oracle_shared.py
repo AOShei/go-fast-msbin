@@ -75,13 +75,23 @@ def read(path):
     return out
 
 
+def load_manifest(testdata):
+    """The corpus entries of both sets (corpus-dev.json, corpus-heldout.json),
+    in the order of their names."""
+    entries = []
+    for which in ("dev", "heldout"):
+        with open(os.path.join(testdata, f"corpus-{which}.json"), encoding="utf-8") as f:
+            entries += json.load(f)
+    return sorted(entries, key=lambda e: e["name"])
+
+
 def main():
     if sys.argv[1] == "--one":
         # One file, in this process: the parent bounds its time.
         print(json.dumps(read(sys.argv[2])))
         return
     testdata, dest = sys.argv[1], sys.argv[2]
-    entries = json.load(open(os.path.join(testdata, "corpus.json")))
+    entries = load_manifest(testdata)
     done = set()
     if os.path.exists(dest):
         for line in open(dest):

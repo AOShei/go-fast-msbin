@@ -254,8 +254,17 @@ What is read:
   however many slides show it. Those of a placeholder of a master, the
   notes master or the handout master, which no slide or page shows (a
   slide's own placeholder takes after its text and look, not its
-  actions), and those of a master no slide follows, are in the stored
-  part, once. Word 6/95 keeps
+  actions), are in the stored part, once. A master no slide follows (a
+  template's, or a design no slide uses any more) is in the stored part
+  too: its own text, pictures and tables as a slide that followed it
+  would be given them, each block with its place and its box, stored as
+  `master` with the name the master's record gives it in `name` (its
+  slide name, or the name of its design, which PowerPoint shows as the
+  master's), and what the actions of its shapes would run after them as
+  `macro`. Its placeholders, those of the date, the footer and the
+  slide's number among them, are filled only by a slide and are not
+  given; a field in its own text keeps the character the file writes for
+  it, as no slide gives it a number or a date. Word 6/95 keeps
   WordBasic macros in a template (a `.dot`, or a `.doc` that is one), in a
   command table in its WordDocument stream (`fcCmds`; its records are those
   of Word 97's `Tcg` in [MS-DOC], coded as these versions write them). In a

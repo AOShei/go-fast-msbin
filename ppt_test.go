@@ -1676,10 +1676,15 @@ func TestMasterSpansOnSlidesThatHideIt(tt *testing.T) {
 	}
 }
 
-// What the actions of a master no slide follows would run is given in
-// the stored part, as before A15: no slide shows its shapes.
-func TestUnusedMasterActions(tt *testing.T) {
+// A master no slide follows (A15): its text, pictures and tables are in
+// the stored part as `master`, with the name its record gives it, each
+// with its place, a field keeping the character the file writes for it
+// (no slide gives it a number); then what the actions of its shapes would
+// run, as macros. Its placeholders are filled only by a slide and are
+// not given. A master a slide follows is not stored.
+func TestUnusedMasterStored(tt *testing.T) {
 	deck := pptDeck{
+		master: [][]byte{t.PPTShapes(t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Used master")}.Bytes())},
 		slides: []pptSlide{
 			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
 		},
@@ -1687,17 +1692,37 @@ func TestUnusedMasterActions(tt *testing.T) {
 	objects := deck.all()
 	const spareID = masterID + 1
 	objects[5] = t.PPTContainer(t.PPTMainMaster, 0, t.PPTSlideAtom(1, 0, 0, false), t.PPTShapes(
-		t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Spare"), Data: t.PPTRun(1, 0, "Spare", true)}.Bytes(),
-	))
+		t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Spare", t.PPTRun(1, 0, "Spare", true))}.Bytes(),
+		t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Page *", t.PPTField(0x0FD8, 5))}.Bytes(),
+		t.PPTShape{Top: 4000, Left: 5000, Right: 5600, Bottom: 4200, Placeholder: 8, Text: t.PPTText(4, "Number *", t.PPTField(0x0FD8, 7))}.Bytes(),
+	), t.PPTCString(2, "Spare Design"))
 	objects[pptDoc] = t.PPTContainer(t.PPTDocument, 0, t.PPTDocumentAtom(5760, 4320, 1, false),
 		t.PPTContainer(t.PPTSlideList, 1, t.PPTSlidePersist(pptMaster, masterID), t.PPTSlidePersist(5, spareID)),
 		t.PPTContainer(t.PPTSlideList, 0, t.PPTSlidePersist(10, 256), t.PPTText(0, "One")))
 	var f t.PPTFile
 	f.Edit(pptDoc, objects)
-	doc := mustExtract(tt, cfbtest.Compound(f.Streams()), nil)
+	streams := f.Streams()
+	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
 	if len(doc.Parts) != 2 {
 		tt.Fatalf("%d parts", len(doc.Parts))
 	}
-	wantLines(tt, "slide", slideLines(&doc.Parts[0]), []string{"heading1 One"})
-	wantLines(tt, "stored", slideLines(&doc.Parts[1]), []string{"code Action run macro: Spare"})
+	wantLines(tt, "slide", slideLines(&doc.Parts[0]), []string{"heading1 One", "header Used master"})
+	stored := doc.Parts[1]
+	wantLines(tt, "stored", slideLines(&stored), []string{"header Spare", "footer Page *", "code Action run macro: Spare"})
+	data := streams["PowerPoint Document"]
+	for i, b := range stored.Blocks[:2] {
+		if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMaster || b.Attrs[gofastcore.AttrName] != "Spare Design" {
+			tt.Errorf("block %d attrs %v", i, b.Attrs)
+		}
+		if at := b.Loc.Offset; b.Loc.Path != "PowerPoint Document" || b.Loc.Length < 8 || at+b.Loc.Length > int64(len(data)) ||
+			binary.LittleEndian.Uint16(data[at+2:]) != 0xF004 || b.Loc.BBox == (gofastcore.Rect{}) {
+			tt.Errorf("block %d place %+v", i, b.Loc)
+		}
+	}
+	if got := stored.Blocks[2].Attrs[gofastcore.AttrStored]; got != gofastcore.StoredMacro {
+		tt.Errorf("action stored %q", got)
+	}
+	if err := doc.Validate(); err != nil {
+		tt.Error(err)
+	}
 }

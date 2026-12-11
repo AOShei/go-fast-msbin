@@ -30,6 +30,7 @@ const (
 	rtDocument            = 0x03E8
 	rtDocumentAtom        = 0x03E9
 	rtSlide               = 0x03EE
+	rtMainMaster          = 0x03F8
 	rtSlideAtom           = 0x03EF
 	rtNotes               = 0x03F0
 	rtHandout             = 0x0FC9
@@ -137,6 +138,7 @@ type Deck struct {
 	cfg     Config
 	persist map[uint32]uint32 // where each object is in the stream
 	actions []actionBlock     // what the actions of the masters' placeholders would run (giveAction)
+	unused  []*master         // the masters no slide follows, with content of their own (unusedMasters)
 	// What the actions of the notes master and the handout master would
 	// run that is given on the pages (paperActs).
 	notesActs, handoutActs []actionBlock
@@ -562,10 +564,14 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	// the presentation or of the master it follows, and what it puts on
 	// every slide.
 	for i, ref := range d.masterRefs {
-		m := &master{styles: map[int][]paraStyle{}, has: map[same]bool{}}
+		m := &master{styles: map[int][]paraStyle{}, has: map[same]bool{}, ref: i}
 		obj, ok := d.object(ref.persist)
 		if ok {
+			var names [4]string
 			officeart.Walk(obj.Body, func(c officeart.Rec, depth int) bool {
+				if c.Type == rtCString && depth == 0 && c.Inst < 4 && names[c.Inst] == "" {
+					names[c.Inst], _ = clean.String([]byte(wide(c.Body)), clean.Trim)
+				}
 				if c.Type == rtSlideAtom && len(c.Body) >= 22 {
 					// A title master follows a master.
 					if id := le.Uint32(c.Body[12:]); id != 0 {
@@ -575,6 +581,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				}
 				return depth == 0 && c.Type != rtPPDrawing
 			})
+			m.name = masterName(obj.Type, names)
 		}
 		from := env
 		if m.parent != nil {
@@ -651,7 +658,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	if d.masters[0] == nil {
 		d.masters[0] = &master{styles: env}
 	}
-	d.unusedMasterActs()
+	d.unusedMasters()
 	if len(d.notes) > 0 {
 		d.readNotesMaster(notesMaster)
 		d.findNotesOnly(notesMaster)
@@ -887,6 +894,8 @@ type master struct {
 	static []item              // the text, the pictures and the tables of its own
 	foot   []item              // the places of the date, the footer and the slide's number
 	parent *master             // the master a title master follows
+	name   string              // the name its record gives it (masterName)
+	ref    int                 // its place in the list of masters (Deck.masterRefs)
 	follow bool                // it shows its parent's shapes too
 	has    map[same]bool       // what it holds, for telling a repeat
 	// acts is what the actions of its shapes of its own would run, given
@@ -1104,7 +1113,7 @@ func (d *Deck) Len() int {
 
 // Stored returns the index of the stored part, or -1.
 func (d *Deck) Stored() int {
-	if !d.cfg.HasStored && d.vba == 0 && len(d.actions) == 0 {
+	if !d.cfg.HasStored && d.vba == 0 && len(d.actions) == 0 && len(d.unused) == 0 {
 		return -1
 	}
 	return max(len(d.slides), 1)
@@ -1137,11 +1146,24 @@ func (d *Deck) unreadTargets(n int) {
 	}
 }
 
-// unusedMasterActs gives in the stored part what the actions of the
-// shapes of a master that no slide follows would run: no slide shows
-// them. A slide follows the master its atom names (the first where it
-// names none the presentation has), and a title master's master.
-func (d *Deck) unusedMasterActs() {
+// masterName is the name a master's record gives it: its
+// SlideNameAtom (a CString of instance 3), or else, for a master
+// (MainMasterContainer), the name of the design it holds (instance 2),
+// which PowerPoint gives a master as its name. A title master has only
+// the first.
+func masterName(typ uint16, names [4]string) string {
+	if names[3] != "" || typ != rtMainMaster {
+		return names[3]
+	}
+	return names[2]
+}
+
+// unusedMasters finds the masters no slide follows (Deck.unused), whose
+// text, pictures and tables and what the actions of their shapes would
+// run are in the stored part (storedMasters): no slide shows them. A
+// slide follows the master its atom names (the first where it names
+// none the presentation has), and a title master's master.
+func (d *Deck) unusedMasters() {
 	used := map[*master]bool{}
 	for _, ref := range d.slides {
 		id := uint32(0)
@@ -1166,14 +1188,9 @@ func (d *Deck) unusedMasterActs() {
 		if m == nil || used[m] {
 			continue
 		}
-		used[m] = true // a master listed twice gives its actions once
-		for _, a := range m.acts {
-			d.giveAction(a)
-		}
-		for _, ph := range []int{phMasterDate, phMasterFooter, phMasterNumber} {
-			for _, a := range m.footActs[ph] {
-				d.giveAction(a)
-			}
+		used[m] = true // a master listed twice is given once
+		if len(m.static) > 0 || len(m.acts) > 0 || len(m.footActs) > 0 {
+			d.unused = append(d.unused, m)
 		}
 	}
 }
@@ -1398,6 +1415,8 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 			}
 			removed += b.removed
 		}
+		unread, n := d.storedMasters(ctx, part)
+		removed += n
 		if removed > 0 {
 			part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(removed))
 		}
@@ -1405,7 +1424,7 @@ func (d *Deck) Read(ctx context.Context, index int) *unit.Result {
 			d.cfg.Stored(ctx, part)
 		}
 		limited := part.Finish()
-		res := &unit.Result{Part: part.Part, Tally: unit.Tally{Damaged: part.Damaged, Limited: limited}}
+		res := &unit.Result{Part: part.Part, Tally: unit.Tally{Damaged: part.Damaged, Limited: limited, Unread: unread}}
 		part.CountUnread(&res.Tally)
 		return res
 	}

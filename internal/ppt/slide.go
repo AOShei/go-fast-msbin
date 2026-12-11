@@ -128,6 +128,10 @@ type slideReader struct {
 	linked  int            // pictures linked to files outside the presentation
 	onNotes bool           // the shapes being read are a notes page's
 	onPaper bool           // the shapes being read are the notes master's
+	// asWritten says the fields of the text being read keep the
+	// characters the file writes for them: no slide puts a number, a
+	// date or a footer in them (storedMasters).
+	asWritten bool
 	// inMaster says the shapes being read are a master's, the notes
 	// master's or the handout master's: each item records where its
 	// record is (item.loc).
@@ -256,7 +260,7 @@ func (s *slideReader) text(recs []byte, it *item) {
 	}
 	defer count(-1, -1)
 	field := func(r officeart.Rec, v string) {
-		if len(r.Body) >= 4 {
+		if len(r.Body) >= 4 && !s.asWritten {
 			at := int(int32(le.Uint32(r.Body)))
 			// A second field at one character takes the first's place.
 			for k := range meta {
@@ -2032,6 +2036,80 @@ func (s *slideReader) static(part *gofastcore.Part, it *item, hide bool) {
 	if it.blip > 0 {
 		s.picture(part, it, place)
 	}
+}
+
+// storedMasters gives in the stored part what each master no slide
+// follows holds (Deck.unused): its text, pictures and tables as a slide
+// that followed it would be given them, with their places, each block
+// stored as `master` with the master's name, then what the actions of
+// its shapes would run, as macros. Its placeholders, those of the date,
+// the footer and the slide's number among them, are filled only by a
+// slide: they are not given, and their actions are given as a master's
+// placeholders' are. The fields of its text keep the characters the
+// file writes for them, as no slide fills them. It returns what of them
+// is not read, by kind, and the control characters taken out.
+func (d *Deck) storedMasters(ctx context.Context, part *stored.Part) (unread map[string]int, removed int) {
+	unmapped := 0
+	for _, m := range d.unused {
+		if part.Full() {
+			break
+		}
+		s := &slideReader{d: d, ctx: ctx, room: part.Room(), ref: &d.masterRefs[m.ref], styles: m.styles, inMaster: true, asWritten: true}
+		first := len(part.Blocks)
+		for i := range m.static {
+			it := &m.static[i]
+			if it.fields && it.raw != nil {
+				again := item{at: it.at, placed: it.placed, placeholder: -1, textKind: -1, hidden: it.hidden, blip: it.blip, alt: it.alt, rec: it.rec}
+				s.textAgain(it.raw, &again)
+				it = &again
+			}
+			s.static(&part.Part, it, false)
+			if s.cut {
+				break
+			}
+		}
+		for i := first; i < len(part.Blocks); i++ {
+			b := &part.Blocks[i]
+			attrs := map[string]string{gofastcore.AttrStored: gofastcore.StoredMaster}
+			if m.name != "" {
+				attrs[gofastcore.AttrName] = m.name
+			}
+			for k, v := range b.Attrs {
+				attrs[k] = v
+			}
+			b.Attrs = attrs
+		}
+		acts := slices.Clone(m.acts)
+		for _, ph := range []int{phMasterDate, phMasterFooter, phMasterNumber} {
+			acts = append(acts, m.footActs[ph]...)
+		}
+		for _, a := range acts {
+			if s.cut || !part.Add(a.Block) {
+				break
+			}
+			removed += a.removed
+		}
+		switch {
+		case s.cut:
+			part.Cut()
+		case s.budget:
+			part.Spent()
+		}
+		part.Lost.Merge(&s.lost)
+		part.Damaged = append(part.Damaged, s.damaged...)
+		removed += s.removed
+		unmapped += s.unmapped
+		for k, v := range s.unread {
+			if unread == nil {
+				unread = map[string]int{}
+			}
+			unread[k] += v
+		}
+	}
+	if unmapped > 0 {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.UnmappedEquation(unmapped))
+	}
+	return unread, removed
 }
 
 // recPlace is where a record is in the stream: its first byte and its

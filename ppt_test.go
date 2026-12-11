@@ -1675,3 +1675,29 @@ func TestMasterSpansOnSlidesThatHideIt(tt *testing.T) {
 		}
 	}
 }
+
+// What the actions of a master no slide follows would run is given in
+// the stored part, as before A15: no slide shows its shapes.
+func TestUnusedMasterActions(tt *testing.T) {
+	deck := pptDeck{
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
+		},
+	}
+	objects := deck.all()
+	const spareID = masterID + 1
+	objects[5] = t.PPTContainer(t.PPTMainMaster, 0, t.PPTSlideAtom(1, 0, 0, false), t.PPTShapes(
+		t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Spare"), Data: t.PPTRun(1, 0, "Spare", true)}.Bytes(),
+	))
+	objects[pptDoc] = t.PPTContainer(t.PPTDocument, 0, t.PPTDocumentAtom(5760, 4320, 1, false),
+		t.PPTContainer(t.PPTSlideList, 1, t.PPTSlidePersist(pptMaster, masterID), t.PPTSlidePersist(5, spareID)),
+		t.PPTContainer(t.PPTSlideList, 0, t.PPTSlidePersist(10, 256), t.PPTText(0, "One")))
+	var f t.PPTFile
+	f.Edit(pptDoc, objects)
+	doc := mustExtract(tt, cfbtest.Compound(f.Streams()), nil)
+	if len(doc.Parts) != 2 {
+		tt.Fatalf("%d parts", len(doc.Parts))
+	}
+	wantLines(tt, "slide", slideLines(&doc.Parts[0]), []string{"heading1 One"})
+	wantLines(tt, "stored", slideLines(&doc.Parts[1]), []string{"code Action run macro: Spare"})
+}

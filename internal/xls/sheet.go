@@ -16,6 +16,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/numfmt"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-msbin/internal/grid"
+	"github.com/go-fast-docs/go-fast-msbin/internal/numtext"
 	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
 	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
 )
@@ -728,9 +729,10 @@ func (sh *sheet) number(row, col int32, style *cellStyle, v float64) bool {
 	}
 	value := ""
 	if sh.b.opts != nil && sh.b.opts.Cells {
-		// The stored value, where the text does not show it in full.
+		// The stored value, where the text does not show it in full,
+		// as ECMAScript writes a number: "1234567", not "1.234567e+06".
 		var buf [32]byte
-		if full := strconv.AppendFloat(buf[:0], v, 'g', -1, 64); string(full) != string(out) {
+		if full := numtext.Append(buf[:0], v); string(full) != string(out) {
 			value = string(full)
 		}
 	}

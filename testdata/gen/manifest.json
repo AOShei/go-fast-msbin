@@ -1,0 +1,28 @@
+{
+  "written_by": {
+    "xlwt": "1.3.0",
+    "openpyxl": "3.1.5"
+  },
+  "files": {
+    "classeur.xls": {
+      "size": 9728,
+      "sha256": "47f558d46a55d8b0815be0109dcfd4a992a824c7542053be9d1978ecf139e32b"
+    },
+    "classeur.xlsx": {
+      "size": 27252,
+      "sha256": "abf6a13576f3b6720c68f185397443efaf84ed24cb9f86f95fdff78895743089"
+    },
+    "dates1904.xls": {
+      "size": 5632,
+      "sha256": "36e2e488ca31de9a2172583485be0a9f27b01c28cf65c1a0f0917756597bf710"
+    },
+    "dates1904.xlsx": {
+      "size": 18529,
+      "sha256": "9ad9ed3d3c891c46e12e7dbd0064c9ebe32c7fcb0c1512517e983a85162a0584"
+    },
+    "nombres.xls": {
+      "size": 5632,
+      "sha256": "b2e4741ddcbcea195aced5806951d57a2af4812eb3fc301afc699aa6f0b81859"
+    }
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-msbin/internal/numtext"
 )
 
 // The streams' names.
@@ -106,8 +107,9 @@ type Value struct {
 	Time  time.Time
 }
 
-// String gives the value as text: a number in decimal, a date in RFC
-// 3339, "true" or "false". It is empty for a value that is not read and
+// String gives the value as text: a whole number in decimal, any other
+// as ECMAScript writes a number (package numtext: "1234567", "1e+21"), a
+// date in RFC 3339, "true" or "false". It is empty for a value that is not read and
 // for a date not set.
 func (v Value) String() string {
 	switch v.Type {
@@ -116,7 +118,7 @@ func (v Value) String() string {
 	case Int:
 		return strconv.FormatInt(v.Int, 10)
 	case Float:
-		return strconv.FormatFloat(v.Float, 'g', -1, 64)
+		return numtext.String(v.Float)
 	case Bool:
 		return strconv.FormatBool(v.Int != 0)
 	case Time:

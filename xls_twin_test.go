@@ -275,14 +275,18 @@ func cellRef(row, col int) string {
 }
 
 // ooxmlCommand builds go-fast-ooxml's command from the directory beside
-// this one, and returns its path; the test is skipped where that
-// directory is absent. The libraries do not import one another, in
-// tests either: the command's JSON is what is compared.
+// this one, or from the directory GOFASTOOXML_SRC names, and returns its
+// path; the test is skipped where that directory is absent. The
+// libraries do not import one another, in tests either: the command's
+// JSON is what is compared.
 func ooxmlCommand(t *testing.T) string {
 	t.Helper()
-	src := filepath.Join("..", "go-fast-ooxml")
+	src := os.Getenv("GOFASTOOXML_SRC")
+	if src == "" {
+		src = filepath.Join("..", "go-fast-ooxml")
+	}
 	if _, err := os.Stat(filepath.Join(src, "cmd", "gofastooxml")); err != nil {
-		t.Skip("go-fast-ooxml is not beside this module")
+		t.Skipf("go-fast-ooxml is not at %s (set GOFASTOOXML_SRC)", src)
 	}
 	bin := filepath.Join(t.TempDir(), "gofastooxml")
 	cmd := exec.Command("go", "build", "-o", bin, "./cmd/gofastooxml")

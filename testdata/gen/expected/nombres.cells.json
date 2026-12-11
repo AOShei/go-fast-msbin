@@ -1,0 +1,135 @@
+{
+  "schema_version": "0.4",
+  "source": {
+    "format": "xls",
+    "name": "nombres.xls",
+    "mime": "application/vnd.ms-excel",
+    "size": 5632
+  },
+  "parts": [
+    {
+      "kind": "sheet",
+      "number": 1,
+      "name": "Nombres",
+      "blocks": [
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Quoi",
+                "Valeur"
+              ],
+              [
+                "un tiers",
+                "0.333333333333333"
+              ],
+              [
+                "0,1 + 0,2",
+                "0.3"
+              ],
+              [
+                "grand",
+                "1E+20"
+              ],
+              [
+                "dix-huit chiffres",
+                "1.23456789012346E+17"
+              ],
+              [
+                "sept chiffres",
+                "1234567"
+              ],
+              [
+                "onze chiffres",
+                "12345678901"
+              ],
+              [
+                "petit",
+                "0.000012345"
+              ],
+              [
+                "arrondi",
+                "2.01"
+              ],
+              [
+                "zéro",
+                "zéro"
+              ],
+              [
+                "moins",
+                "-7"
+              ],
+              [
+                "formule",
+                ""
+              ]
+            ],
+            "cells": [
+              {
+                "row": 1,
+                "col": 1,
+                "type": "number",
+                "value": "0.3333333333333333"
+              },
+              {
+                "row": 2,
+                "col": 1,
+                "type": "number",
+                "value": "0.30000000000000004"
+              },
+              {
+                "row": 3,
+                "col": 1,
+                "type": "number",
+                "value": "100000000000000000000"
+              },
+              {
+                "row": 4,
+                "col": 1,
+                "type": "number",
+                "value": "123456789012345680"
+              },
+              {
+                "row": 5,
+                "col": 1,
+                "type": "number"
+              },
+              {
+                "row": 6,
+                "col": 1,
+                "type": "number"
+              },
+              {
+                "row": 7,
+                "col": 1,
+                "type": "number"
+              },
+              {
+                "row": 8,
+                "col": 1,
+                "type": "number",
+                "value": "2.005"
+              },
+              {
+                "row": 9,
+                "col": 1,
+                "type": "number",
+                "value": "0"
+              },
+              {
+                "row": 10,
+                "col": 1,
+                "type": "number"
+              }
+            ]
+          },
+          "loc": {
+            "range": "A1:B12"
+          }
+        }
+      ]
+    }
+  ]
+}

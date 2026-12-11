@@ -37,9 +37,31 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      # Tests that need the corpus or the Python tools skip themselves when
-      # those are absent, as here.
+      # The workbooks of known content and their .xlsx twins, written by
+      # testdata/gen/fixtures.py with pinned xlwt and openpyxl, for
+      # TestGeneratedFixtures. The expected documents and the manifest
+      # committed must be what the script writes.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Generated fixtures
+        shell: bash
+        run: |
+          python -m pip install --require-hashes --no-deps -r testdata/gen/requirements.txt
+          python -I testdata/gen/fixtures.py
+          if [ -n "$(git status --porcelain -- testdata/gen)" ]; then
+            git status --porcelain -- testdata/gen
+            git diff -- testdata/gen
+            echo "::error::testdata/gen is not what testdata/gen/fixtures.py writes: run it and commit the result."
+            exit 1
+          fi
+
+      # Tests that need the corpus or the other Python tools skip
+      # themselves when those are absent, as here; the generated fixtures
+      # are required.
       - name: Test
+        env:
+          GOFASTMSBIN_FIXTURES: require
         run: go test -race ./...
 
       # Systems the tests do not run on, among them ones where an int is

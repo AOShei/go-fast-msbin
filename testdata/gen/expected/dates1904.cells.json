@@ -1,0 +1,74 @@
+{
+  "schema_version": "0.4",
+  "source": {
+    "format": "xls",
+    "name": "dates1904.xls",
+    "mime": "application/vnd.ms-excel",
+    "size": 5632
+  },
+  "parts": [
+    {
+      "kind": "sheet",
+      "number": 1,
+      "name": "Dates",
+      "blocks": [
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Quoi",
+                "Valeur"
+              ],
+              [
+                "Jour 0",
+                "1904-01-01"
+              ],
+              [
+                "Un jour",
+                "2024-03-01"
+              ],
+              [
+                "Un moment",
+                "2024-03-01T09:05:30"
+              ],
+              [
+                "Un nombre",
+                "43890"
+              ]
+            ],
+            "cells": [
+              {
+                "row": 1,
+                "col": 1,
+                "type": "date",
+                "value": "0"
+              },
+              {
+                "row": 2,
+                "col": 1,
+                "type": "date",
+                "value": "43890"
+              },
+              {
+                "row": 3,
+                "col": 1,
+                "type": "date",
+                "value": "43890.37881944444"
+              },
+              {
+                "row": 4,
+                "col": 1,
+                "type": "number"
+              }
+            ]
+          },
+          "loc": {
+            "range": "A1:B5"
+          }
+        }
+      ]
+    }
+  ]
+}

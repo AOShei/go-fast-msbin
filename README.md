@@ -23,7 +23,10 @@ What is read:
 
 - **Workbooks**: one `sheet` part per sheet, in the workbook's order, named
   as the sheet is. Cells are given as they are shown, through their number
-  formats, with dates in ISO 8601; the cells of a sheet make `table` blocks
+  formats, with dates in ISO 8601; a cell's text is as the cell holds it,
+  white space at its ends included, and a cell that holds white space
+  alone is not empty (go-fast-core's `numfmt.Format.TextKept` leaves out
+  only the white space a format adds at the ends); the cells of a sheet make `table` blocks
   with their place (`Loc.Range`), found as go-fast-ooxml finds them, so that
   a workbook saved in either format gives the same tables. Each region is
   one table, however large: go-fast is not a chunker, and nothing is cut by
@@ -35,8 +38,10 @@ What is read:
   comments (`note`, `comment`) and, with `Options.Spans`, hyperlinks are
   read; a picture's own hyperlink is `Image.Href`, with or without
   `Options.Spans`; a comment, a drop-down list or a validation's message
-  on a cell of a table follows that table; with `Options.Cells` the type of each value and the stored value
-  where the text does not show it in full, written as ECMAScript writes a
+  on a cell of a table follows that table; with `Options.Cells`, for each
+  cell that holds a number, a date, a truth value or an error, or the
+  result of a formula, its type, its formula where it has one, and the
+  stored value where the text does not show it in full, written as ECMAScript writes a
   number (as `encoding/json` writes a float64): `1234567`, `0.000012345`,
   and with an exponent below 1e-6 and from 1e21 up (`1e+21`). Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows

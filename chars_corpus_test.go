@@ -85,7 +85,7 @@ func TestDocCharsCorpus(t *testing.T) {
 					}
 				}
 				i := 0
-				at := d.TextAt(b.Loc.Chars, b.Loc.CharsLength)
+				at := d.TextAt(int64(b.Loc.Chars), int64(b.Loc.CharsLength))
 				if b.Attrs[gofastcore.AttrStored] == gofastcore.StoredFieldCode {
 					at = strings.Map(func(c rune) rune {
 						if c < 0x20 {

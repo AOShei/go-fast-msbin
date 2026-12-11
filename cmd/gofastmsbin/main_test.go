@@ -27,16 +27,19 @@ func whole(t testing.TB, e *gofastmsbin.Extractor, path string, o *gofastcore.Op
 	if err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
+	// go-fast-core's AppendJSON, which writes the keys in the order of
+	// the schema, as the command does; from go-fast-core v0.6.6 on,
+	// encoding/json writes those of a part, a block and a span in the
+	// order of their fields, which is another.
+	var opts *gofastcore.JSONOptions
 	if indent {
-		enc.SetIndent("", "  ")
+		opts = &gofastcore.JSONOptions{Indent: "  "}
 	}
-	if err := enc.Encode(doc); err != nil {
+	out, err := doc.AppendJSON(nil, opts)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return buf.Bytes(), nil
+	return append(out, '\n'), nil
 }
 
 // wholeRendered is the Markdown or text of the document read whole, as

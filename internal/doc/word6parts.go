@@ -233,7 +233,7 @@ func (r *reader6) comments6(cp0, end int64) []gofastcore.Block {
 		if text != "" {
 			b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display,
 				Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment},
-				Loc:   gofastcore.Location{Chars: lo, CharsLength: hi - lo}}
+				Loc:   r.loc(lo, hi-lo)}
 			if who := int(d.atnAuthor[i]); who < len(d.authors) {
 				if author := name(d.authors[who]); author != "" {
 					b.Attrs[gofastcore.AttrAuthor] = author
@@ -246,6 +246,14 @@ func (r *reader6) comments6(cp0, end int64) []gofastcore.Block {
 	return out
 }
 
+// loc is the Location of the n characters from cp (charsLoc), noting
+// that it cut one.
+func (r *reader6) loc(cp, n int64) gofastcore.Location {
+	loc, cut := charsLoc(cp, n)
+	r.charsCut = r.charsCut || cut
+	return loc
+}
+
 // merge adds what a reader of a story inside the one r reads found.
 func (r *reader6) merge(c *reader6) {
 	r.cut = r.cut || c.cut
@@ -255,6 +263,7 @@ func (r *reader6) merge(c *reader6) {
 	}
 	r.lost.Merge(&c.lost)
 	r.removed += c.removed
+	r.charsCut = r.charsCut || c.charsCut
 	r.external += c.external
 	r.programs += c.programs
 	r.unnumbered += c.unnumbered

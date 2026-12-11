@@ -647,6 +647,9 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 			// .dotx file's building blocks.
 			r := d.glossary.read(ctx, part)
 			tally.Unread, tally.External, tally.Programs = r.unread, r.external, r.programs
+			if r.charsCut {
+				tally.CharsCut = charsCutIn(part.Blocks)
+			}
 			tally.Active = fieldActive(r.macros, r.buttons, r.scripts, r.prints)
 			if r.unmapped > 0 {
 				part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
@@ -728,6 +731,9 @@ func (d *Doc) Read(ctx context.Context, index int) *unit.Result {
 	part.Finish()
 	tally := unit.Tally{Limited: limited, Unread: r.unread,
 		External: r.external + d.linkedShapes(r.included), Programs: r.programs}
+	if r.charsCut {
+		tally.CharsCut = charsCutIn(part.Blocks)
+	}
 	tally.Active = fieldActive(r.macros, r.buttons, r.scripts, r.prints)
 	return &unit.Result{Part: part, Tally: tally}
 }
@@ -767,7 +773,7 @@ func (d *Doc) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if programs > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveDDE, programs)}})
 	}
-	return unit.Summarize(tallies, d.damaged)
+	return charsCut(unit.Summarize(tallies, d.damaged), tallies)
 }
 
 // OpenStreams reads the file information block and opens the document.

@@ -651,6 +651,7 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	if d.masters[0] == nil {
 		d.masters[0] = &master{styles: env}
 	}
+	d.unusedMasterActs()
 	if len(d.notes) > 0 {
 		d.readNotesMaster(notesMaster)
 		d.findNotesOnly(notesMaster)
@@ -1133,6 +1134,47 @@ func (d *Deck) unreadTargets(n int) {
 			d.unread = map[string]int{}
 		}
 		d.unread[unit.UnreadActions] += n
+	}
+}
+
+// unusedMasterActs gives in the stored part what the actions of the
+// shapes of a master that no slide follows would run: no slide shows
+// them. A slide follows the master its atom names (the first where it
+// names none the presentation has), and a title master's master.
+func (d *Deck) unusedMasterActs() {
+	used := map[*master]bool{}
+	for _, ref := range d.slides {
+		id := uint32(0)
+		if obj, ok := d.object(ref.persist); ok && obj.Type == rtSlide {
+			officeart.Walk(obj.Body, func(c officeart.Rec, depth int) bool {
+				if c.Type == rtSlideAtom && len(c.Body) >= 16 {
+					id = le.Uint32(c.Body[12:])
+				}
+				return depth == 0 && c.Type != rtPPDrawing
+			})
+		}
+		m := d.masters[id]
+		if m == nil {
+			m = d.masters[0]
+		}
+		for ; m != nil && !used[m]; m = m.parent {
+			used[m] = true
+		}
+	}
+	for _, ref := range d.masterRefs {
+		m := d.masters[ref.id]
+		if m == nil || used[m] {
+			continue
+		}
+		used[m] = true // a master listed twice gives its actions once
+		for _, a := range m.acts {
+			d.giveAction(a)
+		}
+		for _, ph := range []int{phMasterDate, phMasterFooter, phMasterNumber} {
+			for _, a := range m.footActs[ph] {
+				d.giveAction(a)
+			}
+		}
 	}
 }
 

@@ -424,3 +424,43 @@ func TestCommandReadsEmbeddedFilesPastADoctype(t *testing.T) {
 		}
 	}
 }
+
+// -unused-masters reads the masters no slide follows, into the stored
+// part; without it they are not read.
+func TestUnusedMastersFlag(t *testing.T) {
+	const masterID = 0x80000000
+	shape := func(text string) []byte {
+		return msbintest.PPTShapes(msbintest.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: msbintest.PPTText(4, text)}.Bytes())
+	}
+	objects := map[uint32][]byte{
+		1: msbintest.PPTContainer(msbintest.PPTDocument, 0, msbintest.PPTDocumentAtom(5760, 4320, 1, false),
+			msbintest.PPTContainer(msbintest.PPTSlideList, 1, msbintest.PPTSlidePersist(2, masterID), msbintest.PPTSlidePersist(3, masterID+1)),
+			msbintest.PPTContainer(msbintest.PPTSlideList, 0, msbintest.PPTSlidePersist(10, 256), msbintest.PPTText(0, "One"))),
+		2:  msbintest.PPTContainer(msbintest.PPTMainMaster, 0, msbintest.PPTSlideAtom(1, 0, 0, false), shape("Used master")),
+		3:  msbintest.PPTContainer(msbintest.PPTMainMaster, 0, msbintest.PPTSlideAtom(1, 0, 0, false), shape("Spare master"), msbintest.PPTCString(2, "Spare Design")),
+		10: msbintest.PPTContainer(msbintest.PPTSlide, 0, msbintest.PPTSlideAtom(1, masterID, 0, true), msbintest.PPTShapes()),
+	}
+	var f msbintest.PPTFile
+	f.Edit(1, objects)
+	path := filepath.Join(t.TempDir(), "spare.ppt")
+	os.WriteFile(path, cfbtest.Compound(f.Streams()), 0o600)
+	for _, on := range []bool{false, true} {
+		args := []string{"-quiet", path}
+		if on {
+			args = append([]string{"-unused-masters"}, args...)
+		}
+		var out, errs bytes.Buffer
+		if status := run(context.Background(), args, &out, &errs); status != 0 {
+			t.Fatalf("%v: status %d, %s", args, status, errs.String())
+		}
+		var doc gofastcore.Document
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		got := len(doc.Parts) == 2 && len(doc.Parts[1].Blocks) == 1 && doc.Parts[1].Blocks[0].Text == "Spare master" &&
+			doc.Parts[1].Blocks[0].Attrs[gofastcore.AttrStored] == gofastcore.StoredMaster && doc.Parts[1].Blocks[0].Attrs[gofastcore.AttrName] == "Spare Design"
+		if got != on || !on && len(doc.Parts) != 1 {
+			t.Errorf("-unused-masters %v: parts %+v", on, doc.Parts)
+		}
+	}
+}

@@ -14,7 +14,7 @@ import (
 // charsTop is where the comments' story of the documents of
 // TestCharsPastLastPosition begins: 20 characters before 2^32-1, the
 // last character position a Word file can state.
-const charsTop = math.MaxUint32 - 20
+const charsTop uint32 = math.MaxUint32 - 20
 
 // charsComment is the text of their one comment, longer than 20
 // characters.
@@ -63,7 +63,7 @@ func TestCharsPastLastPosition(tt *testing.T) {
 			if b.Text == "" || !strings.Contains(charsComment, strings.TrimSpace(b.Text)) {
 				tt.Errorf("the comment's text: %q", b.Text)
 			}
-			if int64(b.Loc.Chars) != charsTop || int64(b.Loc.CharsLength) != math.MaxUint32-charsTop {
+			if b.Loc.Chars != charsTop || b.Loc.CharsLength != math.MaxUint32-charsTop {
 				tt.Errorf("the comment's location: %+v, want %d characters from %d", b.Loc, math.MaxUint32-charsTop, charsTop)
 			}
 		}
@@ -96,7 +96,7 @@ func TestCharsPastLastPosition(tt *testing.T) {
 		}
 		// ccpFtn and ccpHdd: the comments' story, after them, at charsTop.
 		le.PutUint32(word[64+4*4:], math.MaxInt32)
-		le.PutUint32(word[64+4*5:], uint32(charsTop-ccpText-math.MaxInt32))
+		le.PutUint32(word[64+4*5:], charsTop-uint32(ccpText)-math.MaxInt32)
 		// The piece table (fcClx, the 34th pair of FibRgFcLcb), in place
 		// of the one written.
 		fc := le.Uint32(table[le.Uint32(word[154+8*33:])+5+8+2:]) // the first piece's, of two bytes to a character
@@ -117,7 +117,7 @@ func TestCharsPastLastPosition(tt *testing.T) {
 		}
 		// ccpFtn and ccpHdd: the comments' story, after them, at charsTop.
 		le.PutUint32(word[0x38:], math.MaxInt32)
-		le.PutUint32(word[0x3C:], uint32(charsTop-ccpText-math.MaxInt32))
+		le.PutUint32(word[0x3C:], charsTop-uint32(ccpText)-math.MaxInt32)
 		// The piece table (fcClx, at 0x160), in place of the one written.
 		clx := piecesPast(ccpText, le.Uint32(word[0x18:]))
 		le.PutUint32(word[0x160:], uint32(len(word)))

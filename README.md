@@ -36,7 +36,9 @@ What is read:
   read; a picture's own hyperlink is `Image.Href`, with or without
   `Options.Spans`; a comment, a drop-down list or a validation's message
   on a cell of a table follows that table; with `Options.Cells` the type of each value and the stored value
-  where the text does not show it in full. Text in a symbol font is
+  where the text does not show it in full, written as ECMAScript writes a
+  number (as `encoding/json` writes a float64): `1234567`, `0.000012345`,
+  and with an exponent below 1e-6 and from 1e21 up (`1e+21`). Text in a symbol font is
   translated, run by run. Declared: `hidden` for a hidden sheet, hidden rows
   and columns, and a value its format shows as nothing; for a shape that is
   hidden or in a hidden group, with its text, its picture or its chart; for
@@ -222,7 +224,8 @@ What is read:
   a program defined are stored data, as in every library: a block of the
   stored part each, `stored` `custom_property`, with the name as written in
   `name` ("Checked By: Someone"). Text is decoded from the code page the
-  stream names.
+  stream names; a floating-point or currency number is written as a cell's
+  stored value is (`1234567`, `12.3456`, `1e+21`).
 - **Macros**: a VBA project is `input.active_content`, and the source of each
   module is a `code` block in the stored part (`stored` `macro`, `Language`
   `vba`). Nothing is run. A module whose source text is empty (removed,
@@ -436,17 +439,21 @@ only; a program that uses it decides what reads embedded files, through
 | `internal/embed` | Embedded objects, handed on as files |
 | `internal/mtef` | Equations of the Equation Editor and MathType (MTEF 2, 3 and 5), written in UnicodeMath |
 | `internal/unit`, `internal/warn` | What the readers of the three formats share: the stream they read from, a part's result, the wording of bounds and repeated warnings |
+| `internal/numtext` | A number the file stores, written as text: a cell's stored value, a number of a property set |
 | `internal/detect` | What a file is: format, generation, encryption |
 | go-fast-core's `cfb`, `charset`, `clean`, `blocktext`, `symbol`, `label`, `numbering`, `vba`, `numfmt`, `fieldcode`, `envelope`, `oleobject`, `inflate`, `order`, `headercode` | What the go-fast libraries share, imported: compound files (the container of all three formats), code pages, the text conventions of the shared model, a block's text built with its spans, symbol fonts, list labels, the counting of Word's numbered lists, the source of VBA modules, number formats, the type of a Word field and what it refers to or runs, what protects an encrypted file, what an embedded object holds, deflate streams (compressed pictures and a presentation's compressed embedded objects), the order of a slide's shapes, the code of a sheet's page headers and footers |
 | `internal/msbintest` | Test harness: writers of property sets, workbooks, Word documents and presentations, and of the three schemes of encryption; the corpus manifest |
 | `testdata/oracle_shared.py`, `oracle_xls.py`, `oracle_lo.py`, `oracle_crypt.py` | What olefile and olevba read of each corpus file, what xlrd reads of each workbook and what LibreOffice shows of it, for the tests that compare the library with them; and LibreOffice opening, with a password, what the test writer encrypts |
 | `testdata/corpus-dev.json`, `testdata/corpus-heldout.json`, `testdata/fetch.py` | Manifest of 2,550 real files from the test suites of Apache POI, Apache Tika and LibreOffice, from data.gov.uk and from Govdocs1, Word 6/95 files of the Microsoft Software Library's application notes and one of the Wolfram Library Archive, and the script that downloads them. The files are not in the repository. One file in five is held out by its hash, scored and never looked at; the Word 6/95 files of the application notes and of Wolfram's archive are all development files. The manifest is one file per set, so that reading the development files' entries never shows a held-out file's name, and the files are in one tree per set, `testdata/corpus/dev/<source>/` and `testdata/corpus/heldout/<source>/`, so that listing the development files never shows one either |
+| `testdata/gen/fixtures.py` | Workbooks of known content, written by xlwt into `testdata/corpus/fixtures/` (not in the repository), each but one with an `.xlsx` twin of the same content written by openpyxl; the documents this library must make of them (`testdata/gen/expected/`), written from that content and not from the library's output; and the size and SHA-256 of each file (`testdata/gen/manifest.json`). The script makes the same bytes on every run; CI runs it, with the versions pinned in `testdata/gen/requirements.txt`, and checks that what is committed is what it writes |
 | `bench` | The baselines of the tools in use today (`baseline.md`), measured before the library read any file, and [`comparison.md`](bench/comparison.md): the library beside them on the same files (`compare.py`). On the large files it takes 0.08 s (`.doc`), 0.01 s (`.ppt`) and 0.10 s (`.xls`, against calamine's 0.22 s and LibreOffice's 3 to 8 s); on the corpus it reads more workbooks than xlrd or calamine (1,076 of 1,111) |
 
 ## Running the tests
 
 ```sh
 go test ./...
+python3 -I testdata/gen/fixtures.py && go test -run TestGeneratedFixtures -v .   # needs xlwt and openpyxl
+GOFASTOOXML_SRC=../go-fast-ooxml go test -run TestGeneratedTwins -v .           # each .xls against its .xlsx twin, read by go-fast-ooxml's command
 python3 testdata/fetch.py && go test -run TestCorpus -v .   # the corpus, and what it is made of
 python -I testdata/oracle_shared.py testdata testdata/corpus/oracle-shared.jsonl   # needs olefile and oletools
 go test -run TestSharedAgainstOracles -v .
@@ -469,7 +476,8 @@ GOFAST_MSBIN_LIBREOFFICE=1 go test -run TestEncryptedWordAgainstLibreOffice . # 
 ```
 
 Tests that need the corpus or the Python comparison tools skip themselves when
-those are absent.
+those are absent; so do the generated fixtures, unless `GOFASTMSBIN_FIXTURES`
+is `require`, as in CI.
 
 ## Licence
 

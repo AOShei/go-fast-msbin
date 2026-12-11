@@ -43,6 +43,10 @@ func TestValueTypes(t *testing.T) {
 		{ID: 22, Value: typed(0x05, u64(math.Float64bits(math.Inf(1)))...)},                 // not a number
 		{ID: 23, Value: typed(0x40, u64(math.MaxUint64)...)},                                // a date past the year 9999
 		{ID: 24, Value: typed(0x100C, 1, 0, 0, 0, 0x1E, 0, 0, 0, 2, 0, 0, 0, 'v', 0, 0, 0)}, // a vector of variants
+		{ID: 25, Value: 1234567.0},                                                          // a float64 of seven digits
+		{ID: 26, Value: typed(0x06, u64(12345678900000)...)},                                // currency 1234567890
+		{ID: 27, Value: 1e21},                                                               // past the decimal range
+		{ID: 28, Value: 1.5e-7},                                                             // below it
 	}
 	res := oleps.Read(msbintest.PropertyStream(msbintest.Section{Format: msbintest.FmtSummary, CodePage: 1252, Props: props}))
 	if res.Damaged || len(res.Sets) != 1 || res.Sets[0].Kind != oleps.Summary || res.Sets[0].CodePage != 1252 {
@@ -52,6 +56,9 @@ func TestValueTypes(t *testing.T) {
 		2: "text", 3: "wide ✓", 4: "-5", 5: "-6", 6: "true", 7: "2.5", 8: "1999-12-31T12:00:00Z", 9: "",
 		10: "4294967295", 11: "1099511627776", 12: "18446744073709551615", 13: "2.5", 14: "12.3456",
 		15: "1999-12-31T12:00:00Z", 16: "", 17: "9", 18: "one\ntwo", 19: "", 20: "bst", 21: "", 22: "", 23: "", 24: "v",
+		// A number in decimal, as ECMAScript writes one: strconv's 'g'
+		// gave "1.234567e+06" and "1.23456789e+09".
+		25: "1234567", 26: "1234567890", 27: "1e+21", 28: "1.5e-7",
 	}
 	if len(res.Sets[0].Properties) != len(want) {
 		t.Fatalf("%d properties", len(res.Sets[0].Properties))

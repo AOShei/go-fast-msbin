@@ -1,0 +1,475 @@
+{
+  "schema_version": "0.4",
+  "source": {
+    "format": "xls",
+    "name": "classeur.xls",
+    "mime": "application/vnd.ms-excel",
+    "size": 9728
+  },
+  "parts": [
+    {
+      "kind": "sheet",
+      "number": 1,
+      "name": "Ventes",
+      "blocks": [
+        {
+          "kind": "header",
+          "text": "Rapport & annexes\tVentes\tPage &[Page] sur &[Pages]"
+        },
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Région",
+                "Ventes 2024",
+                "",
+                "Remarque"
+              ],
+              [
+                "Nom",
+                "T1",
+                "T2",
+                "Commentaire"
+              ],
+              [
+                "Île-de-France",
+                "1,234.50",
+                "12.5%",
+                "naïve façade"
+              ],
+              [
+                "Provence-Alpes-Côte d’Azur",
+                "(1,234.50)",
+                "25%",
+                "«\u00a0citée\u00a0»"
+              ],
+              [
+                "Bretagne",
+                "42",
+                "7",
+                "Ligne 1\nLigne 2"
+              ],
+              [
+                "Total",
+                "1,234,567",
+                "1.23E+04",
+                "1,234.50 €"
+              ]
+            ],
+            "merges": [
+              {
+                "row": 0,
+                "col": 1,
+                "row_span": 1,
+                "col_span": 2
+              }
+            ],
+            "display": [
+              {
+                "row": 4,
+                "col": 0,
+                "row_span": 1,
+                "col_span": 4,
+                "display": "hidden"
+              },
+              {
+                "row": 0,
+                "col": 3,
+                "row_span": 6,
+                "col_span": 1,
+                "display": "hidden"
+              }
+            ],
+            "cells": [
+              {
+                "row": 2,
+                "col": 1,
+                "type": "number",
+                "value": "1234.5"
+              },
+              {
+                "row": 2,
+                "col": 2,
+                "type": "number",
+                "value": "0.125"
+              },
+              {
+                "row": 3,
+                "col": 1,
+                "type": "number",
+                "value": "-1234.5"
+              },
+              {
+                "row": 3,
+                "col": 2,
+                "type": "number",
+                "value": "0.25"
+              },
+              {
+                "row": 4,
+                "col": 1,
+                "type": "number"
+              },
+              {
+                "row": 4,
+                "col": 2,
+                "type": "number"
+              },
+              {
+                "row": 5,
+                "col": 1,
+                "type": "number",
+                "value": "1234567"
+              },
+              {
+                "row": 5,
+                "col": 2,
+                "type": "number",
+                "value": "12345"
+              },
+              {
+                "row": 5,
+                "col": 3,
+                "type": "number",
+                "value": "1234.5"
+              }
+            ]
+          },
+          "loc": {
+            "range": "A1:D6"
+          },
+          "display": "hidden"
+        },
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Date",
+                "Heure",
+                "Vrai ou faux",
+                "Erreur"
+              ],
+              [
+                "2024-03-01",
+                "14:30:00",
+                "TRUE",
+                "#NULL!"
+              ],
+              [
+                "2024-03-01T18:00:00",
+                "1 1/2",
+                "FALSE",
+                "#DIV/0!"
+              ],
+              [
+                "1900-02-28",
+                "3/4",
+                "",
+                "#VALUE!"
+              ],
+              [
+                "1999-12-31",
+                "",
+                "",
+                "#REF!"
+              ],
+              [
+                "",
+                "",
+                "",
+                "#NAME?"
+              ],
+              [
+                "",
+                "",
+                "",
+                "#NUM!"
+              ],
+              [
+                "",
+                "",
+                "",
+                "#N/A"
+              ]
+            ],
+            "display": [
+              {
+                "row": 0,
+                "col": 3,
+                "row_span": 8,
+                "col_span": 1,
+                "display": "hidden"
+              }
+            ],
+            "cells": [
+              {
+                "row": 1,
+                "col": 0,
+                "type": "date",
+                "value": "45352"
+              },
+              {
+                "row": 1,
+                "col": 1,
+                "type": "date",
+                "value": "0.6041666666666666"
+              },
+              {
+                "row": 1,
+                "col": 2,
+                "type": "bool"
+              },
+              {
+                "row": 1,
+                "col": 3,
+                "type": "error"
+              },
+              {
+                "row": 2,
+                "col": 0,
+                "type": "date",
+                "value": "45352.75"
+              },
+              {
+                "row": 2,
+                "col": 1,
+                "type": "number",
+                "value": "1.5"
+              },
+              {
+                "row": 2,
+                "col": 2,
+                "type": "bool"
+              },
+              {
+                "row": 2,
+                "col": 3,
+                "type": "error"
+              },
+              {
+                "row": 3,
+                "col": 0,
+                "type": "date",
+                "value": "59"
+              },
+              {
+                "row": 3,
+                "col": 1,
+                "type": "number",
+                "value": "0.75"
+              },
+              {
+                "row": 3,
+                "col": 3,
+                "type": "error"
+              },
+              {
+                "row": 4,
+                "col": 0,
+                "type": "date",
+                "value": "36525"
+              },
+              {
+                "row": 4,
+                "col": 3,
+                "type": "error"
+              },
+              {
+                "row": 5,
+                "col": 3,
+                "type": "error"
+              },
+              {
+                "row": 6,
+                "col": 3,
+                "type": "error"
+              },
+              {
+                "row": 7,
+                "col": 3,
+                "type": "error"
+              }
+            ]
+          },
+          "loc": {
+            "range": "A8:D15"
+          },
+          "display": "hidden"
+        },
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Code",
+                "Libellé"
+              ],
+              [
+                "00123",
+                "Œuvre"
+              ],
+              [
+                "42",
+                "Cœur"
+              ]
+            ],
+            "cells": [
+              {
+                "row": 2,
+                "col": 0,
+                "type": "number"
+              }
+            ]
+          },
+          "loc": {
+            "range": "F8:G10"
+          }
+        },
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Fin du rapport"
+              ]
+            ]
+          },
+          "loc": {
+            "range": "A17:A17"
+          }
+        },
+        {
+          "kind": "footer",
+          "text": "&[File] — &[Tab]"
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "number": 2,
+      "name": "Écritures",
+      "blocks": [
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Langue",
+                "Texte"
+              ],
+              [
+                "français",
+                "L’été à Paris : « déjà vu »"
+              ],
+              [
+                "English",
+                "The quick brown fox"
+              ],
+              [
+                "日本語",
+                "東京"
+              ],
+              [
+                "Ελληνικά",
+                "Αθήνα"
+              ],
+              [
+                "emoji",
+                "😀 sourire"
+              ],
+              [
+                "espaces",
+                "au bord"
+              ]
+            ]
+          },
+          "loc": {
+            "range": "A1:B7"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "number": 3,
+      "name": "Masquée",
+      "display": "hidden",
+      "blocks": [
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Clé",
+                "Valeur"
+              ],
+              [
+                "a",
+                "1"
+              ]
+            ],
+            "cells": [
+              {
+                "row": 1,
+                "col": 1,
+                "type": "number"
+              }
+            ]
+          },
+          "loc": {
+            "range": "A1:B2"
+          },
+          "display": "hidden"
+        },
+        {
+          "kind": "footer",
+          "text": "Pied",
+          "display": "hidden"
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "number": 4,
+      "name": "Très masquée",
+      "display": "hidden",
+      "blocks": [
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "secret"
+              ]
+            ]
+          },
+          "loc": {
+            "range": "B3:B3"
+          },
+          "display": "hidden"
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "number": 5,
+      "name": "Vide",
+      "blocks": [],
+      "warnings": [
+        {
+          "code": "part.no_text",
+          "severity": "info"
+        }
+      ]
+    }
+  ]
+}

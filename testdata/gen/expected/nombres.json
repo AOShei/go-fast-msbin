@@ -1,0 +1,77 @@
+{
+  "schema_version": "0.4",
+  "source": {
+    "format": "xls",
+    "name": "nombres.xls",
+    "mime": "application/vnd.ms-excel",
+    "size": 5632
+  },
+  "parts": [
+    {
+      "kind": "sheet",
+      "number": 1,
+      "name": "Nombres",
+      "blocks": [
+        {
+          "kind": "table",
+          "origin": "inferred",
+          "table": {
+            "rows": [
+              [
+                "Quoi",
+                "Valeur"
+              ],
+              [
+                "un tiers",
+                "0.333333333333333"
+              ],
+              [
+                "0,1 + 0,2",
+                "0.3"
+              ],
+              [
+                "grand",
+                "1E+20"
+              ],
+              [
+                "dix-huit chiffres",
+                "1.23456789012346E+17"
+              ],
+              [
+                "sept chiffres",
+                "1234567"
+              ],
+              [
+                "onze chiffres",
+                "12345678901"
+              ],
+              [
+                "petit",
+                "0.000012345"
+              ],
+              [
+                "arrondi",
+                "2.01"
+              ],
+              [
+                "zéro",
+                "zéro"
+              ],
+              [
+                "moins",
+                "-7"
+              ],
+              [
+                "formule",
+                ""
+              ]
+            ]
+          },
+          "loc": {
+            "range": "A1:B12"
+          }
+        }
+      ]
+    }
+  ]
+}

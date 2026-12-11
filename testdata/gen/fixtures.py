@@ -233,7 +233,7 @@ ecritures = Sheet(
         ["日本語", "東京"],
         ["Ελληνικά", "Αθήνα"],
         ["emoji", "😀 sourire"],
-        ["espaces", T("  au bord  ", "au bord")],
+        ["espaces", T("  au bord  ")],
     ]),
     tables=[(0, 0, 6, 1)],
     header=("", None),

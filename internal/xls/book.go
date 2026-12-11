@@ -1,7 +1,6 @@
 package xls
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"io"
@@ -465,12 +464,12 @@ func (b *Book) strings(c *cursor) {
 		if len(c.runs) > 0 {
 			b.richString(&all, uint32(i), raw, c.runs)
 		} else if clean.Plain(raw) {
-			all.Write(bytes.TrimSpace(raw))
+			all.Write(raw)
 		} else {
 			var removed int
 			tmp, removed = clean.Append(reuse(tmp), raw, clean.Ligatures)
 			b.removed += removed
-			all.Write(bytes.TrimSpace(tmp))
+			all.Write(tmp)
 		}
 		ends = append(ends, uint32(all.Len()))
 		if !ok {
@@ -533,9 +532,8 @@ func (b *Book) richString(all *strings.Builder, index uint32, raw []byte, runs [
 	piece, removed = clean.Append(reuse(piece), raw[at:], clean.Ligatures)
 	b.removed += removed
 	all.Write(piece)
-	// What is written is not trimmed, so that the places of the runs hold:
-	// the cell is, when it is read. Only strings with a symbol font in
-	// them, or that a cell in a symbol font may hold, are kept.
+	// Only strings with a symbol font in them, or that a cell in a symbol
+	// font may hold, are kept.
 	if b.rich == nil {
 		b.rich = map[uint32][]fontRun{}
 	}

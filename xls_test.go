@@ -16,11 +16,12 @@ import (
 
 // The cell formats of the test workbooks, by number: General; a date;
 // two decimals; a format that shows nothing; text in Wingdings; percent;
-// a format of text.
+// a format of text; Symbol; the accounting format, whose text section
+// pads the text.
 var styles = [][]byte{
 	t.Font("Arial"), t.Font("Arial"), t.Font("Arial"), t.Font("Arial"), t.Font("Wingdings"), t.Font("Symbol"),
-	t.Format(164, "0.00"), t.Format(165, ";;;"), t.Format(166, `"<"@">"`),
-	t.XF(0, 0), t.XF(0, 14), t.XF(0, 164), t.XF(0, 165), t.XF(5, 0), t.XF(0, 9), t.XF(0, 166), t.XF(6, 0),
+	t.Format(164, "0.00"), t.Format(165, ";;;"), t.Format(166, `"<"@">"`), t.Format(167, `_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)`),
+	t.XF(0, 0), t.XF(0, 14), t.XF(0, 164), t.XF(0, 165), t.XF(5, 0), t.XF(0, 9), t.XF(0, 166), t.XF(6, 0), t.XF(0, 167),
 }
 
 const (
@@ -32,6 +33,7 @@ const (
 	xfPercent
 	xfQuoted
 	xfSymbol
+	xfAccounting
 )
 
 func book(globals [][]byte, sheets ...t.Sheet) []byte {
@@ -68,7 +70,7 @@ func TestCellKinds(tt *testing.T) {
 		tt.Fatalf("%+v", doc.Parts)
 	}
 	want := [][]string{
-		{"shared", "padded", "fine", "", "", "a label", "<shared>", ""},
+		{"shared", "  padded  ", "fine", "", "", "a label", "<shared>", ""},
 		{"42", "12.34", "0.5", "0.333333333333333", "7", "-8", "9", "1E+20"},
 		{"TRUE", "FALSE", "#DIV/0!", "#N/A", "2000-01-01", "2.35", "25%", "2000-01-01T18:00:00"},
 		{"3", "made", "TRUE", "#VALUE!", "", "1900-01-02", "", ""},

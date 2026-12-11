@@ -1,7 +1,6 @@
 package xls
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"math"
@@ -625,16 +624,16 @@ func rk(v uint32) float64 {
 }
 
 // cellText puts text read from a record into the shared model's form:
-// valid UTF-8, no control characters, ligatures expanded, no space at
-// the ends.
+// valid UTF-8, no control characters, ligatures expanded. White space at
+// its ends is kept: it is what the cell holds.
 func (sh *sheet) cellText(raw []byte) string {
 	if clean.Plain(raw) {
-		return sh.text.put(bytes.TrimSpace(raw))
+		return sh.text.put(raw)
 	}
 	out, removed := clean.Append(reuse(sh.out), raw, clean.Ligatures)
 	sh.out = out
 	sh.removed += removed
-	return sh.text.put(bytes.TrimSpace(out))
+	return sh.text.put(out)
 }
 
 // str adds a cell of text, as its format shows it. kind is CellText for
@@ -651,9 +650,9 @@ func (sh *sheet) str(row, col int32, style *cellStyle, text string, kind gofastc
 		text = sh.text.put(sh.sym)
 	}
 	if !style.format.PlainText() {
-		out, result := style.format.Text(reuse(sh.out), text)
+		out, result := style.format.TextKept(reuse(sh.out), text)
 		sh.out = out
-		text, hidden = sh.text.put(bytes.TrimSpace(out)), blank(result)
+		text, hidden = sh.text.put(out), blank(result)
 	}
 	return sh.add(row, col, text, hidden, kind, "")
 }
@@ -690,7 +689,7 @@ func (sh *sheet) sharedStr(row, col int32, style *cellStyle, index uint32) bool 
 	sh.sym = out
 	plain := *style
 	plain.symbol = symbol.None
-	return sh.str(row, col, &plain, sh.text.put(bytes.TrimSpace(out)), gofastcore.CellUnset)
+	return sh.str(row, col, &plain, sh.text.put(out), gofastcore.CellUnset)
 }
 
 // blank is the reason a value that its format displays as nothing cannot
@@ -764,7 +763,9 @@ func (sh *sheet) add(row, col int32, text string, hidden gofastcore.Display, kin
 		for _, r := range sh.only {
 			if row >= r.R0 && row <= r.R1 && col >= r.C0 && col <= r.C1 {
 				if len(sh.found) < warn.MaxChartTotal {
-					sh.found[pos{row, col}] = strings.Clone(text)
+					// A chart's labels are trimmed, as go-fast-ooxml
+					// trims those a chart keeps (its cache).
+					sh.found[pos{row, col}] = strings.Clone(strings.TrimSpace(text))
 				}
 				break
 			}

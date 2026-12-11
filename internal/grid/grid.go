@@ -13,6 +13,7 @@ package grid
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -691,8 +692,8 @@ func Follow(tables, notes []Placed) {
 // Arrange puts blocks in the order of the cells they sit at; where two
 // sit at one cell, tables first, then notes, then what floats over the
 // sheet. A note on a cell of a table sits at the table's first cell
-// (Follow).
-func Arrange(blocks []Placed) []gofastcore.Block {
+// (Follow). It appends them to dst and returns the result.
+func Arrange(dst []gofastcore.Block, blocks []Placed) []gofastcore.Block {
 	for i := range blocks {
 		blocks[i].Seq = i
 	}
@@ -706,9 +707,9 @@ func Arrange(blocks []Placed) []gofastcore.Block {
 		}
 		return a.Seq < b.Seq
 	})
-	out := make([]gofastcore.Block, len(blocks))
+	dst = slices.Grow(dst, len(blocks))
 	for i := range blocks {
-		out[i] = blocks[i].Block
+		dst = append(dst, blocks[i].Block)
 	}
-	return out
+	return dst
 }

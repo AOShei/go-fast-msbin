@@ -889,10 +889,13 @@ func (sh *sheet) blocks() {
 	grid.Follow(blocks[:tables], blocks[tables:])
 	blocks = append(blocks, sh.floating...)
 	sh.floating = nil
-	// The page headers before the cells, the footers after them.
+	// The page headers before the cells, the footers after them, in one
+	// array made for them all.
 	headers := sh.pageBlocks(gofastcore.KindHeader)
-	sh.part.Blocks = append(headers, grid.Arrange(blocks)...)
-	sh.part.Blocks = append(sh.part.Blocks, sh.pageBlocks(gofastcore.KindFooter)...)
+	footers := sh.pageBlocks(gofastcore.KindFooter)
+	out := make([]gofastcore.Block, 0, len(headers)+len(blocks)+len(footers))
+	out = grid.Arrange(append(out, headers...), blocks)
+	sh.part.Blocks = append(out, footers...)
 	// The tables hold the text now.
 	g.Cells, sh.details, sh.raw, sh.out = nil, nil, nil, nil
 }

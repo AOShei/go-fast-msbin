@@ -710,7 +710,9 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	part := gofastcore.Part{Kind: gofastcore.PartBody, Number: index + 1}
 	// The headers before the text and the footers after it, as in Word 97.
 	headers, footers := r.headersFooters6()
-	part.Blocks = append(append(headers, r.story(0, d.ccpText)...), footers...)
+	// The headers go into the array the text was read into, before it,
+	// where it has room for them: not all of the text into a new one.
+	part.Blocks = append(slices.Insert(r.story(0, d.ccpText), 0, headers...), footers...)
 	if len(d.pieces) == 0 {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnPartFailed, "the document's text cannot be found")
 	}

@@ -91,6 +91,11 @@ type item struct {
 	// unit is the top-level shape or group of the drawing it is, or is
 	// in, from 1: what is read as one thing in the order of reading.
 	unit int
+	// rec is, for a shape of a master, the notes master or the handout
+	// master (slideReader.inMaster), the place of its record (the
+	// group's, for a table) in the stream, which every block it gives on
+	// a slide records with its box (slideReader.record).
+	rec recPlace
 }
 
 // slideReader reads one slide.
@@ -123,6 +128,10 @@ type slideReader struct {
 	linked  int            // pictures linked to files outside the presentation
 	onNotes bool           // the shapes being read are a notes page's
 	onPaper bool           // the shapes being read are the notes master's
+	// inMaster says the shapes being read are a master's, the notes
+	// master's or the handout master's: each item records where its
+	// record is (item.loc).
+	inMaster bool
 	// The working space of arrange, kept from one call to the next.
 	units, members []order.Item
 	order          []int
@@ -529,7 +538,7 @@ func (s *slideReader) give(line string, rec officeart.Rec, removed int) int {
 		s.given[loc.Offset] = true
 	}
 	s.actions = append(s.actions, actionBlock{gofastcore.Block{Kind: gofastcore.KindCode, Text: line,
-		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}, Loc: loc}, removed})
+		Attrs: map[string]string{gofastcore.AttrStored: gofastcore.StoredMacro}, Loc: loc}, removed, -1})
 	return len(s.actions) - 1
 }
 
@@ -538,6 +547,9 @@ func (s *slideReader) give(line string, rec officeart.Rec, removed int) int {
 type actionBlock struct {
 	gofastcore.Block
 	removed int
+	// placeholder is the kind of placeholder of the shape whose action
+	// it is, or -1.
+	placeholder int
 }
 
 // The kinds of link (hyperlinkType, [MS-PPT] 2.13.17 LinkToEnum) of an
@@ -908,6 +920,9 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					// A table: the texts of its cells, by where they are.
 					t := tableOf(items[g.first:])
 					t.name, t.unit = g.name, g.unit
+					if s.inMaster {
+						t.rec = s.d.recordPlace(r)
+					}
 					if t.rows != nil {
 						items = append(items[:g.first], t)
 					}
@@ -918,6 +933,10 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					continue
 				}
 				it := item{placeholder: -1, textKind: -1}
+				if s.inMaster {
+					it.rec = s.d.recordPlace(r)
+				}
+				acted := len(s.actions) // the shape's actions start here
 				if len(groups) <= 1 {
 					units++
 					it.unit = units
@@ -1012,6 +1031,12 @@ func (s *slideReader) shapes(drawing []byte) []item {
 					}
 					return true
 				})
+				// Whose actions they are: a placeholder's or a shape's of
+				// its own (on a master: on no slide, or on those that show
+				// it).
+				for k := acted; k < len(s.actions); k++ {
+					s.actions[k].placeholder = it.placeholder
+				}
 				if shapeActive {
 					s.programs++
 					if notText {
@@ -1359,6 +1384,35 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		return it.placeholder == phTitle || it.placeholder == phCenterTitle || it.placeholder == phVertTitle
 	}
 	items := s.shapes(drawingOf(container))
+	// The date, the footer and the slide's number the master puts on the
+	// slide where it has no shapes of its own for them, in the master's
+	// words with what the slide puts in their fields, read in their place
+	// among the slide's shapes, as a .pptx slide's own are. One the slide
+	// does not show (its headers and footers, or the presentation's, say
+	// so; or a title slide where the presentation shows none) is given
+	// all the same, declared hidden, as go-fast-ooxml and go-fast-odf
+	// give what a slide switches off.
+	var footActs []shownActs
+	own := map[int]bool{}
+	for i := range items {
+		own[items[i].placeholder] = true
+	}
+	units := len(items) + 1 // past the units of the slide's shapes
+	for i := range m.foot {
+		f := &m.foot[i]
+		shown := map[int]uint16{phMasterDate: 0x01, phMasterNumber: 0x08, phMasterFooter: 0x20}[f.placeholder]
+		if own[f.placeholder] || f.raw == nil {
+			continue
+		}
+		it := item{at: f.at, placed: f.placed, placeholder: f.placeholder, textKind: -1, rec: f.rec, unit: units + i,
+			hidden: f.hidden || s.hf.flags&shown == 0 || title && d.omitTitle}
+		s.textAgain(f.raw, &it)
+		if len(it.paras) == 0 && !s.take(gofastcore.BlockCost) {
+			break // what comes to nothing is paid for, as a master's text is
+		}
+		items = append(items, it)
+		footActs = append(footActs, shownActs{m.footActs[f.placeholder], it.hidden})
+	}
 	for _, k := range s.arrange(items, nil, d.width, d.height, isTitle) {
 		it := &items[k]
 		if s.cut || ctx.Err() != nil {
@@ -1366,63 +1420,44 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		}
 		s.emit(&part, it, isTitle(it))
 	}
-	// What the slide's master puts on it: the text of its own, at the
-	// head or the foot of the slide, and the date, the footer and the
-	// slide's number where the slide is said to show them and has no
-	// shapes of its own for them.
-	if follows {
-		for from := m; from != nil; from = from.parent {
-			for i := range from.static {
-				it := &from.static[i]
-				if from != m && m.has[sameAs(it)] {
-					// A title master often repeats what its master has, in
-					// the same place; a reader sees it once.
-					continue
-				}
-				if it.fields && it.raw != nil {
-					// Its fields say what this slide puts in them. A
-					// text that comes to nothing is paid for all the
-					// same, so that a master cannot make every slide
-					// read it for nothing without end.
-					again := item{at: it.at, placed: it.placed, placeholder: -1, textKind: -1, hidden: it.hidden, blip: it.blip, alt: it.alt}
-					s.textAgain(it.raw, &again)
-					if it = &again; len(it.paras) == 0 && !s.take(gofastcore.BlockCost) {
-						break
-					}
-				}
-				s.static(&part, it)
-			}
-			if !from.follow {
-				break
-			}
-		}
-	}
-	if !(title && d.omitTitle) {
-		own := map[int]bool{}
-		for i := range items {
-			own[items[i].placeholder] = true
-		}
-		for i := range m.foot {
-			f := &m.foot[i]
-			shown := map[int]uint16{phMasterDate: 0x01, phMasterNumber: 0x08, phMasterFooter: 0x20}[f.placeholder]
-			if s.hf.flags&shown == 0 || own[f.placeholder] || f.raw == nil {
+	// What the slide's master puts on it: the text, the pictures and the
+	// tables of its own, at the head or the foot of the slide; on a slide
+	// that does not show its master's shapes, or of a title master's
+	// master that it does not show, declared hidden.
+	var masterActs []shownActs
+	hideAll := !follows
+	hide := hideAll
+	for from := m; from != nil; from = from.parent {
+		for i := range from.static {
+			it := &from.static[i]
+			if from != m && m.has[sameAs(it)] && hide == hideAll {
+				// A title master often repeats what its master has, in
+				// the same place; a reader sees it once, where both are
+				// shown or both hidden.
 				continue
 			}
-			// The master's text for it, with what the slide puts in its
-			// fields.
-			it := item{at: f.at, placed: f.placed, placeholder: f.placeholder, textKind: -1, hidden: f.hidden}
-			s.textAgain(f.raw, &it)
-			if len(it.paras) == 0 && !s.take(gofastcore.BlockCost) {
-				break // as above: what comes to nothing is paid for
+			if it.fields && it.raw != nil {
+				// Its fields say what this slide puts in them. A
+				// text that comes to nothing is paid for all the
+				// same, so that a master cannot make every slide
+				// read it for nothing without end.
+				again := item{at: it.at, placed: it.placed, placeholder: -1, textKind: -1, hidden: it.hidden, blip: it.blip, alt: it.alt, rec: it.rec}
+				s.textAgain(it.raw, &again)
+				if it = &again; len(it.paras) == 0 && !s.take(gofastcore.BlockCost) {
+					break
+				}
 			}
-			s.emit(&part, &it, false)
+			s.static(&part, it, hide)
 		}
+		masterActs = append(masterActs, shownActs{from.acts, hide})
+		hide = hide || !from.follow
 	}
 	// The speaker's notes: the slide's notes page, then what the notes
 	// master puts on every notes page.
+	var notesActs []shownActs
 	if at, ok := d.notes[notesID]; ok && notesID != 0 && !s.cut {
 		if page, ok := d.object(at); ok && page.Type == rtNotes {
-			s.notes(&part, page)
+			notesActs = s.notes(&part, page)
 		}
 	}
 	for _, c := range comments {
@@ -1440,10 +1475,21 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		part.Blocks = append(part.Blocks, b.Block)
 		s.removed += b.removed
 	}
+	// Then those of the master's shapes the slide shows, of its date,
+	// footer and number, and of the notes master's: on every slide that
+	// shows them, each counted once for the presentation (Deck.programs).
+	for _, list := range [][]shownActs{masterActs, footActs, notesActs} {
+		for _, a := range list {
+			s.giveActs(&part, a)
+		}
+	}
 	// What the handout master puts on every handout: once, with the
-	// first slide, as go-fast-ooxml gives it.
+	// first slide, as go-fast-ooxml gives it, and what its actions would
+	// run.
 	if index == 0 && !s.cut {
-		s.paperItems(&part, d.handout, [2]bool{})
+		for _, a := range s.paperItems(&part, d.handout, [2]bool{}, d.handoutActs) {
+			s.giveActs(&part, a)
+		}
 	}
 	if s.cut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, warn.TextCut("slide"))
@@ -1496,7 +1542,7 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 // sounds, videos and other embedded objects are not read; they are
 // counted as unread content. The places of a printed page are not those
 // of the slide: the blocks have none.
-func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
+func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) []shownActs {
 	d := s.d
 	was := s.hf
 	s.hf = d.notesHF
@@ -1524,7 +1570,7 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 	for _, k := range s.arrange(items, isNote, d.paperWidth, d.paperHeight, nil) {
 		it := &items[k]
 		if s.cut {
-			return
+			return nil
 		}
 		s.paper(part, it, gofastcore.KindNote, false)
 		if kind := d.unreadKind(it); kind != "" {
@@ -1536,7 +1582,7 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 	}
 	for _, it := range hf {
 		if s.cut {
-			return
+			return nil
 		}
 		kind := gofastcore.KindHeader
 		if it.placeholder == phMasterFooter {
@@ -1544,8 +1590,9 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 		}
 		s.paper(part, it, kind, false)
 	}
-	// What the notes master puts on the page.
-	s.paperItems(part, d.notesMaster, own)
+	// What the notes master puts on the page, and what its actions would
+	// run.
+	return s.paperItems(part, d.notesMaster, own, d.notesActs)
 }
 
 // paperItems adds what the notes master or the handout master puts on a
@@ -1553,12 +1600,31 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) {
 // (own), and its own text, as headers and footers by where it is; a
 // header or footer the presentation does not show is declared hidden.
 // The handout master shares the notes' record of what is shown
-// ([MS-PPT] 2.4.15.6).
-func (s *slideReader) paperItems(part *gofastcore.Part, items []item, own [2]bool) {
+// ([MS-PPT] 2.4.15.6). It returns what the master's actions (acts) would
+// run that goes with what it put on the page, each shown or hidden as
+// its shape is.
+func (s *slideReader) paperItems(part *gofastcore.Part, items []item, own [2]bool, acts []actionBlock) []shownActs {
 	d := s.d
+	var out []shownActs
+	for _, a := range acts {
+		hidden := false
+		switch a.placeholder {
+		case phMasterHeader:
+			if own[0] {
+				continue
+			}
+			hidden = d.notesHFSaid && d.notesHF.flags&hfHeader == 0
+		case phMasterFooter:
+			if own[1] {
+				continue
+			}
+			hidden = d.notesHFSaid && d.notesHF.flags&hfFooter == 0
+		}
+		out = append(out, shownActs{[]actionBlock{a}, hidden})
+	}
 	for i := range items {
 		if s.cut {
-			return
+			return out
 		}
 		it := &items[i]
 		kind, hidden := gofastcore.KindFooter, false
@@ -1581,15 +1647,16 @@ func (s *slideReader) paperItems(part *gofastcore.Part, items []item, own [2]boo
 			// Its fields say what this page puts in them: the slide's
 			// number is the page's. A text that comes to nothing is paid
 			// for all the same, as a master's is.
-			again := item{placeholder: it.placeholder, textKind: -1, hidden: it.hidden, placed: it.placed, at: it.at}
+			again := item{placeholder: it.placeholder, textKind: -1, hidden: it.hidden, placed: it.placed, at: it.at, rec: it.rec}
 			s.textAgain(it.raw, &again)
 			if len(again.paras) == 0 && !s.take(gofastcore.BlockCost) {
-				return
+				return out
 			}
 			it = &again
 		}
 		s.paper(part, it, kind, hidden)
 	}
+	return out
 }
 
 // paper adds the text or the table of a shape of a notes page or of the
@@ -1598,6 +1665,7 @@ func (s *slideReader) paperItems(part *gofastcore.Part, items []item, own [2]boo
 func (s *slideReader) paper(part *gofastcore.Part, it *item, kind gofastcore.Kind, hidden bool) {
 	hidden = hidden || it.hidden
 	place := func(b *gofastcore.Block) {
+		s.record(b, it)
 		if hidden {
 			b.Display = gofastcore.DisplayHidden
 		}
@@ -1660,6 +1728,7 @@ func (s *slideReader) emit(part *gofastcore.Part, it *item, title bool) {
 		if it.placed {
 			b.Loc.BBox = box(it.at)
 		}
+		s.record(b, it)
 		if it.hidden {
 			b.Display = gofastcore.DisplayHidden
 		}
@@ -1921,33 +1990,84 @@ func readHeadFoot(r officeart.Rec) headFoot {
 
 // static adds the text of a master's own to a slide that follows it, at
 // the head of the slide or at its foot, and the picture it shows.
-func (s *slideReader) static(part *gofastcore.Part, it *item) {
+func (s *slideReader) static(part *gofastcore.Part, it *item, hide bool) {
 	kind := gofastcore.KindFooter
 	if it.placed && s.d.height > 0 && (it.at.y0+it.at.y1)/2 < s.d.height/2 {
 		kind = gofastcore.KindHeader
+	}
+	place := func(b *gofastcore.Block) {
+		if it.placed {
+			b.Loc.BBox = box(it.at)
+		}
+		s.record(b, it)
+		if it.hidden {
+			b.Display = gofastcore.DisplayHidden
+		}
+		if hide {
+			// The copy's own spans and regions are marked: the master's,
+			// which every slide shares, are left as they are.
+			if len(b.Spans) > 0 {
+				b.Spans = slices.Clone(b.Spans)
+			}
+			if t := b.Table; t != nil && len(t.Display) > 0 {
+				tc := *t
+				tc.Display = slices.Clone(t.Display)
+				b.Table = &tc
+			}
+			b.SetDisplayWhole(gofastcore.DisplayHidden)
+		}
+	}
+	if it.rows != nil {
+		s.table(part, it, place)
+		return
 	}
 	for _, p := range it.paras {
 		if !s.take(gofastcore.BlockCost + len(p.text) + unit.HrefBytes(p.spans)) {
 			return
 		}
 		b := gofastcore.Block{Kind: kind, Text: p.text, Spans: p.spans}
-		if it.placed {
-			b.Loc.BBox = box(it.at)
-		}
-		if it.hidden {
-			b.Display = gofastcore.DisplayHidden
-		}
+		place(&b)
 		part.Blocks = append(part.Blocks, b)
 	}
 	if it.blip > 0 {
-		s.picture(part, it, func(b *gofastcore.Block) {
-			if it.placed {
-				b.Loc.BBox = box(it.at)
-			}
-			if it.hidden {
-				b.Display = gofastcore.DisplayHidden
-			}
-		})
+		s.picture(part, it, place)
+	}
+}
+
+// recPlace is where a record is in the stream: its first byte and its
+// length, header included; a length of 0 for none.
+type recPlace struct{ at, n int64 }
+
+// record gives a block from a shape of a master, the notes master or the
+// handout master the place of the shape's record in the stream, as well
+// as its box on the slide.
+func (s *slideReader) record(b *gofastcore.Block, it *item) {
+	if it.rec.n > 0 {
+		b.Loc.Path, b.Loc.Offset, b.Loc.Length = s.d.cfg.Stream, it.rec.at, it.rec.n
+	}
+}
+
+// shownActs is what actions of a master would run, given on a slide
+// with the shape they are of: shown, or hidden where the slide does not
+// show it.
+type shownActs struct {
+	acts   []actionBlock
+	hidden bool
+}
+
+// giveActs adds to the slide what the actions of a master's shape would
+// run (a), each block a copy of the master's, as the slide's own are
+// given.
+func (s *slideReader) giveActs(part *gofastcore.Part, a shownActs) {
+	for _, b := range a.acts {
+		if !s.take(gofastcore.BlockCost + len(b.Text)) {
+			return
+		}
+		if a.hidden {
+			b.Display = gofastcore.DisplayHidden
+		}
+		part.Blocks = append(part.Blocks, b.Block)
+		s.removed += b.removed
 	}
 }
 
@@ -1965,6 +2085,13 @@ func sameAs(it *item) same {
 	var sb strings.Builder
 	for i := range it.paras {
 		sb.WriteString(it.paras[i].text)
+		sb.WriteByte('\r')
+	}
+	for _, row := range it.rows {
+		for _, c := range row {
+			sb.WriteString(c)
+			sb.WriteByte('\t')
+		}
 		sb.WriteByte('\r')
 	}
 	return same{it.at, it.blip, it.placeholder, sb.String()}

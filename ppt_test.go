@@ -568,31 +568,47 @@ func TestActionTargets(tt *testing.T) {
 	}
 }
 
-// What an action of a master would run is the presentation's: it is
-// given in the stored part, once however many slides show it, which a presentation with no macros has
-// for it; the control characters of a name are taken out and counted
-// there.
+// What an action of a master's shape would run is given on every slide
+// that shows the shape, after what the slide shows, as the slide's own
+// actions are, with the place of its record; it is counted once however
+// many slides show it, and the control characters of a name are taken
+// out and counted on each slide (A15). That of a master's placeholder,
+// which no slide shows, is given in the stored part, which a presentation
+// with no macros has for it. On a slide that does not show its master's
+// shapes, the shape's text and its action are declared hidden.
 func TestMasterActionTargets(tt *testing.T) {
 	deck := pptDeck{
 		master: [][]byte{t.PPTShapes(
 			t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Help"), Data: t.PPTRun(1, 0, "Show\x01Help", true)}.Bytes(),
+			t.PPTShape{Top: 200, Left: 400, Right: 5000, Bottom: 800, Placeholder: 1, Text: t.PPTText(0, "Click to edit the title"), Data: t.PPTRun(1, 0, "OnTitle", true)}.Bytes(),
 		)},
 		slides: []pptSlide{
 			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
-			{outline: t.PPTText(0, "Two"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1, alone: true},
 		},
 	}
 	doc := mustExtract(tt, deck.bytes(), nil)
-	last := doc.Parts[len(doc.Parts)-1]
-	if len(doc.Parts) != 3 || last.Kind != gofastcore.PartStored || len(last.Blocks) != 1 || last.Blocks[0].Text != "Action run macro: ShowHelp" ||
-		last.Blocks[0].Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || last.Blocks[0].Loc.Length == 0 {
+	if len(doc.Parts) != 3 {
 		tt.Fatalf("parts: %+v", doc.Parts)
 	}
-	if w, ok := warning(last.Warnings, gofastcore.WarnTextControlCharactersRemoved); !ok || w.Message != "1" {
-		tt.Errorf("stored part: %+v", last.Warnings)
+	wantLines(tt, "slide 1", slideLines(&doc.Parts[0]), []string{"heading1 One", "header Help", "code Action run macro: ShowHelp"})
+	wantLines(tt, "slide 2", slideLines(&doc.Parts[1]), []string{"heading1 Two", "header hidden Help", "code hidden Action run macro: ShowHelp"})
+	for _, p := range doc.Parts[:2] {
+		b := p.Blocks[2]
+		if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || b.Loc.Path != "PowerPoint Document" || b.Loc.Length == 0 || b.Loc.Offset != doc.Parts[0].Blocks[2].Loc.Offset {
+			tt.Errorf("slide %d: %+v", p.Number, b)
+		}
+		if w, ok := warning(p.Warnings, gofastcore.WarnTextControlCharactersRemoved); !ok || w.Message != "1" {
+			tt.Errorf("slide %d: %+v", p.Number, p.Warnings)
+		}
+	}
+	last := doc.Parts[2]
+	if last.Kind != gofastcore.PartStored || len(last.Blocks) != 1 || last.Blocks[0].Text != "Action run macro: OnTitle" ||
+		last.Blocks[0].Attrs[gofastcore.AttrStored] != gofastcore.StoredMacro || last.Blocks[0].Loc.Length == 0 {
+		tt.Fatalf("stored part: %+v", last)
 	}
 	if w, ok := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !ok ||
-		w.Message != "1 action that starts a program, opens a file or runs a macro (read as text into the stored part); none of it is run" {
+		w.Message != "2 actions that start a program, open a file or run a macro (read as text into the stored part); none of it is run" {
 		tt.Errorf("warnings: %+v", doc.Warnings)
 	}
 	if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
@@ -602,7 +618,11 @@ func TestMasterActionTargets(tt *testing.T) {
 
 // What a master holds of its own is on every slide that follows it, at
 // its head or its foot; the date, the footer and the number of the slide
-// are shown where the presentation says, in the master's words.
+// are shown where the presentation says, in the master's words, read in
+// their place among the slide's shapes. On a slide that does not follow
+// its master, and where the presentation or the slide says a date,
+// footer or number is not shown (on title slides here), each is given
+// all the same, declared hidden (A15), the slide's number too.
 func TestMasterTextAndFooters(tt *testing.T) {
 	group, pictures := t.PPTPictures(t.PNG(4, 3))
 	deck := pptDeck{
@@ -632,15 +652,31 @@ func TestMasterTextAndFooters(tt *testing.T) {
 	streams["Pictures"] = pictures
 	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
 	wantLines(tt, "the title slide", slideLines(&doc.Parts[0]), []string{
-		"heading1 Opening", "header The Company", `image image/png 4x3 ""`,
+		"heading1 Opening", "footer hidden March 2004", "footer hidden Confidential", "footer hidden Page 1", "header The Company", `image image/png 4x3 ""`,
 	})
 	wantLines(tt, "a slide", slideLines(&doc.Parts[1]), []string{
-		"heading1 Figures", "header The Company", `image image/png 4x3 ""`, "footer March 2004", "footer Confidential", "footer Page 2",
+		"heading1 Figures", "footer March 2004", "footer Confidential", "footer Page 2", "header The Company", `image image/png 4x3 ""`,
 	})
-	wantLines(tt, "a slide that does not follow its master", slideLines(&doc.Parts[2]), []string{"heading1 Alone", "footer Page 3"})
+	// The slide's own record of what it shows has no date or footer of
+	// its own: they come to nothing.
+	wantLines(tt, "a slide that does not follow its master", slideLines(&doc.Parts[2]), []string{
+		"heading1 Alone", "footer Page 3", "header hidden The Company", `image hidden image/png 4x3 ""`,
+	})
+	// Each block from the master records the place of its shape's
+	// record in the stream as well as its box on the slide.
+	data := streams["PowerPoint Document"]
+	for _, b := range doc.Parts[1].Blocks[1:] {
+		at := b.Loc.Offset
+		if b.Loc.Path != "PowerPoint Document" || b.Loc.Length < 8 || at+b.Loc.Length > int64(len(data)) ||
+			binary.LittleEndian.Uint16(data[at+2:]) != 0xF004 || int64(binary.LittleEndian.Uint32(data[at+4:]))+8 != b.Loc.Length || b.Loc.BBox == (gofastcore.Rect{}) {
+			tt.Errorf("%q: place %+v", b.Text, b.Loc)
+		}
+	}
 	// Without pictures the picture is not given.
 	doc = mustExtract(tt, cfbtest.Compound(streams), &gofastcore.Options{Images: gofastcore.ImagesNone})
-	wantLines(tt, "no pictures", slideLines(&doc.Parts[0]), []string{"heading1 Opening", "header The Company"})
+	wantLines(tt, "no pictures", slideLines(&doc.Parts[0]), []string{
+		"heading1 Opening", "footer hidden March 2004", "footer hidden Confidential", "footer hidden Page 1", "header The Company",
+	})
 }
 
 // Numbered paragraphs have their numbers, which the extension of
@@ -1283,9 +1319,10 @@ func TestActionsCountedPerLink(tt *testing.T) {
 	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "2 actions") {
 		tt.Errorf("on a master: %q", w.Message)
 	}
-	// What they would run is the same file: a block for each action, in
-	// the stored part, each with its own place, and not on the slides
-	// that read the master's text again.
+	// What they would run is the same file: a block for each action, on
+	// every slide that shows the master's texts (A15), each with its own
+	// place, and not twice on the slides that read the master's text
+	// again; counted once all the same (above).
 	var given []string
 	places := map[int64]bool{}
 	for _, p := range doc.Parts {
@@ -1296,7 +1333,7 @@ func TestActionsCountedPerLink(tt *testing.T) {
 			}
 		}
 	}
-	if want := []string{"stored Action open file: report.doc", "stored Action open file: report.doc"}; !slices.Equal(given, want) || len(places) != 2 {
+	if want := slices.Repeat([]string{"slide Action open file: report.doc"}, 6); !slices.Equal(given, want) || len(places) != 2 {
 		tt.Errorf("on a master: %q (%v), want %q", given, places, want)
 	}
 }
@@ -1486,6 +1523,155 @@ func TestPresentationDecodeLimitWorkers(tt *testing.T) {
 	for i := 0; i < 20; i++ {
 		if got := read(8); got != one {
 			tt.Fatalf("reading %d with 8 workers differs from one with 1:\n%.2000s\n%.2000s", i, got, one)
+		}
+	}
+}
+
+// A table of a master's own is on every slide that follows it, as its
+// text and pictures are, with the place of its group's record; it was
+// left out (A15).
+func TestMasterTable(tt *testing.T) {
+	cell := func(x, y int32, text string) t.PPTShape {
+		return t.PPTShape{Child: &[4]int32{x, y, x + 100, y + 50}, Text: t.PPTText(4, text)}
+	}
+	deck := pptDeck{
+		master: [][]byte{t.PPTShapes(t.PPTGroup(
+			t.PPTShape{Group: &[4]int32{0, 0, 200, 100}, Top: 3600, Left: 800, Right: 2400, Bottom: 4200,
+				Props: []t.ArtProp{{ID: 0x039F, Value: 1}}},
+			cell(0, 0, "Region"), cell(100, 0, "Code"), cell(0, 50, "North"), cell(100, 50, "N1"),
+		))},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
+			{outline: t.PPTText(0, "Two"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1, alone: true},
+		},
+	}
+	streams := deck.file().Streams()
+	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
+	wantLines(tt, "slide 1", slideLines(&doc.Parts[0]), []string{"heading1 One", "table  Region|Code/North|N1"})
+	wantLines(tt, "slide 2", slideLines(&doc.Parts[1]), []string{"heading1 Two", "table hidden  Region|Code/North|N1"})
+	data := streams["PowerPoint Document"]
+	b := doc.Parts[0].Blocks[1]
+	if at := b.Loc.Offset; b.Loc.Path != "PowerPoint Document" || b.Loc.Length < 8 || at+b.Loc.Length > int64(len(data)) ||
+		binary.LittleEndian.Uint16(data[at+2:]) != 0xF003 || b.Loc.BBox == (gofastcore.Rect{}) {
+		tt.Errorf("table's place %+v", b.Loc)
+	}
+}
+
+// A title master that does not show its master's shapes: what the master
+// has of its own is given on its slides declared hidden, and what the
+// title master repeats of it, in the same place, is then given twice,
+// its own copy shown (A15).
+func TestTitleMasterHidesItsMaster(tt *testing.T) {
+	deck := pptDeck{
+		master: [][]byte{t.PPTShapes(
+			t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "The Company")}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Confidential")}.Bytes(),
+		)},
+		slides: []pptSlide{
+			{outline: t.PPTText(0, "One"), shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}, layout: 1},
+		},
+	}
+	objects := deck.all()
+	// A title master (persist 5) that follows the master but does not
+	// show its shapes, and repeats one of them; the slide follows it.
+	const titleID = masterID + 1
+	objects[5] = t.PPTContainer(t.PPTSlide, 0, t.PPTSlideAtom(0, masterID, 0, false), t.PPTShapes(
+		t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "The Company")}.Bytes(),
+		t.PPTShape{Top: 300, Left: 100, Right: 2000, Bottom: 500, Text: t.PPTText(4, "Title page")}.Bytes(),
+	))
+	objects[10] = t.PPTContainer(t.PPTSlide, 0, t.PPTSlideAtom(0, titleID, 0, true), t.PPTShapes(
+		t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 15, OutlineRef: 1}.Bytes()))
+	// The document's list of masters names the title master too.
+	objects[pptDoc] = t.PPTContainer(t.PPTDocument, 0, t.PPTDocumentAtom(5760, 4320, 1, false),
+		t.PPTContainer(t.PPTSlideList, 1, t.PPTSlidePersist(pptMaster, masterID), t.PPTSlidePersist(5, titleID)),
+		t.PPTContainer(t.PPTSlideList, 0, t.PPTSlidePersist(10, 256), t.PPTText(6, "One")))
+	var f t.PPTFile
+	f.Edit(pptDoc, objects)
+	doc := mustExtract(tt, cfbtest.Compound(f.Streams()), nil)
+	wantLines(tt, "slide", slideLines(&doc.Parts[0]), []string{
+		"heading1 One", "header The Company", "header Title page", "header hidden The Company", "footer hidden Confidential",
+	})
+}
+
+// What the actions of the notes master's shapes would run is given after
+// what every notes page shows, with the page; the handout master's with
+// the first slide, after what it puts there; a header the notes page has
+// of its own takes the place of the master's, and its action too. The
+// action of a placeholder no page shows (the notes master's body) is in
+// the stored part. Each is counted once (A15).
+func TestPaperMasterActions(tt *testing.T) {
+	notes := func(text string, header bool) []byte {
+		shapes := [][]byte{t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, text)}.Bytes()}
+		if header {
+			shapes = append(shapes, t.PPTShape{Top: 0, Left: 100, Right: 900, Bottom: 100, Placeholder: 10, Text: t.PPTText(4, "Own header")}.Bytes())
+		}
+		return t.PPTShapes(shapes...)
+	}
+	slide := func(title string, notes []byte) pptSlide {
+		return pptSlide{outline: t.PPTText(0, title), layout: 1, notes: notes,
+			shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}}
+	}
+	deck := pptDeck{
+		notesMaster: t.PPTShapes(
+			t.PPTShape{Top: 0, Left: 100, Right: 2000, Bottom: 200, Placeholder: 10, Text: t.PPTText(4, "Board pack"), Data: t.PPTRun(1, 0, "Header", true)}.Bytes(),
+			t.PPTShape{Top: 400, Left: 100, Right: 2000, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, "Click to edit"), Data: t.PPTRun(1, 0, "Body", true)}.Bytes(),
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Draft"), Data: t.PPTRun(1, 0, "Draft", true)}.Bytes(),
+		),
+		handout: t.PPTShapes(
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Handed out"), Data: t.PPTRun(1, 0, "Handout", true)}.Bytes(),
+		),
+		slides: []pptSlide{slide("One", notes("Say one.", false)), slide("Two", nil), slide("Three", notes("Say three.", true))},
+	}
+	doc := mustExtract(tt, deck.bytes(), nil)
+	if len(doc.Parts) != 4 {
+		tt.Fatalf("%d parts", len(doc.Parts))
+	}
+	wantLines(tt, "slide 1", slideLines(&doc.Parts[0]), []string{
+		"heading1 One", "note Say one. type=speaker", "header Board pack", "footer Draft",
+		"code Action run macro: Header", "code Action run macro: Draft",
+		"footer Handed out", "code Action run macro: Handout",
+	})
+	wantLines(tt, "slide 2", slideLines(&doc.Parts[1]), []string{"heading1 Two"})
+	wantLines(tt, "slide 3", slideLines(&doc.Parts[2]), []string{
+		"heading1 Three", "note Say three. type=speaker", "header Own header", "footer Draft", "code Action run macro: Draft",
+	})
+	wantLines(tt, "stored", slideLines(&doc.Parts[3]), []string{"code Action run macro: Body"})
+	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "4 actions") {
+		tt.Errorf("active content: %q", w.Message)
+	}
+	// Each block from the notes master or the handout master records its
+	// record's place.
+	for _, b := range doc.Parts[0].Blocks[2:] {
+		if b.Loc.Path != "PowerPoint Document" || b.Loc.Length == 0 {
+			tt.Errorf("%q: place %+v", b.Text, b.Loc)
+		}
+	}
+}
+
+// What a master puts on slides that do not show it is hidden on each of
+// them, read by several workers at once: each copy has spans of its own,
+// so marking one hidden writes nothing the master's other copies share;
+// the shown copies keep their link. Run under -race.
+func TestMasterSpansOnSlidesThatHideIt(tt *testing.T) {
+	text := "See the report"
+	var slides []pptSlide
+	for i := range 16 {
+		slides = append(slides, pptSlide{outline: t.PPTText(0, "Slide"), layout: 1, alone: i%2 == 1,
+			shapes: [][]byte{t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes()}})
+	}
+	deck := pptDeck{
+		doc: [][]byte{t.PPTContainer(t.PPTExObjList, 0, t.PPTHyperlink(7, "https://example.com/report"))},
+		master: [][]byte{t.PPTShapes(
+			t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, text, t.PPTLink(7, 4, 8, 14))}.Bytes(),
+		)},
+		slides: slides,
+	}
+	doc := mustExtract(tt, deck.bytes(), &gofastcore.Options{Spans: true, Workers: 4})
+	for _, p := range doc.Parts {
+		b := p.Blocks[len(p.Blocks)-1]
+		hidden := p.Number%2 == 0
+		if b.Text != text || len(b.Spans) != 1 || b.Spans[0].Href != "https://example.com/report" || hidden != (b.Display == gofastcore.DisplayHidden) {
+			tt.Errorf("slide %d: %+v", p.Number, b)
 		}
 	}
 }

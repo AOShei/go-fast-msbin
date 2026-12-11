@@ -164,13 +164,26 @@ What is read:
   it), are not read and are counted in `input.unread_content`; a chart or
   an equation only notes pages or the notes master show is listed with
   the embedded files.
-  Blocks of a notes page have no place: a printed page's places are not
+  Blocks of a notes page have no box: a printed page's places are not
   the slide's. The handout master's header, footer and text of its own are
   given once, with the first slide, as `header` and `footer`, as
-  go-fast-ooxml gives a .pptx handout master. What a master puts on every slide that follows
-  it (its own text and pictures, and the date, the footer and the number of
-  the slide where the presentation says they are shown) is given with each
-  slide, as `header` and `footer`. The order is go-fast-ooxml's, by
+  go-fast-ooxml gives a .pptx handout master. What a master puts on every
+  slide that follows it follows go-fast-core's rule for a master's
+  content, as go-fast-ooxml and go-fast-odf give it: its own text,
+  pictures and tables, after the slide's own shapes, as `header` and
+  `footer` (a table as a `table`), and the date, the footer and the
+  number of the slide, where the slide has no shapes of its own for them,
+  in their place among the slide's shapes, as `footer`, with what the
+  slide puts in their fields. Where the slide does not show its master's
+  shapes, or a title master its master's, or the presentation or the
+  slide says a date, footer or number is not shown (or none on title
+  slides), each is given all the same, declared `hidden`, the slide's
+  number too; what a title master repeats of its master in the same place
+  is given once, or twice where one copy is shown and the other not.
+  Each block from a master, the notes master or the handout master
+  records the place of its shape's record (a table's group's) as bytes of
+  the `PowerPoint Document` stream (`Loc.Path`, `Loc.Offset`,
+  `Loc.Length`), as well as its box on the slide. The order is go-fast-ooxml's, by
   go-fast-core's `order`: the title, then each top-level shape or group as
   one unit (a group's shapes together), from the top down and left to
   right among units that start beside each other, what lies outside the
@@ -233,9 +246,15 @@ What is read:
   runs is one action, from the first run's record to the last's. There is
   a block for each action, however many run the same, so that each block
   traces to its source. The actions of a slide and its notes page are
-  given on the slide, after what it shows, those of a master, the notes
-  master and the handout master in the stored part, once however many
-  slides show them. Word 6/95 keeps
+  given on the slide, after what it shows, and then those of the
+  master's shapes the slide shows, of its date, footer and number, and
+  of the notes master's (where the slide has a notes page), each declared
+  `hidden` where the slide does not show its shape; those of the handout
+  master after what it puts with the first slide; each counted once
+  however many slides show it. Those of a placeholder of a master, the
+  notes master or the handout master, which no slide or page shows (a
+  slide's own placeholder takes after its text and look, not its
+  actions), are in the stored part, once. Word 6/95 keeps
   WordBasic macros in a template (a `.dot`, or a `.doc` that is one), in a
   command table in its WordDocument stream (`fcCmds`; its records are those
   of Word 97's `Tcg` in [MS-DOC], coded as these versions write them). In a

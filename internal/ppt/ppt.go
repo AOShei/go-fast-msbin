@@ -560,16 +560,17 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	for i, name := range d.fonts {
 		d.symbols[i] = symbol.ByName(name)
 	}
-	// The masters: the styles each gives the kinds of text, over those of
-	// the presentation or of the master it follows, and what it puts on
-	// every slide.
+	// The masters: the master each follows, and the name each has where
+	// a master no slide follows is asked for (Options.UnusedMasters).
+	unusedToo := d.opts != nil && d.opts.UnusedMasters
+	ms := make([]*master, len(d.masterRefs))
 	for i, ref := range d.masterRefs {
 		m := &master{styles: map[int][]paraStyle{}, has: map[same]bool{}, ref: i}
-		obj, ok := d.object(ref.persist)
-		if ok {
+		ms[i] = m
+		if obj, ok := d.object(ref.persist); ok {
 			var names [4]string
 			officeart.Walk(obj.Body, func(c officeart.Rec, depth int) bool {
-				if c.Type == rtCString && depth == 0 && c.Inst < 4 && names[c.Inst] == "" {
+				if unusedToo && c.Type == rtCString && depth == 0 && c.Inst < 4 && names[c.Inst] == "" {
 					names[c.Inst], _ = clean.String([]byte(wide(c.Body)), clean.Trim)
 				}
 				if c.Type == rtSlideAtom && len(c.Body) >= 22 {
@@ -583,6 +584,21 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			})
 			m.name = masterName(obj.Type, names)
 		}
+		d.masters[ref.id] = m
+		if i == 0 {
+			d.masters[0] = m
+		}
+	}
+	// The styles each gives the kinds of text, over those of the
+	// presentation or of the master it follows, and what it puts on every
+	// slide. A master no slide follows is read only when
+	// Options.UnusedMasters asks for it (for the stored part,
+	// storedMasters); otherwise its shapes are not read, and nothing of
+	// them is given or counted.
+	used := d.usedMasters()
+	for i, ref := range d.masterRefs {
+		m := ms[i]
+		obj, ok := d.object(ref.persist)
 		from := env
 		if m.parent != nil {
 			from = m.parent.styles
@@ -604,6 +620,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 				b = rest
 			}
 			applyStyles(m.styles, atoms)
+			if !used[m] && !unusedToo {
+				continue
+			}
 			// Its shapes: the text, the pictures and the tables of its
 			// own, which every slide that follows it shows, and the
 			// places of the date, the footer and the number of a slide.
@@ -650,10 +669,6 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 			// What the bounds left out of a master is the presentation's.
 			d.docLost.Merge(&r.lost)
 		}
-		d.masters[ref.id] = m
-		if i == 0 {
-			d.masters[0] = m
-		}
 	}
 	if d.masters[0] == nil {
 		d.masters[0] = &master{styles: env}
@@ -661,7 +676,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	for _, m := range d.masters {
 		d.countBlocks(m)
 	}
-	d.unusedMasters()
+	if unusedToo {
+		d.unusedMasters(ms, used)
+	}
 	if len(d.notes) > 0 {
 		d.readNotesMaster(notesMaster)
 		d.findNotesOnly(notesMaster)
@@ -1167,12 +1184,10 @@ func masterName(typ uint16, names [4]string) string {
 	return names[2]
 }
 
-// unusedMasters finds the masters no slide follows (Deck.unused), whose
-// text, pictures and tables and what the actions of their shapes would
-// run are in the stored part (storedMasters): no slide shows them. A
-// slide follows the master its atom names (the first where it names
-// none the presentation has), and a title master's master.
-func (d *Deck) unusedMasters() {
+// usedMasters returns the masters a slide follows: the master its atom
+// names (the first where it names none the presentation has), and a
+// title master's master.
+func (d *Deck) usedMasters() map[*master]bool {
 	used := map[*master]bool{}
 	for _, ref := range d.slides {
 		id := uint32(0)
@@ -1192,12 +1207,19 @@ func (d *Deck) unusedMasters() {
 			used[m] = true
 		}
 	}
-	for _, ref := range d.masterRefs {
-		m := d.masters[ref.id]
-		if m == nil || used[m] {
+	return used
+}
+
+// unusedMasters finds the masters no slide follows (Deck.unused), with
+// Options.UnusedMasters: their text, pictures and tables and what the
+// actions of their shapes would run are in the stored part
+// (storedMasters), as no slide shows them. ms are the masters in the
+// order the presentation lists them; used is what usedMasters returned.
+func (d *Deck) unusedMasters(ms []*master, used map[*master]bool) {
+	for _, m := range ms {
+		if used[m] {
 			continue
 		}
-		used[m] = true // a master listed twice is given once
 		if len(m.static) > 0 || len(m.acts) > 0 || len(m.footActs) > 0 {
 			d.unused = append(d.unused, m)
 		}

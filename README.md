@@ -255,16 +255,22 @@ What is read:
   notes master or the handout master, which no slide or page shows (a
   slide's own placeholder takes after its text and look, not its
   actions), are in the stored part, once. A master no slide follows (a
-  template's, or a design no slide uses any more) is in the stored part
-  too: its own text, pictures and tables as a slide that followed it
-  would be given them, each block with its place and its box, stored as
-  `master` with the name the master's record gives it in `name` (its
-  slide name, or the name of its design, which PowerPoint shows as the
-  master's), and what the actions of its shapes would run after them as
-  `macro`. Its placeholders, those of the date, the footer and the
-  slide's number among them, are filled only by a slide and are not
-  given; a field in its own text keeps the character the file writes for
-  it, as no slide gives it a number or a date. Word 6/95 keeps
+  template's, or a design no slide uses any more) is read only when
+  `Options.UnusedMasters` asks for it (`-unused-masters`), as
+  go-fast-ooxml and go-fast-odf read theirs; without it, the default, its
+  shapes are not read, and nothing of them is given or counted, the
+  actions of its shapes and placeholders neither. With it, it is in the
+  stored part: its own text, pictures and tables as a slide that followed
+  it would be given them, each block with its place and its box, stored as
+  `master` with the name the master's record gives it in `name` (its slide
+  name, or the name of its design, which PowerPoint shows as the
+  master's), then what the actions of its shapes and of its date, footer
+  and number placeholders would run, as `macro`; those of its other
+  placeholders are with the other masters' placeholders'. Each counts
+  once. Its placeholders, those of the date, the footer and the slide's
+  number among them, are filled only by a slide and are not given; a field
+  in its own text keeps the character the file writes for it,
+  as no slide gives it a number or a date. Word 6/95 keeps
   WordBasic macros in a template (a `.dot`, or a `.doc` that is one), in a
   command table in its WordDocument stream (`fcCmds`; its records are those
   of Word 97's `Tcg` in [MS-DOC], coded as these versions write them). In a
@@ -400,6 +406,7 @@ go install github.com/go-fast-docs/go-fast-msbin/cmd/gofastmsbin@latest
 gofastmsbin report.doc                    # JSON
 gofastmsbin -format markdown slides.ppt
 gofastmsbin -password sesame -cells ledger.xls
+gofastmsbin -unused-masters template.ppt  # also the masters no slide follows, in the stored part
 gofastmsbin -quiet archive/               # every .doc, .xls and .ppt file below a directory
 ```
 

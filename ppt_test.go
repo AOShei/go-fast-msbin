@@ -1676,12 +1676,16 @@ func TestMasterSpansOnSlidesThatHideIt(tt *testing.T) {
 	}
 }
 
-// A master no slide follows (A15): its text, pictures and tables are in
-// the stored part as `master`, with the name its record gives it, each
-// with its place, a field keeping the character the file writes for it
-// (no slide gives it a number); then what the actions of its shapes would
-// run, as macros. Its placeholders are filled only by a slide and are
-// not given. A master a slide follows is not stored.
+// A master no slide follows (A15), with Options.UnusedMasters: its text,
+// pictures and tables are in the stored part as `master`, with the name
+// its record gives it, each with its place, a field keeping the
+// character the file writes for it (no slide gives it a number); then
+// what the actions of its shapes would run, as macros. Its placeholders
+// are filled only by a slide and are not given; what the actions of its
+// title placeholder would run is with the other placeholders'. A master
+// a slide follows is not stored. Without the option, the default, it is
+// not read: nothing of it is given, and its actions are not counted
+// (#126 gave them in the stored part).
 func TestUnusedMasterStored(tt *testing.T) {
 	deck := pptDeck{
 		master: [][]byte{t.PPTShapes(t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Used master")}.Bytes())},
@@ -1695,6 +1699,7 @@ func TestUnusedMasterStored(tt *testing.T) {
 		t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Spare", t.PPTRun(1, 0, "Spare", true))}.Bytes(),
 		t.PPTShape{Top: 4000, Left: 100, Right: 2000, Bottom: 4200, Text: t.PPTText(4, "Page *", t.PPTField(0x0FD8, 5))}.Bytes(),
 		t.PPTShape{Top: 4000, Left: 5000, Right: 5600, Bottom: 4200, Placeholder: 8, Text: t.PPTText(4, "Number *", t.PPTField(0x0FD8, 7))}.Bytes(),
+		t.PPTShape{Top: 200, Left: 400, Right: 5000, Bottom: 800, Placeholder: 1, Text: t.PPTText(0, "Click to edit the title"), Data: t.PPTRun(1, 0, "OnSpareTitle", true)}.Bytes(),
 	), t.PPTCString(2, "Spare Design"))
 	objects[pptDoc] = t.PPTContainer(t.PPTDocument, 0, t.PPTDocumentAtom(5760, 4320, 1, false),
 		t.PPTContainer(t.PPTSlideList, 1, t.PPTSlidePersist(pptMaster, masterID), t.PPTSlidePersist(5, spareID)),
@@ -1702,15 +1707,26 @@ func TestUnusedMasterStored(tt *testing.T) {
 	var f t.PPTFile
 	f.Edit(pptDoc, objects)
 	streams := f.Streams()
-	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
+	off := mustExtract(tt, cfbtest.Compound(streams), nil)
+	if len(off.Parts) != 1 {
+		tt.Fatalf("without UnusedMasters: %d parts", len(off.Parts))
+	}
+	wantLines(tt, "slide", slideLines(&off.Parts[0]), []string{"heading1 One", "header Used master"})
+	if _, ok := warning(off.Warnings, gofastcore.WarnInputActiveContent); ok {
+		tt.Errorf("without UnusedMasters: warnings %+v", off.Warnings)
+	}
+	doc := mustExtract(tt, cfbtest.Compound(streams), &gofastcore.Options{UnusedMasters: true})
 	if len(doc.Parts) != 2 {
 		tt.Fatalf("%d parts", len(doc.Parts))
 	}
 	wantLines(tt, "slide", slideLines(&doc.Parts[0]), []string{"heading1 One", "header Used master"})
 	stored := doc.Parts[1]
-	wantLines(tt, "stored", slideLines(&stored), []string{"header Spare", "footer Page *", "code Action run macro: Spare"})
+	wantLines(tt, "stored", slideLines(&stored), []string{"code Action run macro: OnSpareTitle", "header Spare", "footer Page *", "code Action run macro: Spare"})
+	if w, _ := warning(doc.Warnings, gofastcore.WarnInputActiveContent); !strings.HasPrefix(w.Message, "2 actions") {
+		tt.Errorf("active content: %q", w.Message)
+	}
 	data := streams["PowerPoint Document"]
-	for i, b := range stored.Blocks[:2] {
+	for i, b := range stored.Blocks[1:3] {
 		if b.Attrs[gofastcore.AttrStored] != gofastcore.StoredMaster || b.Attrs[gofastcore.AttrName] != "Spare Design" {
 			tt.Errorf("block %d attrs %v", i, b.Attrs)
 		}
@@ -1719,8 +1735,10 @@ func TestUnusedMasterStored(tt *testing.T) {
 			tt.Errorf("block %d place %+v", i, b.Loc)
 		}
 	}
-	if got := stored.Blocks[2].Attrs[gofastcore.AttrStored]; got != gofastcore.StoredMacro {
-		tt.Errorf("action stored %q", got)
+	for _, i := range []int{0, 3} {
+		if got := stored.Blocks[i].Attrs[gofastcore.AttrStored]; got != gofastcore.StoredMacro {
+			tt.Errorf("action %d stored %q", i, got)
+		}
 	}
 	if err := doc.Validate(); err != nil {
 		tt.Error(err)

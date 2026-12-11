@@ -48,9 +48,15 @@ import re
 import sys
 import zipfile
 
-import openpyxl
-import xlwt
-from openpyxl.utils.datetime import CALENDAR_MAC_1904
+# openpyxl writes XML with lxml where lxml is installed, and with the
+# standard library's ElementTree otherwise, and the two write different
+# bytes: the standard library's always, so that the files are the same on
+# every machine.
+os.environ["OPENPYXL_LXML"] = "False"
+
+import openpyxl  # noqa: E402
+import xlwt  # noqa: E402
+from openpyxl.utils.datetime import CALENDAR_MAC_1904  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTDATA = os.path.dirname(HERE)
@@ -401,7 +407,16 @@ def write_xlsx(book, path):
             data = src.read(info.filename)
             if info.filename == "docProps/core.xml":
                 data = re.sub(rb"(<dcterms:modified[^>]*>)[^<]*", rb"\g<1>2026-01-01T00:00:00Z", data)
-            dst.writestr(zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0)), data)
+            # On Windows, openpyxl writes a sheet with et_xmlfile (a copy of
+            # ElementTree's writer) into a file opened as text with no
+            # newline argument, which turns a line feed in a cell into CR
+            # LF. An XML reader takes CR LF as a line feed (XML 1.0,
+            # 2.11), so the content is the same either way: write the line
+            # feed.
+            data = data.replace(b"\r\n", b"\n")
+            member = zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0))
+            member.create_system = 3  # as on Unix; zipfile says 0 on Windows
+            dst.writestr(member, data)
     return out.getvalue()
 
 

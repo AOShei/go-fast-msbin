@@ -1726,3 +1726,54 @@ func TestUnusedMasterStored(tt *testing.T) {
 		tt.Error(err)
 	}
 }
+
+// A slide's blocks are given in one array made for them, and those of
+// its notes page in one more, rather than in arrays each twice the last
+// as they are added: no more room than the blocks given take, but what
+// the allocator rounds an array up to.
+func TestSlideBlocksInOneArray(tt *testing.T) {
+	paras := func(what string, n int) string {
+		lines := make([]string, n)
+		for i := range lines {
+			lines[i] = what + " " + strconv.Itoa(i+1)
+		}
+		return strings.Join(lines, "\r")
+	}
+	group, pictures := t.PPTPictures(t.PNG(4, 3))
+	deck := pptDeck{
+		doc: [][]byte{group},
+		master: [][]byte{t.PPTShapes(
+			t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, paras("Master", 3))}.Bytes(),
+			t.PPTShape{Top: 150, Left: 5000, Right: 5600, Bottom: 450, Props: []t.ArtProp{{ID: 0x0104, Value: 1}}}.Bytes(),
+		)},
+		notesMaster: t.PPTShapes(t.PPTShape{Top: 100, Left: 100, Right: 2000, Bottom: 300, Text: t.PPTText(4, "Course 101")}.Bytes()),
+		slides: []pptSlide{{
+			outline: t.PPTText(0, "Shown"),
+			shapes: [][]byte{
+				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes(),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 3000, Text: t.PPTText(4, paras("Point", 40))}.Bytes(),
+			},
+			records: [][]byte{t.PPTCommentOn("Ada", "Check this figure", 2004, 3, 9, 14, 30)},
+			notes:   t.PPTShapes(t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 900, Placeholder: 12, Text: t.PPTText(2, paras("Say", 30))}.Bytes()),
+			layout:  1,
+		}, {
+			outline: t.PPTText(0, "No notes"),
+			shapes: [][]byte{
+				t.PPTShape{Top: 100, Left: 100, Right: 900, Bottom: 300, Placeholder: 13, OutlineRef: 1}.Bytes(),
+				t.PPTShape{Top: 400, Left: 100, Right: 900, Bottom: 3000, Text: t.PPTText(4, paras("Point", 70))}.Bytes(),
+			},
+		}},
+	}
+	streams := deck.file().Streams()
+	streams["Pictures"] = pictures
+	doc := mustExtract(tt, cfbtest.Compound(streams), nil)
+	for i, want := range []int{1 + 40 + 3 + 1 + 30 + 1 + 1, 1 + 70 + 3 + 1} {
+		blocks := doc.Parts[i].Blocks
+		if len(blocks) != want {
+			tt.Errorf("slide %d: %d blocks, want %d: %q", i+1, len(blocks), want, slideLines(&doc.Parts[i]))
+		}
+		if room := cap(blocks) - len(blocks); room > len(blocks)/8+1 {
+			tt.Errorf("slide %d: room for %d blocks more than the %d given", i+1, room, len(blocks))
+		}
+	}
+}

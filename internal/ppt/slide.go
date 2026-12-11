@@ -91,6 +91,10 @@ type item struct {
 	// unit is the top-level shape or group of the drawing it is, or is
 	// in, from 1: what is read as one thing in the order of reading.
 	unit int
+	// lines counts the paragraphs of its text that have characters or a
+	// field, though the field be empty: of a text with fields, what a
+	// page that fills them in can give at most (Deck.blocks).
+	lines int
 	// rec is, for a shape of a master, the notes master or the handout
 	// master (slideReader.inMaster), the place of its record (the
 	// group's, for a table) in the stream, which every block it gives on
@@ -407,6 +411,7 @@ func (s *slideReader) text(recs []byte, it *item) {
 		}
 		var high rune
 		p.ext = -1
+		filled := false // the paragraph has a field
 		for j := start; j < i; j++ {
 			for crLeft == 0 && cr < len(chars) {
 				if cr++; cr < len(chars) {
@@ -434,7 +439,7 @@ func (s *slideReader) text(recs []byte, it *item) {
 			}
 			if next < len(meta) && meta[next].at == j {
 				buf = append(buf, meta[next].v...)
-				high = 0
+				high, filled = 0, true
 				continue
 			}
 			r := rune(units[j])
@@ -493,6 +498,9 @@ func (s *slideReader) text(recs []byte, it *item) {
 				p.spans = append([]gofastcore.Span(nil), spans...)
 			}
 			it.paras = append(it.paras, p)
+		}
+		if text != "" || filled {
+			it.lines++
 		}
 		// The characters of the paragraph, its mark among them, are taken
 		// from the runs of the styles.
@@ -1417,6 +1425,26 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 		items = append(items, it)
 		footActs = append(footActs, shownActs{m.footActs[f.placeholder], it.hidden})
 	}
+	// Room at once for the most blocks the slide is given: those of its
+	// shapes and of what its master puts on it, and those that follow
+	// its notes (after): its comments and what actions would run. Those
+	// of its notes page are made room for when it is read (notes).
+	after := len(comments) + m.actBlocks
+	for _, a := range footActs {
+		after += len(a.acts)
+	}
+	if index == 0 {
+		after += d.paperBlocks(d.handout, [2]bool{}, d.handoutActs, true)
+	}
+	follow := 0
+	if follows {
+		follow = 1
+	}
+	n := after + len(s.actions) + m.blocks[follow]
+	for i := range items {
+		n += d.blocks(&items[i], true, false)
+	}
+	s.grow(&part, n)
 	for _, k := range s.arrange(items, nil, d.width, d.height, isTitle) {
 		it := &items[k]
 		if s.cut || ctx.Err() != nil {
@@ -1461,7 +1489,7 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 	var notesActs []shownActs
 	if at, ok := d.notes[notesID]; ok && notesID != 0 && !s.cut {
 		if page, ok := d.object(at); ok && page.Type == rtNotes {
-			notesActs = s.notes(&part, page)
+			notesActs = s.notes(&part, page, after)
 		}
 	}
 	for _, c := range comments {
@@ -1546,7 +1574,7 @@ func (d *Deck) slide(ctx context.Context, index int) *unit.Result {
 // sounds, videos and other embedded objects are not read; they are
 // counted as unread content. The places of a printed page are not those
 // of the slide: the blocks have none.
-func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) []shownActs {
+func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec, after int) []shownActs {
 	d := s.d
 	was := s.hf
 	s.hf = d.notesHF
@@ -1568,6 +1596,16 @@ func (s *slideReader) notes(part *gofastcore.Part, page officeart.Rec) []shownAc
 			hf = append(hf, &items[i])
 		}
 	}
+	// Room at once for the most blocks the slide is given from here on:
+	// the page's own, the notes master's, and those that follow (after,
+	// and what the actions of the slide and the page would run).
+	n := after + len(s.actions) + d.paperBlocks(d.notesMaster, own, d.notesActs, false)
+	for i := range items {
+		if it := &items[i]; isNote(it) || it.placeholder == phMasterHeader || it.placeholder == phMasterFooter {
+			n += d.blocks(it, false, false)
+		}
+	}
+	s.grow(part, n)
 	// The notes: all but the date, the page's number, the picture of the
 	// slide, and the header and footer; in the order go-fast-ooxml reads a
 	// notes page in, on the page's size.
@@ -2036,6 +2074,94 @@ func (s *slideReader) static(part *gofastcore.Part, it *item, hide bool) {
 	if it.blip > 0 {
 		s.picture(part, it, place)
 	}
+}
+
+// blocks is the most blocks a shape gives a page: one for each paragraph
+// of its text, or one for its table, and on a slide (slide, emit and
+// static) one for the picture, the chart or the equation it shows; a
+// chart of several blocks adds the rest when it is read. Of a master's
+// text with fields, which each page fills in (again), every paragraph
+// with characters or a field is counted (item.lines): a field empty
+// where the master was read may not be on the page.
+func (d *Deck) blocks(it *item, slide, again bool) int {
+	if it.rows != nil {
+		return 1
+	}
+	n := len(it.paras)
+	if again {
+		n = max(n, it.lines)
+	}
+	if slide && (it.blip > 0 && (d.opts == nil || d.opts.Images != gofastcore.ImagesNone) || d.graphs[it.object] || d.equations[it.object]) {
+		n++
+	}
+	return n
+}
+
+// countBlocks sets what a master gives a slide at most (master.blocks,
+// master.actBlocks), as Deck.slide gives it: its own text, pictures and
+// tables and those of the masters it follows, but for what the slide's
+// master repeats of them, and what their actions would run.
+func (d *Deck) countBlocks(m *master) {
+	m.blocks, m.actBlocks = [2]int{}, 0
+	// Whether what is given is hidden, on a slide that does not show its
+	// master's shapes [0] and on one that does [1].
+	hide := [2]bool{true, false}
+	for from := m; from != nil; from = from.parent {
+		for i := range from.static {
+			it := &from.static[i]
+			n := d.blocks(it, true, it.fields && it.raw != nil)
+			repeat := from != m && m.has[sameAs(it)]
+			for k := range hide {
+				if !repeat || hide[k] != (k == 0) {
+					m.blocks[k] += n
+				}
+			}
+		}
+		m.actBlocks += len(from.acts)
+		for k := range hide {
+			hide[k] = hide[k] || !from.follow
+		}
+	}
+}
+
+// grow makes room in the part's blocks for n more, in one array of the
+// size asked for, where append would take several, each up to twice the
+// last: no more than what the document may still hold can pay for (a
+// block costs BlockCost at the least), and one.
+func (s *slideReader) grow(part *gofastcore.Part, n int) {
+	n = int(min(int64(n), max(s.room.Left(), 0)/gofastcore.BlockCost+1))
+	if cap(part.Blocks)-len(part.Blocks) < n {
+		blocks := make([]gofastcore.Block, len(part.Blocks), len(part.Blocks)+n)
+		copy(blocks, part.Blocks)
+		part.Blocks = blocks
+	}
+}
+
+// paperBlocks is the most blocks the notes master or the handout master
+// gives a page, as paperItems gives them: those of its shapes (items) and
+// what their actions (acts) would run, but for the header and the footer
+// where the page has its own (own). again says the page fills in the
+// fields of their texts with other words than the master was read with.
+// A notes page fills them in with the same (Deck.notesHF), but for the
+// slide's number, which is never empty, as the 0 the notes master was
+// read with is not; the first slide fills in the handout master's with
+// its own.
+func (d *Deck) paperBlocks(items []item, own [2]bool, acts []actionBlock, again bool) int {
+	mine := func(placeholder int) bool {
+		return placeholder == phMasterHeader && own[0] || placeholder == phMasterFooter && own[1]
+	}
+	n := 0
+	for i := range acts {
+		if !mine(acts[i].placeholder) {
+			n++
+		}
+	}
+	for i := range items {
+		if it := &items[i]; !mine(it.placeholder) {
+			n += d.blocks(it, false, again && it.fields && it.raw != nil && it.rows == nil)
+		}
+	}
+	return n
 }
 
 // storedMasters gives in the stored part what each master no slide

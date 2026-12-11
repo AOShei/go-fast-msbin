@@ -651,6 +651,9 @@ func Open(data []byte, opts *gofastcore.Options, cfg Config) *Deck {
 	if d.masters[0] == nil {
 		d.masters[0] = &master{styles: env}
 	}
+	for _, m := range d.masters {
+		d.countBlocks(m)
+	}
 	d.unusedMasterActs()
 	if len(d.notes) > 0 {
 		d.readNotesMaster(notesMaster)
@@ -895,6 +898,12 @@ type master struct {
 	// those are.
 	acts     []actionBlock
 	footActs map[int][]actionBlock
+	// blocks is the most blocks its text, pictures and tables of its
+	// own and those of the masters it follows give a slide: [1] a slide
+	// that shows its master's shapes, [0] one that does not; actBlocks,
+	// what the actions of those shapes would run (Deck.countBlocks).
+	blocks    [2]int
+	actBlocks int
 }
 
 // outlineKey names a text of the outline: the slide's number and the

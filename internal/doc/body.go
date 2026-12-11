@@ -2,6 +2,7 @@ package doc
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -211,7 +212,9 @@ type reader struct {
 func (r *reader) body() []gofastcore.Block {
 	r.num = &numbering.Counter{}
 	headers, footers := r.headersFooters()
-	out := append(headers, r.story(0, r.d.f.ccpText)...)
+	// The headers go into the array the text was read into, before it,
+	// where it has room for them: not all of the text into a new one.
+	out := slices.Insert(r.story(0, r.d.f.ccpText), 0, headers...)
 	// The text boxes that no shape anchored in the text holds: after the
 	// text.
 	if dr := r.d.drawing; dr != nil {

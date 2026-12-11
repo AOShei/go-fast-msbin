@@ -147,7 +147,9 @@ func (g *glossary) read(ctx context.Context, p *stored.Part) (r *reader) {
 		if lo >= hi {
 			continue
 		}
-		for _, b := range r.story(lo, hi) {
+		blocks := r.story(lo, hi)
+		for k := range blocks {
+			b := &blocks[k]
 			if b.Attrs[gofastcore.AttrStored] == "" {
 				if b.Attrs == nil {
 					b.Attrs = map[string]string{}
@@ -160,8 +162,8 @@ func (g *glossary) read(ctx context.Context, p *stored.Part) (r *reader) {
 					b.Attrs[gofastcore.AttrGallery] = g.gallery[i]
 				}
 			}
-			p.Blocks = append(p.Blocks, b)
 		}
+		p.Blocks = append(p.Blocks, blocks...)
 	}
 	if r.cut {
 		p.Cut()

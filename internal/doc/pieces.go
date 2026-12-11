@@ -1,8 +1,13 @@
 package doc
 
 import (
+	"math"
 	"sort"
+	"strconv"
 	"unicode/utf16"
+
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
 )
 
 // piece is a run of the document's text: its characters, by number, and
@@ -177,3 +182,71 @@ var cp1252 = func() (t [256]rune) {
 	}
 	return t
 }()
+
+// charsLoc is the Location of the n characters from cp; cut says it was
+// cut. A character position is 32 bits in the file (the piece table's,
+// [MS-DOC] 2.9.177), as Location.Chars is; but where a story begins is
+// the sum of the counts of characters the file information block gives
+// for the stories before it, and a malformed file can make a story, and
+// a location in it, run past 2^32-1, the last position a file can state,
+// where no piece holds a character. A location that runs past it is cut
+// there, and one that begins past it is not given (the zero Location):
+// none is wrapped. cp and n are not negative.
+func charsLoc(cp, n int64) (loc gofastcore.Location, cut bool) {
+	if cp+n <= math.MaxUint32 {
+		return gofastcore.Location{Chars: uint32(cp), CharsLength: uint32(n)}, false
+	}
+	if cp >= math.MaxUint32 {
+		return gofastcore.Location{}, true
+	}
+	return gofastcore.Location{Chars: uint32(cp), CharsLength: uint32(math.MaxUint32 - cp)}, true
+}
+
+// charsCut adds to the warnings about a document the input.repaired
+// warning for the character locations the parts' readers cut, once for
+// the document.
+func charsCut(out []gofastcore.Warning, tallies []*unit.Tally) []gofastcore.Warning {
+	n := 0
+	for _, t := range tallies {
+		n += t.CharsCut
+	}
+	if n > 0 {
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityWarning, Message: charsCutMessage(n)})
+	}
+	return out
+}
+
+// charsCutIn counts the locations of blocks, and of the rows of their
+// tables, that end at the last position a file can state: where charsLoc
+// cut any while they were read, those it cut. It counts what is given,
+// not what was read: a reading of a story may be joined into one block,
+// or left out where another gives the same text.
+func charsCutIn(blocks []gofastcore.Block) (n int) {
+	cut := func(l *gofastcore.Location) bool {
+		return l.CharsLength > 0 && uint64(l.Chars)+uint64(l.CharsLength) == math.MaxUint32
+	}
+	for i := range blocks {
+		b := &blocks[i]
+		if cut(&b.Loc) {
+			n++
+		}
+		if b.Table != nil {
+			for j := range b.Table.RowLocs {
+				if cut(&b.Table.RowLocs[j]) {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// charsCutMessage is the message of the input.repaired warning for n
+// locations charsLoc cut.
+func charsCutMessage(n int) string {
+	what := " character locations that run past it end"
+	if n == 1 {
+		what = " character location that runs past it ends"
+	}
+	return "the counts of characters the file information block gives for the stories add up to 4294967295 or more, the last character position a Word file can state: " + strconv.Itoa(n) + what + " there"
+}

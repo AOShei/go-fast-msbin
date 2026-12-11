@@ -154,6 +154,7 @@ type reader struct {
 	lost     warn.Lost
 	cut      bool
 	clamped  int
+	charsCut bool // charsLoc cut a location: the part is looked through for them (charsCutIn)
 	tracked  bool
 	unmapped int
 	removed  int
@@ -249,10 +250,19 @@ func (r *reader) child() *reader {
 	return &reader{d: r.d, ctx: r.ctx, room: r.room, papx: r.papx, chpx: r.chpx, num: r.num, root: root}
 }
 
+// loc is the Location of the n characters from cp (charsLoc), noting
+// that it cut one.
+func (r *reader) loc(cp, n int64) gofastcore.Location {
+	loc, cut := charsLoc(cp, n)
+	r.charsCut = r.charsCut || cut
+	return loc
+}
+
 // merge adds what a child found to its root.
 func (r *reader) merge(c *reader) {
 	r.cut = r.cut || c.cut
 	r.clamped += c.clamped
+	r.charsCut = r.charsCut || c.charsCut
 	r.tracked = r.tracked || c.tracked
 	r.unmapped += c.unmapped
 	r.unmappedEq += c.unmappedEq
@@ -1046,7 +1056,7 @@ func (r *reader) formField(f *field, code string, fc *fieldCode) {
 			r.macros++
 		}
 	}
-	loc := gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}
+	loc := r.loc(fc.from, max(fc.to-fc.from, 1))
 	block := func(b gofastcore.Block) {
 		if fc.name != "" {
 			b.Attrs[gofastcore.AttrField] = fc.name
@@ -1448,7 +1458,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		// what its data gives follows it (formField).
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: code,
 			Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode},
-			Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}}
+			Loc:   r.loc(fc.from, max(fc.to-fc.from, 1))}
 		if fc.name != "" {
 			b.Attrs[gofastcore.AttrField] = fc.name
 		}
@@ -1512,7 +1522,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 			}
 			text, spans, display, beside := r.lines(lo, hi)
 			add(gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker,
-				Loc: gofastcore.Location{Chars: lo, CharsLength: hi - lo}})
+				Loc: r.loc(lo, hi-lo)})
 			out = append(out, beside...)
 		}
 	}
@@ -1526,7 +1536,7 @@ func (r *reader) after(cp0, end int64) []gofastcore.Block {
 		}
 		text, spans, display, beside := r.lines(lo, hi)
 		b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display, Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteComment},
-			Loc: gofastcore.Location{Chars: lo, CharsLength: hi - lo}}
+			Loc: r.loc(lo, hi-lo)}
 		if who := int(d.atnAuthor[i]); who < len(d.authors) {
 			if author := name(d.authors[who]); author != "" {
 				b.Attrs[gofastcore.AttrAuthor] = author
@@ -1600,10 +1610,12 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 		}
 		r.chars(cp, end, st)
 		b, ok := r.finish(&p, st, cp, end)
+		// Its characters, the mark that ends it included: what a
+		// citation of a .doc points at (Location.Chars).
+		at, atCut := charsLoc(cp, end+1-cp)
+		r.charsCut = r.charsCut || atCut
 		if ok {
-			// Its characters, the mark that ends it included: what a
-			// citation of a .doc points at (Location.Chars).
-			b.Loc.Chars, b.Loc.CharsLength = cp, end+1-cp
+			b.Loc.Chars, b.Loc.CharsLength = at.Chars, at.CharsLength
 		}
 		notes := r.after(cp, end)
 		for i := range notes {
@@ -1611,7 +1623,7 @@ func (r *reader) story(cp, limit int64) []gofastcore.Block {
 			// picture) is placed at its characters, where it has none of
 			// its own (a footnote has its story's).
 			if l := &notes[i].Loc; l.CharsLength == 0 && l.Chars == 0 {
-				l.Chars, l.CharsLength = cp, end+1-cp
+				l.Chars, l.CharsLength = at.Chars, at.CharsLength
 			}
 		}
 		switch {
@@ -1681,8 +1693,10 @@ func (r *reader) joinCode(out []gofastcore.Block) []gofastcore.Block {
 				r.joined.Add("", out[k].Text, out[k].Spans, 0)
 			}
 			b.Text, b.Spans, _ = r.joined.Finish()
-			// Its characters: from its first paragraph's to its last's.
-			if last := out[j-1].Loc; b.Loc.CharsLength > 0 && last.CharsLength > 0 {
+			// Its characters: from its first paragraph's to its last's
+			// (charsLoc keeps the end of each at 2^32-1 or before, and
+			// the paragraphs are in order).
+			if last := out[j-1].Loc; b.Loc.CharsLength > 0 && last.CharsLength > 0 && last.Chars >= b.Loc.Chars {
 				b.Loc.CharsLength = last.Chars + last.CharsLength - b.Loc.Chars
 			}
 		}

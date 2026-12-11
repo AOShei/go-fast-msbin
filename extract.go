@@ -45,7 +45,9 @@ const (
 //	                                 document brings in a file
 //	input.repaired                   the compound file or a stream of it
 //	                                 is damaged, and was read as far as it
-//	                                 could be
+//	                                 could be; a Word document's character
+//	                                 locations run past the last position
+//	                                 a file can state, and end there
 //	input.stream_damaged             a stream other than the main one (the
 //	                                 properties, a VBA project, an
 //	                                 embedded object) could not be read to

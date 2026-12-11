@@ -47,6 +47,7 @@ type tableBuilder struct {
 	// the mark that ends their last), when placed is set.
 	from, to, rowFrom int64
 	placed, rowPlaced bool
+	charsCut          bool // charsLoc cut the location of a row
 }
 
 // place widens the table's characters and its row's to [from, to).
@@ -101,7 +102,9 @@ func (t *tableBuilder) row(def []byte, header, hidden bool) {
 	}
 	r := tableRow{cells: t.cur, hidden: t.curD, header: header, gone: hidden}
 	if t.rowPlaced {
-		r.loc = gofastcore.Location{Chars: t.rowFrom, CharsLength: max(t.to-t.rowFrom, 1)}
+		var cut bool
+		r.loc, cut = charsLoc(t.rowFrom, max(t.to-t.rowFrom, 1))
+		t.charsCut = t.charsCut || cut
 	}
 	t.rowPlaced = false
 	t.cur, t.curD = nil, nil
@@ -325,18 +328,24 @@ func (t *tableBuilder) block(r *reader) (gofastcore.Block, bool) {
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: declared}
 	if t.placed {
-		b.Loc = gofastcore.Location{Chars: t.from, CharsLength: max(t.to-t.from, 1)}
-		for i := range tbl.Rows {
-			if t.rows[i].loc != (gofastcore.Location{}) {
-				tbl.RowLocs = make([]gofastcore.Location, len(tbl.Rows))
-				for j := range tbl.RowLocs {
-					tbl.RowLocs[j] = t.rows[j].loc
-				}
-				break
-			}
-		}
+		b.Loc = r.loc(t.from, max(t.to-t.from, 1))
+		t.rowLocs(tbl)
+		r.charsCut = r.charsCut || t.charsCut
 	}
 	return b, true
+}
+
+// rowLocs gives the table the locations of its rows, where any has one.
+func (t *tableBuilder) rowLocs(tbl *gofastcore.Table) {
+	for i := range tbl.Rows {
+		if t.rows[i].loc != (gofastcore.Location{}) {
+			tbl.RowLocs = make([]gofastcore.Location, len(tbl.Rows))
+			for j := range tbl.RowLocs {
+				tbl.RowLocs[j] = t.rows[j].loc
+			}
+			break
+		}
+	}
 }
 
 // hideRows declares the hidden rows of a table: each a region of the

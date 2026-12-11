@@ -71,6 +71,10 @@ type Tally struct {
 	// Warnings are warnings about the document that the reader has made
 	// itself.
 	Warnings []gofastcore.Warning
+	// CharsCut counts the character locations of a Word document's part
+	// cut at the last position a Word file can state (internal/doc), said
+	// once for the document.
+	CharsCut int
 }
 
 // Source is a document opened by the reader of its format. All its

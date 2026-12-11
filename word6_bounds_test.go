@@ -40,7 +40,7 @@ func TestWord6NotePlaces(tt *testing.T) {
 	}
 	at := int64(len(text))
 	for i, b := range got {
-		want := gofastcore.Location{Chars: at, CharsLength: int64(len(notes[i]) + 1)}
+		want := gofastcore.Location{Chars: uint32(at), CharsLength: uint32(len(notes[i]) + 1)}
 		if b.Loc != want {
 			tt.Errorf("footnote %d %q: %+v, want %+v", i, b.Text, b.Loc, want)
 		}

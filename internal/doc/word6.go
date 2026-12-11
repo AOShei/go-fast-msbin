@@ -529,7 +529,7 @@ func (d *Doc6) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 	if programs > 0 {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Active: []gofastcore.Active{unit.Count(unit.ActiveDDE, programs)}})
 	}
-	return unit.Summarize(tallies, d.damaged)
+	return charsCut(unit.Summarize(tallies, d.damaged), tallies)
 }
 
 // reader6 reads the stories of a document of this version.
@@ -542,6 +542,7 @@ type reader6 struct {
 	cps       []int // the code pages of the characters undecoded counts
 	removed   int
 	clamped   int
+	charsCut  bool        // charsLoc cut a location: the part is looked through for them (charsCutIn)
 	fields    []field6    // the fields being read, the innermost last
 	deep      deepFields  // the fields nested past maxFieldDepth inside them
 	lost      warn.Lost   // what the bounds on fields left out
@@ -738,6 +739,9 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	part.Finish()
 	tally := unit.Tally{Limited: r.cut || limited, External: r.external, Programs: r.programs,
 		Active: fieldActive(0, r.buttons, r.scripts, r.prints)}
+	if r.charsCut {
+		tally.CharsCut = charsCutIn(part.Blocks)
+	}
 	if r.unnumbered > 0 {
 		tally.Unread = map[string]int{unit.UnreadNumbers6: r.unnumbered}
 	}
@@ -815,7 +819,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			if code != "" && r.room.Take(gofastcore.BlockCost+len(code)) {
 				out = append(out, gofastcore.Block{Kind: gofastcore.KindNote, Text: code,
 					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteField, gofastcore.AttrStored: gofastcore.StoredFieldCode},
-					Loc:   gofastcore.Location{Chars: fc.from, CharsLength: max(fc.to-fc.from, 1)}})
+					Loc:   r.loc(fc.from, max(fc.to-fc.from, 1))})
 			}
 		}
 		r.codeNotes = r.codeNotes[:0]
@@ -1036,7 +1040,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			}
 			// Its characters, the mark that ends it included.
 			blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display,
-				Loc: gofastcore.Location{Chars: start, CharsLength: cp - start}}
+				Loc: r.loc(start, cp-start)}
 			// A paragraph of a numbered list: its number; of a list of
 			// bullets: its bullet; of an outline level or a numbered
 			// list whose label is text alone: that text (word6list.go).
@@ -1118,7 +1122,7 @@ func (r *reader6) notes(cp0, end int64) []gofastcore.Block {
 			if text != "" {
 				// Its place: its story's characters, as a Word 97 note's.
 				out = append(out, gofastcore.Block{Kind: gofastcore.KindFootnote, Text: text, Spans: spans, Display: display, Marker: marker,
-					Loc: gofastcore.Location{Chars: lo, CharsLength: hi - lo}})
+					Loc: r.loc(lo, hi-lo)})
 			}
 			out = append(out, beside...)
 		}
@@ -1166,16 +1170,9 @@ func (t *tableBuilder) block6(r *reader6) (gofastcore.Block, bool) {
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindTable, Table: tbl, Display: t.hideRows(tbl, declared)}
 	if t.placed {
-		b.Loc = gofastcore.Location{Chars: t.from, CharsLength: max(t.to-t.from, 1)}
-		for i := range tbl.Rows {
-			if t.rows[i].loc != (gofastcore.Location{}) {
-				tbl.RowLocs = make([]gofastcore.Location, len(tbl.Rows))
-				for j := range tbl.RowLocs {
-					tbl.RowLocs[j] = t.rows[j].loc
-				}
-				break
-			}
-		}
+		b.Loc = r.loc(t.from, max(t.to-t.from, 1))
+		t.rowLocs(tbl)
+		r.charsCut = r.charsCut || t.charsCut
 	}
 	return b, true
 }

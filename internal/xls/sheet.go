@@ -59,6 +59,7 @@ type detail struct {
 	at             pos
 	formula, value string
 	typ            gofastcore.CellType
+	cell           int32 // the cell's record among the sheet's cells (grid.Sheet.Cells), or -1
 }
 
 // comment is a note on a cell: where it is, who wrote it, and the number
@@ -124,8 +125,17 @@ type sheet struct {
 
 	details         []detail
 	detailsUnsorted bool
-	linkAt          map[pos]string
-	links           []link
+	// blanks are the details of cells that show nothing (blankDetail),
+	// in the order they were read; placed says which a table gave.
+	blanks []detail
+	placed []bool
+	// empties are the places of the records of cells that show nothing,
+	// with or without Options.Cells; twice counts the records of cells
+	// left out because another record writes the same cell (blocks).
+	empties []pos
+	twice   int
+	linkAt  map[pos]string
+	links   []link
 
 	// What floats over the sheet (drawing.go, chart.go).
 	shape      shape
@@ -294,7 +304,7 @@ func (sh *sheet) result() *unit.Result {
 		sh.unreadFormulas = 0
 	}
 	res := &unit.Result{Part: sh.part, Tally: unit.Tally{
-		Unread: sh.unread, Macros: sh.macros, External: sh.external,
+		Unread: sh.unread, Macros: sh.macros, External: sh.external, Twice: sh.twice,
 		Limited: sh.capped || sh.budget || sh.g.Cut != "",
 	}}
 	if sh.controls > 0 {
@@ -435,6 +445,9 @@ func (sh *sheet) record(typ uint16) bool {
 			return sh.add(row, col, text, 0, gofastcore.CellBool, "")
 		case 2:
 			return sh.add(row, col, errorText(res[2]), 0, gofastcore.CellError, "")
+		case 3:
+			// The empty string: the cell shows nothing.
+			return sh.blankDetail(row, col, gofastcore.CellText, "")
 		}
 	case recString:
 		if !sh.strWait {
@@ -640,7 +653,7 @@ func (sh *sheet) cellText(raw []byte) string {
 // the result of a formula, and unset for text the cell holds.
 func (sh *sheet) str(row, col int32, style *cellStyle, text string, kind gofastcore.CellType) bool {
 	if text == "" {
-		return true
+		return sh.blankDetail(row, col, kind, "")
 	}
 	var hidden gofastcore.Display
 	if style.symbol != symbol.None {
@@ -724,7 +737,9 @@ func (sh *sheet) number(row, col int32, style *cellStyle, v float64) bool {
 	}
 	sh.out = out
 	if len(out) == 0 {
-		return true
+		// A format that shows nothing: the cell keeps its value.
+		var buf [32]byte
+		return sh.blankDetail(row, col, kind, string(numtext.Append(buf[:0], v)))
 	}
 	value := ""
 	if sh.b.opts != nil && sh.b.opts.Cells {
@@ -796,7 +811,7 @@ func (sh *sheet) add(row, col int32, text string, hidden gofastcore.Display, kin
 		if n := len(sh.details); n > 0 && !before(sh.details[n-1].at, at) {
 			sh.detailsUnsorted = true
 		}
-		sh.details = append(sh.details, detail{at: at, typ: kind, value: value, formula: sh.formula})
+		sh.details = append(sh.details, detail{at: at, typ: kind, value: value, formula: sh.formula, cell: int32(len(sh.g.Cells) - 1)})
 		// Its entry is text the table will hold, as its text is.
 		sh.rowBytes += int64(len(value) + len(sh.formula))
 		if sh.waiting != nil && sh.waiting.at == at {
@@ -805,6 +820,65 @@ func (sh *sheet) add(row, col int32, text string, hidden gofastcore.Display, kin
 	}
 	sh.formula = ""
 	return true
+}
+
+// blankDetail keeps, with Options.Cells, what a cell that shows nothing
+// holds: the type of what it stores (kind), its stored value, and its
+// formula, where it has one of them. The cell has no text, and is not
+// among the cells: a table whose rectangle takes in its place gives its
+// entry (BlankDetails), and those no table takes in make tables of their
+// own, of empty cells (grid.Regions). It is
+// charged to the budgets as a cell with text is (endRow): once they have
+// no room, no more are kept, and the sheet says why. It reports true:
+// reading goes on.
+func (sh *sheet) blankDetail(row, col int32, kind gofastcore.CellType, value string) bool {
+	formula := sh.formula
+	sh.formula = ""
+	if sh.only != nil || col >= grid.MaxCols || sh.g.Cut != "" {
+		return true
+	}
+	// Its place, to know whether another record writes the cell too.
+	sh.empties = append(sh.empties, pos{row, col})
+	if sh.b.opts == nil || !sh.b.opts.Cells {
+		return true
+	}
+	at := pos{row, col}
+	waits := sh.waiting != nil && sh.waiting.at == at
+	if kind == gofastcore.CellUnset && formula == "" && !waits {
+		return true // text the cell holds, which is empty: nothing
+	}
+	if sh.b.cells.Add(-1) < 0 {
+		sh.g.Cut = "the limit on the number of cells was reached"
+		return true
+	}
+	if sh.pending += int64(len(value) + len(formula)); sh.pending > sh.room.Left() {
+		sh.g.Cut = warn.TextLimit
+		return true
+	}
+	sh.blanks = append(sh.blanks, detail{at: at, typ: kind, value: value, formula: formula, cell: -1})
+	if waits {
+		sh.waiting.index, sh.waiting.blank = len(sh.blanks)-1, true
+	}
+	return true
+}
+
+// BlankDetails gives the entries of the cells that show nothing in the
+// rectangle r that no table has given yet, placed from its first row and
+// column, in reading order, and what they take from the text budget
+// (grid.Blanks). place marks them given.
+func (sh *sheet) BlankDetails(dst []gofastcore.CellDetail, r grid.Rect, place bool) ([]gofastcore.CellDetail, int64) {
+	var bytes int64
+	from := pos{r.R0, r.C0}
+	for i := sort.Search(len(sh.blanks), func(i int) bool { return !before(sh.blanks[i].at, from) }); i < len(sh.blanks) && sh.blanks[i].at.row <= r.R1; i++ {
+		d := &sh.blanks[i]
+		if sh.placed[i] || d.at.col < r.C0 || d.at.col > r.C1 {
+			continue
+		}
+		sh.placed[i] = place
+		dst = append(dst, gofastcore.CellDetail{Row: int(d.at.row - r.R0), Col: int(d.at.col - r.C0), Formula: d.formula, Type: d.typ, Value: d.value})
+		bytes += int64(len(d.formula) + len(d.value))
+	}
+	return dst, bytes
 }
 
 // endRow charges the cells of the row just read to the document's
@@ -867,7 +941,21 @@ func (sh *sheet) blocks() {
 		}
 		g.HiddenRows = rows
 	}
+	if g.Unsorted && len(sh.details) > 0 {
+		// A cell that more than one record writes is read from its first
+		// record (Order), and has that record's entry or none: not the
+		// entry of a record left out.
+		first := firstRecords(g.Cells)
+		kept := sh.details[:0]
+		for _, d := range sh.details {
+			if d.cell >= 0 && int(d.cell) < len(first) && first[d.cell] {
+				kept = append(kept, d)
+			}
+		}
+		sh.details = kept
+	}
 	g.Order()
+	sh.twice = g.Twice + sh.emptiesTwice()
 	if sh.detailsUnsorted {
 		sort.SliceStable(sh.details, func(i, j int) bool { return before(sh.details[i].at, sh.details[j].at) })
 		kept := sh.details[:0]
@@ -879,7 +967,30 @@ func (sh *sheet) blocks() {
 		}
 		sh.details = kept
 	}
-	if len(sh.details) > 0 || sh.linkAt != nil || sh.links != nil {
+	if len(sh.blanks) > 0 {
+		// In reading order, the first of two at one place kept, as the
+		// details of cells with text are.
+		sort.SliceStable(sh.blanks, func(i, j int) bool { return before(sh.blanks[i].at, sh.blanks[j].at) })
+		// A place that also has a cell with text (a file with two
+		// records for one cell) keeps that cell, whose text the tables
+		// give with or without Options.Cells, and not the entry.
+		kept, j := sh.blanks[:0], 0
+		for i := range sh.blanks {
+			at := sh.blanks[i].at
+			if n := len(kept); n > 0 && kept[n-1].at == at {
+				continue
+			}
+			for j < len(g.Cells) && before(pos{g.Cells[j].Row, g.Cells[j].Col}, at) {
+				j++
+			}
+			if j < len(g.Cells) && g.Cells[j].Row == at.row && g.Cells[j].Col == at.col {
+				continue
+			}
+			kept = append(kept, sh.blanks[i])
+		}
+		sh.blanks, sh.placed = kept, make([]bool, len(kept))
+	}
+	if len(sh.details) > 0 || len(sh.blanks) > 0 || sh.linkAt != nil || sh.links != nil {
 		g.Details = sh
 	}
 	blocks := g.Regions(sh.declared)
@@ -901,6 +1012,65 @@ func (sh *sheet) blocks() {
 	sh.part.Blocks = append(out, footers...)
 	// The tables hold the text now.
 	g.Cells, sh.details, sh.raw, sh.out = nil, nil, nil, nil
+	sh.blanks, sh.placed = nil, nil
+}
+
+// firstRecords says of each of cells, in the order their records were
+// read, whether it is the first record of its place.
+func firstRecords(cells []grid.Cell) []bool {
+	idx := make([]int32, len(cells))
+	for i := range idx {
+		idx[i] = int32(i)
+	}
+	at := func(i int32) pos { return pos{cells[i].Row, cells[i].Col} }
+	slices.SortStableFunc(idx, func(a, b int32) int {
+		if pa, pb := at(a), at(b); pa != pb {
+			if before(pa, pb) {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+	first := make([]bool, len(cells))
+	for k, i := range idx {
+		first[i] = k == 0 || at(idx[k-1]) != at(i)
+	}
+	return first
+}
+
+// emptiesTwice counts the records of cells that show nothing that are
+// left out because another record writes the same cell: one with text
+// (in sh.g.Cells, in reading order, each place once), or one that shows
+// nothing read before it.
+func (sh *sheet) emptiesTwice() int {
+	if len(sh.empties) == 0 {
+		return 0
+	}
+	slices.SortStableFunc(sh.empties, func(a, b pos) int {
+		switch {
+		case a == b:
+			return 0
+		case before(a, b):
+			return -1
+		}
+		return 1
+	})
+	n, j, cells := 0, 0, sh.g.Cells
+	for i, at := range sh.empties {
+		if i > 0 && sh.empties[i-1] == at {
+			n++
+			continue
+		}
+		for j < len(cells) && before(pos{cells[j].Row, cells[j].Col}, at) {
+			j++
+		}
+		if j < len(cells) && cells[j].Row == at.row && cells[j].Col == at.col {
+			n++
+		}
+	}
+	sh.empties = nil
+	return n
 }
 
 // finish completes the part: what limits cut it short, what it lacks,

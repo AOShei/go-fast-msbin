@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -15,6 +14,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-msbin/internal/stored"
 	"github.com/go-fast-docs/go-fast-msbin/internal/unit"
 	"github.com/go-fast-docs/go-fast-msbin/internal/warn"
@@ -46,10 +46,12 @@ type Doc6 struct {
 	opts   *gofastcore.Options
 	cfg    Config
 	cp     int // the document's code page: of text whose font names no character set
-	// wide says the file has the flag fExtChar and a piece table, whose
-	// pieces are then as in Word 97: UTF-16 but where a piece says it is
-	// of bytes (some files of Word 95 hold their text so). Its text is
-	// gathered as UTF-8.
+	// wide says the file has the flag fExtChar: its text is in units of
+	// two bytes, each a character of the code page of its run (runCoding),
+	// a unit past 0xFF its two bytes, the high one first, and one below
+	// its low byte (unit6). Saved fast, its pieces are as in Word 97, of
+	// units but where a piece says it is of bytes; saved in full, its text
+	// is units from fcMin on. Its text is gathered as units (chars6).
 	wide   bool
 	pieces []piece
 	bins   bins6
@@ -65,7 +67,13 @@ type Doc6 struct {
 	// is other than the document's.
 	fontCP []int
 	mixed  bool
-	sti    []uint16 // of each style, which built-in style it is
+	// symbols says of each font whether it is a symbol font, whose
+	// characters are read as Word 97's are (symbol.Font.Rune); symbolic
+	// that one is.
+	symbols  []symbol.Font
+	symbolic bool
+	stdFont  int      // the style sheet's standard font, or -1
+	sti      []uint16 // of each style, which built-in style it is
 	// The lengths of the stories.
 	ccpText, ccpFtn, ccpHdd, ccpAtn, ccpEdn int64
 	ftn, edn, atn                           notes
@@ -175,7 +183,7 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	// page is, where its fonts name one character set other than the
 	// Western one, and only one, that set's; otherwise that of its
 	// language. A run whose font names a character set, the Western one
-	// among them, is in that set's code page (runCP): a document may mix
+	// among them, is in that set's code page (runCoding): a document may mix
 	// them, as a Japanese one with German text in a Western font does.
 	if b := part(fib6Fonts); len(b) > 2 {
 		sets := map[byte]bool{}
@@ -201,6 +209,8 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 			if len(d.fonts) < maxFonts6 {
 				d.fonts = append(d.fonts, string(name))
 				d.fontCP = append(d.fontCP, fontCodePage(b[4]))
+				d.symbols = append(d.symbols, symbol.ByName(string(name)))
+				d.symbolic = d.symbolic || d.symbols[len(d.symbols)-1] != symbol.None
 			}
 			b = b[size:]
 		}
@@ -221,17 +231,22 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	d.ccpAtn, d.ccpEdn = long(fib6CcpText+16), long(fib6CcpText+20)
 	total := d.ccpText + d.ccpFtn + d.ccpHdd + long(fib6CcpText+12) + d.ccpAtn + d.ccpEdn + long(fib6CcpText+24) + long(fib6CcpText+28)
 	fcMin := int64(le.Uint32(stream[fib6FcMin:]))
-	if flags := le.Uint16(stream[10:]); flags&fibComplex != 0 {
+	flags := le.Uint16(stream[10:])
+	d.wide = flags&fib6ExtChar != 0
+	switch {
+	case flags&fibComplex != 0:
 		// Saved fast: a piece table, whose pieces are where they say: of
 		// bytes, but in a file with extended characters, where they are
 		// as in Word 97.
-		d.wide = flags&fib6ExtChar != 0
 		var damaged bool
 		d.pieces, _, damaged = readPieces(part(fib6Clx), int64(len(stream)), !d.wide)
 		if damaged || len(d.pieces) == 0 {
 			d.damaged = append(d.damaged, "the piece table")
 		}
-	} else if fcMin < int64(len(stream)) {
+	case fcMin >= int64(len(stream)):
+	case d.wide:
+		d.pieces = []piece{{cp: 0, n: min(total, (int64(len(stream))-fcMin)/2), fc: fcMin}}
+	default:
 		d.pieces = []piece{{cp: 0, n: min(total, int64(len(stream))-fcMin), fc: fcMin, narrow: true}}
 	}
 	// The pages of paragraph properties, and of the characters'.
@@ -250,6 +265,15 @@ func Open6(stream []byte, opts *gofastcore.Options, cfg Config) (*Doc6, error) {
 	}
 	d.bins, d.chpBins = bins(part(fib6BtePapx)), bins(part(fib6BteChpx))
 	d.readStyles6(part(fib6Stshf))
+	// The font of text whose run and styles name none: the style sheet's
+	// standard font, the seventh word of its header (the first of
+	// rgftcStandardChpStsh in the later form [MS-DOC] gives as STSHI).
+	d.stdFont = -1
+	if b := part(fib6Stshf); len(b) >= 2 {
+		if head := int(le.Uint16(b)); head >= 14 && 2+head <= len(b) {
+			d.stdFont = int(le.Uint16(b[2+12:]))
+		}
+	}
 	d.marks = d.marks6()
 	// Of each style, which built-in style it is: the low twelve bits of
 	// its first word.
@@ -540,6 +564,7 @@ type reader6 struct {
 	cut       bool
 	undecoded int
 	cps       []int // the code pages of the characters undecoded counts
+	unmapped  int   // characters of a symbol font that have no character in Unicode
 	removed   int
 	clamped   int
 	charsCut  bool        // charsLoc cut a location: the part is looked through for them (charsCutIn)
@@ -567,10 +592,10 @@ type reader6 struct {
 	runGone        bool
 }
 
-// field6 is a field being read: where its begin mark is, its code, as
-// the story gathers text (bytes of the code page, or in a wide file
-// UTF-8), and once its result begins, where the result leads if the
-// field is a link.
+// field6 is a field being read: where its begin mark is, its code
+// (bytes of the document's code page, or in a wide file UTF-8, its
+// units decoded in that code page), and once its result begins, where
+// the result leads if the field is a link.
 type field6 struct {
 	from   int64
 	code   []byte
@@ -661,7 +686,7 @@ func (r *reader6) endField(cp int64) {
 	n := len(r.fields)
 	f := r.fields[n-1]
 	r.fields = r.fields[:n-1]
-	text, _ := r.d.decode6(f.code)
+	text := r.d.decodeCode(f.code)
 	code := strings.TrimSpace(text)
 	if code == "" {
 		return
@@ -730,6 +755,9 @@ func (d *Doc6) Read(ctx context.Context, index int) *unit.Result {
 	if r.undecoded > 0 {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, r.undecodedMessage())
 	}
+	if r.unmapped > 0 {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextUnmappedGlyphs, warn.Unmapped(r.unmapped))
+	}
 	if r.removed > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, strconv.Itoa(r.removed))
 	}
@@ -792,8 +820,9 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 	var out []gofastcore.Block
 	var tbl *tableBuilder
 	var pending []gofastcore.Block
-	var txt, gone chars6 // the paragraph being read, and what tracked changes removed of it
-	put := func(c byte) {
+	// The paragraph being read, and what tracked changes removed of it.
+	txt, gone := chars6{wide: d.wide}, chars6{wide: d.wide}
+	put := func(c uint16) {
 		if r.runGone {
 			gone.put(c, r.runG, "")
 		} else {
@@ -808,8 +837,10 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			text, spans, display := r.text6(&gone, style)
 			gone.reset()
 			if text != "" && r.room.Take(gofastcore.BlockCost+len(text)) {
+				// Its place: the paragraph's characters, as in Word 97.
 				out = append(out, gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display,
-					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion}})
+					Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteDeletion},
+					Loc:   r.loc(cp0, end+1-cp0)})
 			}
 		}
 		// The codes of the fields that ended in it.
@@ -829,7 +860,8 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		}
 		return out
 	}
-	var code []byte   // the bytes of the code of the field being read
+	var code chars6 // the code of the field being read, as the text is gathered
+	code.wide = d.wide
 	var start = cp    // where it began
 	lastCell := false // the paragraph before ended a cell
 	var num count6    // the numbers of the story's numbered lists
@@ -888,16 +920,17 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		}
 		fc := p.fcOf(cp)
 		// b is the character, or for one past ASCII in a wide file, 0 and
-		// the character in u (otherwise -1).
+		// the unit in u (otherwise -1).
 		var b byte
-		u := rune(-1)
-		if p.narrow && !d.wide {
+		u := -1
+		if !d.wide {
 			b = d.stream[fc]
-			cp++
+		} else if c := d.unit6(p, fc); c < utf8.RuneSelf {
+			b = byte(c)
 		} else {
-			b, u = d.char6(p, cp)
-			cp += int64(len16(u))
+			u = int(c)
 		}
+		cp++
 		if d.marks && (fc < r.runFrom || fc >= r.runTo) {
 			g, from, to, ok := d.chpx6(fc)
 			if !ok {
@@ -906,15 +939,18 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 			r.runG, r.runFrom, r.runTo, r.runGone = g, from, to, removed6(g)
 		}
 		if u >= 0 {
-			// Text, or of a field's code.
-			var e [utf8.UTFMax]byte
-			for _, c := range e[:utf8.EncodeRune(e[:], u)] {
-				if r.inCode() {
-					code = append(code, c)
+			// Text, or of a field's code, decoded in the document's code
+			// page as a code of bytes is.
+			if r.inCode() {
+				code.put(uint16(u), nil, "")
+				var one chars6
+				one.wide = true
+				one.put(uint16(u), nil, "")
+				for _, c := range []byte(d.decodeWith(coding6{cp: d.cp}, one.raw, nil, nil)) {
 					r.addCode(c)
-				} else {
-					put(c)
 				}
+			} else {
+				put(uint16(u))
 			}
 			continue
 		}
@@ -934,7 +970,7 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				// Its result follows: a link's leads where its code says.
 				f := &r.fields[n-1]
 				f.result = true
-				if text, _ := d.decode6(f.code); text != "" {
+				if text := d.decodeCode(f.code); text != "" {
 					f.href = hyperlink([]byte(text))
 				}
 			}
@@ -946,14 +982,14 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 				r.endField(cp)
 			}
 			if !r.inCode() {
-				code = code[:0]
+				code.reset()
 			}
 			continue
 		case r.inCode() && b != chPara && b != chCell && b != chPage:
 			// A field's code is not text of the paragraph. It is kept
 			// until the field ends, in case it does not.
 			if b >= 0x20 || b == chTab {
-				code = append(code, b)
+				code.put(uint16(b), nil, "")
 				r.addCode(b)
 			}
 			continue
@@ -964,13 +1000,13 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		case b == chTab:
 			put('\t')
 			continue
-		case b == chNBHyphen:
-			put('-')
+		case b == chNBHyphen || b == chOptional:
+			put(uint16(b)) // a hyphen that does not break, an optional one: U+2011, U+00AD (hyphens6)
 			continue
 		case b < 0x20:
 			continue // a mark of something read elsewhere, or of nothing that is text
 		default:
-			put(b)
+			put(uint16(b))
 			continue
 		}
 		// The paragraph ends here. A field whose code is still being read
@@ -979,11 +1015,9 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		if r.inCode() {
 			r.fields = r.fields[:0]
 			r.deep.reset()
-			for _, c := range code {
-				put(c)
-			}
+			code.each(put)
 		}
-		code = code[:0]
+		code.reset()
 		end := cp - 1
 		// What the paragraph's style says of hidden text, which its runs
 		// change.
@@ -1073,19 +1107,18 @@ func (r *reader6) story(cp, limit int64) []gofastcore.Block {
 		out = append(out, after(start, end, &style)...)
 		start = cp
 	}
-	// Text after the last paragraph mark.
+	// Text after the last paragraph mark: a paragraph of the characters
+	// read, then what follows it, as after a paragraph's mark.
 	if (len(txt.raw) > 0 || len(gone.raw) > 0) && !r.cut {
 		removed := r.removed
 		text, spans, display := r.text6(&txt, &props6{})
 		r.removed = removed // as it always was: not counted here
+		flush()
 		if text != "" && r.room.Take(gofastcore.BlockCost+len(text)) {
-			flush()
-			out = append(out, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display})
+			out = append(out, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display,
+				Loc: r.loc(start, cp-start)})
 		}
-		if len(gone.raw) > 0 {
-			flush()
-			out = append(out, after(start, start, &props6{})...)
-		}
+		out = append(out, after(start, cp-1, &props6{})...)
 	}
 	flush()
 	return out
@@ -1177,45 +1210,14 @@ func (t *tableBuilder) block6(r *reader6) (gofastcore.Block, bool) {
 	return b, true
 }
 
-// char6 returns the character cp of the piece p: as b, a byte of the
-// code page; or, in a wide file, past ASCII, as u, with b 0 (u is -1
-// where b is the character). A character of two UTF-16 code units takes
-// both (len16).
-func (d *Doc6) char6(p *piece, cp int64) (b byte, u rune) {
-	fc := p.fcOf(cp)
+// unit6 returns the character at the stream offset fc of the piece p of
+// a wide file: a unit of two bytes, or of a piece of bytes, the byte.
+func (d *Doc6) unit6(p *piece, fc int64) uint16 {
 	if p.narrow {
-		b = d.stream[fc]
-		if !d.wide || b < utf8.RuneSelf {
-			return b, -1
-		}
-		// A piece of bytes in a wide file: in the document's code page.
-		text, _ := charset.DecodeCodePage(d.cp, []byte{b})
-		r, _ := utf8.DecodeRuneInString(text)
-		return 0, r
+		return uint16(d.stream[fc])
 	}
 	if fc+2 > int64(len(d.stream)) {
-		return 0, utf8.RuneError
+		return 0 // past the stream, which the piece does not reach (readPieces)
 	}
-	c := le.Uint16(d.stream[fc:])
-	if c < utf8.RuneSelf {
-		return byte(c), -1
-	}
-	if utf16.IsSurrogate(rune(c)) {
-		if c < 0xDC00 && cp+1 < p.end() && fc+4 <= int64(len(d.stream)) {
-			if r := utf16.DecodeRune(rune(c), rune(le.Uint16(d.stream[fc+2:]))); r != utf8.RuneError {
-				return 0, r
-			}
-		}
-		return 0, utf8.RuneError
-	}
-	return 0, rune(c)
-}
-
-// len16 is how many characters (UTF-16 code units) u took: two for one
-// past the Basic Multilingual Plane, else one.
-func len16(u rune) int {
-	if u > 0xFFFF {
-		return 2
-	}
-	return 1
+	return le.Uint16(d.stream[fc:])
 }

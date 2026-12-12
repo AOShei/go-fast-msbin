@@ -122,6 +122,12 @@
                 "row": 10,
                 "col": 1,
                 "type": "number"
+              },
+              {
+                "row": 11,
+                "col": 1,
+                "formula": "B6*2",
+                "type": "text"
               }
             ]
           },

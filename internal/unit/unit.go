@@ -75,6 +75,17 @@ type Tally struct {
 	// cut at the last position a Word file can state (internal/doc), said
 	// once for the document.
 	CharsCut int
+	// Twice counts the records of a workbook's cells left out because
+	// another record of the sheet writes the same cell (internal/xls).
+	Twice int
+}
+
+// Empty reports whether the tally holds nothing to say: a File keeps
+// only the tallies that are not empty. A field added to Tally is added
+// here.
+func (t *Tally) Empty() bool {
+	return len(t.Unread) == 0 && len(t.Damaged) == 0 && t.External == 0 && t.Programs == 0 && len(t.Active) == 0 &&
+		!t.Macros && !t.Limited && len(t.Warnings) == 0 && t.CharsCut == 0 && t.Twice == 0
 }
 
 // Source is a document opened by the reader of its format. All its
@@ -144,6 +155,12 @@ const (
 	// name as a header or footer.
 	UnreadComments6 = "comment (Word 6/95)"
 	UnreadHeaders6  = "header or footer (Word 6/95)"
+	// A text box of the headers' story of a Word 97-2003 document that no
+	// shape of a header or footer given holds: nothing in the file says
+	// which header or footer, or which section's, it belongs to, and so it
+	// is not given (a text box of the main text that no shape holds is
+	// given after the text, which it belongs to).
+	UnreadHeaderTextBoxes = "text box of the headers and footers that no header or footer holds"
 	// A paragraph of a Word 6/95 document that the file says is numbered
 	// (an outline level, a heading style's numbers, a numbered list) and
 	// that is given without its number: Word counts the number as it
@@ -196,6 +213,7 @@ var unreadMany = map[string]string{
 	UnreadEquations:       "equations",
 	UnreadComments6:       "comments (Word 6/95)",
 	UnreadHeaders6:        "headers or footers (Word 6/95)",
+	UnreadHeaderTextBoxes: "text boxes of the headers and footers that no header or footer holds",
 	UnreadNumbers6:        "numbered paragraphs (their numbers)",
 	UnreadModules:         "VBA module sheets (their code)",
 	UnreadNoSource:        "VBA modules with no source text (their compiled code not read)",

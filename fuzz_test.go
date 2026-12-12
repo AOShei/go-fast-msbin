@@ -188,10 +188,15 @@ func FuzzWord(f *testing.F) {
 		Prcs:   [][]byte{msbintest.Sprm(0x0835, 1)},
 		Pieces: []msbintest.DocPiece{{CP: 0, Prm: 1}, {CP: 5, Prm: 0x5C<<1 | 1<<8}, {CP: 10, Prm: 0x56<<1 | 1<<8}, {CP: 17}, {CP: 23, Prm: 0x78<<1 | 1<<8}}})
 	f.Add(fast["WordDocument"], fast["1Table"])
-	// Word 95 with extended characters: UTF-16 pieces.
-	wide := msbintest.Word6Doc{Lid: 0x0409, Wide: true, Text: "Caf\u00e9 \U0001F600 \x13 PAGE \x14 7\x15 end.\x02\r",
-		Footnotes: []string{"\x02 note"}, Runs: []msbintest.Word6Run{{Len: 5}, {Len: 3, Chpx: []byte{94, 1}}}}.Stream()
-	f.Add(wide, []byte(nil))
+	// Word 95 with extended characters: units of two bytes, in pieces
+	// and without them, with a run in a font of two-byte characters and
+	// one in a symbol font.
+	for _, full := range []bool{false, true} {
+		wide := msbintest.Word6Doc{Lid: 0x0409, Wide: true, Full: full, Text: "Caf\u00e9 \ub9ae\ubcad \u1093q\u1094 \x13 PAGE \x14 7\x15 a\x1eb\x1fc end.\x02\r",
+			Fonts: []string{"Times New Roman", "Gulim", "Symbol"}, FontCharsets: []byte{0, 129, 2},
+			Footnotes: []string{"\x02 note"}, Runs: []msbintest.Word6Run{{Len: 5}, {Len: 3, Chpx: []byte{93, 1, 0, 94, 1}}, {Len: 4, Chpx: []byte{93, 2, 0}}}}.Stream()
+		f.Add(wide, []byte(nil))
+	}
 	// Word 6 with sections, headers and footers, a comment, a link, and
 	// runs in fonts of two character sets.
 	parts := msbintest.Word6Doc{Lid: 0x0409, Text: "Body\x05 \x13 HYPERLINK \"https://example.com/\" \x14link\x15.\r",

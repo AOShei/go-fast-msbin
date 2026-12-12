@@ -316,14 +316,14 @@ func (d *Doc6) chpx6(fc int64) (g []byte, from, to int64, ok bool) {
 }
 
 // marks6 reports whether the characters' properties must be read: spans
-// are asked for, the fonts name more than one code page, or some run or
-// style says its text is hidden, removed or a symbol. Most documents
-// need none of it, and their characters' properties are then not looked
-// at.
+// are asked for, the fonts name more than one code page or a symbol
+// font, or some run or style says its text is hidden, removed or a
+// symbol. Most documents need none of it, and their characters'
+// properties are then not looked at.
 func (d *Doc6) marks6() bool {
-	if d.opts != nil && d.opts.Spans || d.mixed {
+	if d.opts != nil && d.opts.Spans || d.mixed || d.symbolic {
 		// Spans are asked for, or text may be in more than one code
-		// page, by its font.
+		// page, or in a symbol font, by its font.
 		return len(d.chpBins.pns) > 0
 	}
 	found := false
@@ -354,11 +354,13 @@ func (d *Doc6) marks6() bool {
 	return found
 }
 
-// chars6 is text being gathered, as bytes (each in the code page of its
-// run; in a wide file, UTF-8), with the changes each part of it has.
+// chars6 is text being gathered, as bytes, each in the code page of its
+// run (in a wide file, units of two bytes, the high first: unit6), with
+// the changes each part of it has.
 type chars6 struct {
 	raw  []byte
 	segs []seg6
+	wide bool
 }
 
 // seg6 is a part of the text with one list of changes and in one link:
@@ -369,12 +371,30 @@ type seg6 struct {
 	href string
 }
 
-// put adds a byte that has the changes g and stands in a link to href.
-func (c *chars6) put(b byte, g []byte, href string) {
+// put adds a character, a byte or in a wide file a unit, that has the
+// changes g and stands in a link to href.
+func (c *chars6) put(u uint16, g []byte, href string) {
 	if n := len(c.segs); n == 0 || !sameList(c.segs[n-1].g, g) || c.segs[n-1].href != href {
 		c.segs = append(c.segs, seg6{len(c.raw), g, href})
 	}
-	c.raw = append(c.raw, b)
+	if c.wide {
+		c.raw = append(c.raw, byte(u>>8), byte(u))
+	} else {
+		c.raw = append(c.raw, byte(u))
+	}
+}
+
+// each calls fn for each character gathered.
+func (c *chars6) each(fn func(u uint16)) {
+	if !c.wide {
+		for _, b := range c.raw {
+			fn(uint16(b))
+		}
+		return
+	}
+	for i := 0; i+1 < len(c.raw); i += 2 {
+		fn(uint16(c.raw[i])<<8 | uint16(c.raw[i+1]))
+	}
 }
 
 // sameList reports whether two lists of changes are the same list of
@@ -402,13 +422,25 @@ func (d *Doc6) attrs6(g []byte, style *props6) attrs {
 	return p.attrs(d.opts != nil && d.opts.Spans)
 }
 
-// runCP returns the code page of text with the changes g, in a paragraph
-// whose style says style: that of its font's character set, the run's
-// own font over its character style's and its paragraph style's, or the
-// document's where the font names none.
-func (d *Doc6) runCP(g []byte, style *props6) int {
-	if !d.mixed {
-		return d.cp
+// coding6 is how the characters of a run are read: in a code page, or,
+// in a symbol font, as its codes.
+type coding6 struct {
+	cp  int
+	sym symbol.Font
+}
+
+// runCoding returns how text with the changes g is read, in a paragraph
+// whose style says style: by its font, the run's own over its character
+// style's and its paragraph style's, and in a wide file, where none of
+// them names one, the style sheet's standard font. A symbol font's codes
+// are read as Word 97 reads them (reader.symbolIn); other text is in the
+// code page of its font's character set, or the document's where the
+// font names none. (In a file of bytes, text whose run and styles name
+// no font stays in the document's code page: its characters of two
+// bytes are read in it.)
+func (d *Doc6) runCoding(g []byte, style *props6) coding6 {
+	if !d.mixed && !d.symbolic {
+		return coding6{cp: d.cp}
 	}
 	p := *style
 	walk6(g, func(op byte, arg []byte) {
@@ -420,10 +452,20 @@ func (d *Doc6) runCP(g []byte, style *props6) int {
 		}
 		p.apply(op, arg, style)
 	})
-	if p.hasFont && int(p.font) < len(d.fontCP) && d.fontCP[p.font] != 0 {
-		return d.fontCP[p.font]
+	c := coding6{cp: d.cp}
+	if !p.hasFont && d.wide && d.stdFont >= 0 {
+		p.font, p.hasFont = uint16(d.stdFont), true
 	}
-	return d.cp
+	if !p.hasFont {
+		return c
+	}
+	if int(p.font) < len(d.symbols) {
+		c.sym = d.symbols[p.font]
+	}
+	if int(p.font) < len(d.fontCP) && d.fontCP[p.font] != 0 {
+		c.cp = d.fontCP[p.font]
+	}
+	return c
 }
 
 // hidden6 reports whether text with the changes g is hidden.
@@ -443,15 +485,18 @@ func removed6(g []byte) bool {
 	return removed
 }
 
-// symbol6 gives the character a symbol (sprmCSymbol) stands for: a code
+// symbolChar6 gives the character a symbol (sprmCSymbol) stands for: a code
 // of a symbol font the library knows, or else the character in the
-// document's code page, as Word 97's are read.
-func (d *Doc6) symbol6(font uint16, char byte) string {
-	if int(font) < len(d.fonts) {
-		if f := symbol.ByName(d.fonts[font]); f != symbol.None {
+// document's code page, as Word 97's are read. A code the font has no
+// character for is U+FFFD, and counted.
+func (r *reader6) symbolChar6(font uint16, char byte) string {
+	d := r.d
+	if int(font) < len(d.symbols) {
+		if f := d.symbols[font]; f != symbol.None {
 			if r, ok := f.Rune(char); ok {
 				return string(r)
 			}
+			r.unmapped++
 			return string(utf8.RuneError)
 		}
 	}
@@ -473,31 +518,27 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	}
 	if !any {
 		var text string
-		if d.mixed && !d.wide && len(c.segs) > 0 {
-			// Each part in the code page of its font, parts in the same
-			// one together.
+		if (d.mixed || d.symbolic) && len(c.segs) > 0 {
+			// Each part as its font has it, parts read the same way
+			// together.
 			var b strings.Builder
-			from, cp := 0, d.runCP(c.segs[0].g, style)
+			from, enc := 0, d.runCoding(c.segs[0].g, style)
 			if c.segs[0].at > 0 {
-				cp = d.runCP(nil, style)
+				enc = d.runCoding(nil, style)
 			}
-			flush := func(to, next int) {
-				t, u := charset.DecodeCodePage(cp, c.raw[from:to])
-				b.WriteString(t)
-				r.undecodable(cp, u)
-				from, cp = to, next
+			flush := func(to int, next coding6) {
+				b.WriteString(r.decode(enc, c.raw[from:to]))
+				from, enc = to, next
 			}
 			for _, sg := range c.segs {
-				if next := d.runCP(sg.g, style); next != cp {
+				if next := d.runCoding(sg.g, style); next != enc {
 					flush(sg.at, next)
 				}
 			}
-			flush(len(c.raw), cp)
+			flush(len(c.raw), enc)
 			text = b.String()
 		} else {
-			var undecoded int
-			text, undecoded = d.decode6(c.raw)
-			r.undecodable(d.cp, undecoded)
+			text = r.decode(coding6{cp: d.cp}, c.raw)
 		}
 		text, removed := clean.String([]byte(text), clean.Prose)
 		r.removed += removed
@@ -512,7 +553,7 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 		char byte
 		ok   bool
 	}
-	part := func(from, to int, a attrs, sym sym6, cp int) {
+	part := func(from, to int, a attrs, sym sym6, enc coding6) {
 		if from >= to {
 			return
 		}
@@ -523,16 +564,14 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 		for from < to {
 			end := to
 			if sym.ok {
-				if k := bytes.IndexByte(c.raw[from:to], chSymbol); k >= 0 {
+				if k := indexChar(c.raw[from:to], c.wide, chSymbol); k >= 0 {
 					end = from + k
 				}
 			}
-			text, undecoded := d.decodeCP(cp, c.raw[from:end])
-			r.undecodable(cp, undecoded)
-			r.bt.AppendString(text, blocktext.Keep)
+			r.bt.AppendString(r.decode(enc, c.raw[from:end]), blocktext.Keep)
 			if end < to {
-				r.bt.AppendString(d.symbol6(sym.font, sym.char), blocktext.Keep)
-				end++
+				r.bt.AppendString(r.symbolChar6(sym.font, sym.char), blocktext.Keep)
+				end += unitWidth(c.wide)
 			}
 			from = end
 		}
@@ -542,42 +581,167 @@ func (r *reader6) text6(c *chars6, style *props6) (text string, spans []gofastco
 	}
 	// Parts of which the same is said are decoded together: a character
 	// of two bytes is not parted where only other properties change.
-	from, was, wasSym, wasCP := 0, attrs{}, sym6{}, d.cp
+	from, was, wasSym, wasEnc := 0, attrs{}, sym6{}, coding6{cp: d.cp}
 	for i, s := range c.segs {
 		a := d.attrs6(s.g, style)
-		cp := d.runCP(s.g, style)
+		enc := d.runCoding(s.g, style)
 		if links {
 			a.href = s.href // a link is a span where spans are asked for, as in Word 97
 		}
 		var sy sym6
 		sy.font, sy.char, sy.ok = symbol6(s.g)
 		if i == 0 {
-			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans), sym6{}, d.runCP(nil, style)) // text before the first part: the style's
-			from, was, wasSym, wasCP = s.at, a, sy, cp
+			part(0, s.at, style.attrs(d.opts != nil && d.opts.Spans), sym6{}, d.runCoding(nil, style)) // text before the first part: the style's
+			from, was, wasSym, wasEnc = s.at, a, sy, enc
 			continue
 		}
-		if a != was || sy != wasSym || cp != wasCP {
-			part(from, s.at, was, wasSym, wasCP)
-			from, was, wasSym, wasCP = s.at, a, sy, cp
+		if a != was || sy != wasSym || enc != wasEnc {
+			part(from, s.at, was, wasSym, wasEnc)
+			from, was, wasSym, wasEnc = s.at, a, sy, enc
 		}
 	}
-	part(from, len(c.raw), was, wasSym, wasCP)
+	part(from, len(c.raw), was, wasSym, wasEnc)
 	text, spans, display = r.bt.Finish()
 	r.removed += r.bt.Removed - before
 	return text, spans, display
 }
 
-// decode6 decodes text gathered by story: in the document's code page, or
-// in a wide file, where it was gathered as UTF-8, as it is.
-func (d *Doc6) decode6(raw []byte) (string, int) {
-	return d.decodeCP(d.cp, raw)
+// unitWidth is the bytes of a character gathered (chars6).
+func unitWidth(wide bool) int {
+	if wide {
+		return 2
+	}
+	return 1
 }
 
-// decodeCP decodes text gathered by story in the code page cp, or in a
-// wide file, where it was gathered as UTF-8, as it is.
-func (d *Doc6) decodeCP(cp int, raw []byte) (string, int) {
-	if d.wide {
-		return string(raw), 0
+// indexChar returns where the first character ch of text gathered is,
+// in bytes, or -1.
+func indexChar(raw []byte, wide bool, ch byte) int {
+	if !wide {
+		return bytes.IndexByte(raw, ch)
 	}
-	return charset.DecodeCodePage(cp, raw)
+	for i := 0; i+1 < len(raw); i += 2 {
+		if raw[i] == 0 && raw[i+1] == ch {
+			return i
+		}
+	}
+	return -1
+}
+
+// hyphens6 gives the marks of a hyphen that does not break (0x1E) and of
+// an optional one (0x1F) the characters Word 97's are read as.
+var hyphens6 = strings.NewReplacer("\x1e", "\u2011", "\x1f", "\u00ad")
+
+// decode decodes text gathered by story, read as enc says, and counts
+// the characters that are not decoded: in a code page, those it does not
+// define (undecodable); in a symbol font, the codes it has no character
+// for (unmapped), which are U+FFFD. The marks of hyphens are the
+// characters Word 97's are read as (hyphens6). In a wide file, each unit
+// is decoded alone (unit6): one below 0x100 is its byte, in the
+// run's code page or symbol font; one past 0xFF its two bytes, the high
+// first, in the run's code page where that has characters of two bytes,
+// and otherwise in the document's (a run in a Western font that holds
+// such a character); and a unit whose high byte is 0x10, its low byte in
+// code page 1252 (see wide10).
+func (r *reader6) decode(enc coding6, raw []byte) string {
+	return r.d.decodeWith(enc, raw, func(cp int) { r.undecodable(cp, 1) }, func() { r.unmapped++ })
+}
+
+// decodeWith decodes as decode does, calling bad for each character of
+// the code page cp it does not define and unmapped for each code of a
+// symbol font that has no character, where they are not nil.
+func (d *Doc6) decodeWith(enc coding6, raw []byte, bad func(cp int), unmapped func()) string {
+	if !d.wide && enc.sym == symbol.None {
+		text, undecoded := charset.DecodeCodePage(enc.cp, raw)
+		for ; undecoded > 0 && bad != nil; undecoded-- {
+			bad(enc.cp)
+		}
+		if strings.ContainsAny(text, "\x1e\x1f") {
+			text = hyphens6.Replace(text)
+		}
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	var p charset.PageDecoder
+	cp := enc.cp // the code page of the character being decoded
+	emit := func(r rune, ok bool) {
+		if !ok && bad != nil {
+			bad(cp)
+		}
+		b.WriteRune(r)
+	}
+	one := func(u uint16) {
+		cp = enc.cp
+		switch {
+		case u == chNBHyphen:
+			b.WriteRune(0x2011)
+		case u == chOptional:
+			b.WriteRune(0x00AD)
+		case enc.sym != symbol.None && u >= 0x20 && u <= 0xFF:
+			// A code of a symbol font.
+			if ch, ok := enc.sym.Rune(byte(u)); ok {
+				b.WriteRune(ch)
+			} else {
+				if unmapped != nil {
+					unmapped()
+				}
+				b.WriteRune(utf8.RuneError)
+			}
+		case u < utf8.RuneSelf:
+			b.WriteByte(byte(u))
+		case u>>8 == wide10:
+			cp = 1252
+			p.Byte(cp, byte(u), emit)
+			p.Flush(emit)
+		case u > 0xFF:
+			if !doubleByte(cp) {
+				cp = d.cp
+			}
+			p.Byte(cp, byte(u>>8), emit)
+			p.Byte(cp, byte(u), emit)
+			p.Flush(emit) // a byte that begins a character of two is not one
+		default:
+			p.Byte(cp, byte(u), emit)
+			p.Flush(emit)
+		}
+	}
+	if d.wide {
+		for i := 0; i+1 < len(raw); i += 2 {
+			one(uint16(raw[i])<<8 | uint16(raw[i+1]))
+		}
+	} else {
+		for _, c := range raw {
+			one(uint16(c))
+		}
+	}
+	return b.String()
+}
+
+// wide10 is the high byte of the units of a wide file seen to stand for a
+// character of code page 1252 by their low byte, in a run whose code page
+// is another: the files of Word 95 of the corpus that have them (a
+// Chinese and a Traditional Chinese one) hold “ ” and ’ as 0x1093,
+// 0x1094 and 0x1092 among text of two bytes to a character, in runs of
+// the same font as that text, and LibreOffice shows them so. It is a rule
+// seen in files, which no public specification states.
+const wide10 = 0x10
+
+// doubleByte reports whether a code page has characters of two bytes.
+func doubleByte(cp int) bool {
+	switch cp {
+	case 932, 936, 949, 950:
+		return true
+	}
+	return false
+}
+
+// decodeCode decodes the code of a field, gathered as bytes in the
+// document's code page, or in a wide file as UTF-8 (field6).
+func (d *Doc6) decodeCode(raw []byte) string {
+	if d.wide {
+		return string(raw)
+	}
+	text, _ := charset.DecodeCodePage(d.cp, raw)
+	return text
 }

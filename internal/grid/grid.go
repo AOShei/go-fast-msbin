@@ -73,6 +73,22 @@ type Sheet struct {
 	// they do.
 	Split int
 	Cut   string
+	// Twice counts the cells left out because a cell before them in
+	// the order they were read is at the same place (Order).
+	Twice int
+}
+
+// Blanks gives, with Details, the entries of cells that show nothing:
+// cells with no text, and so not among Cells, that hold something
+// besides (a formula, a stored value). A table gives those inside its
+// rectangle, each once; those that no table takes in make tables of
+// their own, of empty cells, by the rule the other cells do (Regions).
+type Blanks interface {
+	// BlankDetails appends the entries of such cells in the rectangle r
+	// that no table has given, placed from r's first row and column, in
+	// reading order, and returns what they take from the text budget.
+	// place marks them given.
+	BlankDetails(dst []gofastcore.CellDetail, r Rect, place bool) ([]gofastcore.CellDetail, int64)
 }
 
 func (sh *Sheet) cellDetail(c *Cell, row, col int) (gofastcore.CellDetail, bool) {
@@ -142,11 +158,12 @@ type Placed struct {
 type builder struct {
 	sh    *Sheet
 	out   []Placed
-	owner []int32 // for each cell, the table it went into plus one; kept only if the sheet has merged cells
-	rects []Rect  // the rectangle of each table
-	occ   []bool  // scratch: which columns of a piece are occupied
-	ids   []int32 // scratch: the column group of each column
-	full  bool    // the text budget ran out: no more tables are written
+	owner []int32                 // for each cell, the table it went into plus one; kept only if the sheet has merged cells
+	rects []Rect                  // the rectangle of each table
+	occ   []bool                  // scratch: which columns of a piece are occupied
+	ids   []int32                 // scratch: the column group of each column
+	full  bool                    // the text budget ran out: no more tables are written
+	blank []gofastcore.CellDetail // scratch: the entries of cells that show nothing (Blanks)
 }
 
 // Regions returns the sheet's cells as table blocks.
@@ -226,8 +243,51 @@ func (sh *Sheet) Regions(declared []Declared) []Placed {
 			}
 		}
 	}
+	if blanks, ok := sh.Details.(Blanks); ok {
+		b.lone(blanks)
+	}
 	b.merges()
 	return b.out
+}
+
+// lone gives the cells that show nothing whose entries no table took in
+// as tables of their own, of empty cells with those entries, so that the
+// entries are not lost: they make regions among themselves by the rule
+// the other cells do, apart from those cells, so that the other tables
+// are as they would be without them.
+func (b *builder) lone(blanks Blanks) {
+	if b.full {
+		return
+	}
+	all := Rect{R0: 0, C0: 0, R1: math.MaxInt32, C1: MaxCols}
+	b.blank, _ = blanks.BlankDetails(b.blank[:0], all, false)
+	if len(b.blank) == 0 {
+		return
+	}
+	cells := make([]Cell, len(b.blank))
+	for i, d := range b.blank {
+		cells[i] = Cell{Row: int32(d.Row), Col: int32(d.Col)}
+	}
+	sub := &Sheet{Cells: cells, HiddenRows: b.sh.HiddenRows, HiddenCols: b.sh.HiddenCols, Room: b.sh.Room, Details: blanksOnly{blanks}, Cut: b.sh.Cut}
+	out := sub.Regions(nil)
+	for i := range out {
+		out[i].Seq = len(b.out)
+		b.out = append(b.out, out[i])
+	}
+	b.sh.Split += sub.Split
+	if sub.Cut != "" {
+		b.full = true
+		b.sh.Cut = sub.Cut
+	}
+}
+
+// blanksOnly gives the entries of cells that show nothing and no other:
+// the cells of lone's regions have no text, and an entry of their own
+// (a link) would be another for the same cell.
+type blanksOnly struct{ Blanks }
+
+func (blanksOnly) Detail(*Cell, int, int) (gofastcore.CellDetail, bool) {
+	return gofastcore.CellDetail{}, false
 }
 
 // cut divides a group along its empty rows, and each piece along its
@@ -335,6 +395,7 @@ func (b *builder) table(g group, at *Rect, headerRows int, name, role string) bo
 	// Most sheets have no cell with an entry of its own, and asking for
 	// each cell's costs more than placing it.
 	detailed := b.sh.Details != nil
+	blanks, _ := b.sh.Details.(Blanks)
 	// What the block takes from the text budget: BlockCost, then row by
 	// row CellCost for each of its cells, filled or not, and the text of
 	// its cells. Where there is no room for all of its rows, the rows that
@@ -354,6 +415,12 @@ func (b *builder) table(g group, at *Rect, headerRows int, name, role string) bo
 						}
 					}
 				}
+			}
+			if blanks != nil {
+				var bytes int64
+				b.blank, bytes = blanks.BlankDetails(b.blank[:0], Rect{R0: row, R1: row, C0: r.C0, C1: r.C1}, false)
+				cost += bytes
+				details += len(b.blank)
 			}
 			if !b.sh.Room.Take(int(min(cost, math.MaxInt32))) {
 				break
@@ -402,6 +469,19 @@ func (b *builder) table(g group, at *Rect, headerRows int, name, role string) bo
 		}
 		if c.Hidden != 0 {
 			marks.add(t, int(c.Row-part.R0), int(c.Col-part.C0), c.Hidden)
+		}
+	}
+	if blanks != nil {
+		// The entries of the cells that show nothing, among the others in
+		// reading order.
+		had := len(t.Cells)
+		if t.Cells, _ = blanks.BlankDetails(t.Cells, part, true); len(t.Cells) > had {
+			slices.SortStableFunc(t.Cells, func(x, y gofastcore.CellDetail) int {
+				if x.Row != y.Row {
+					return x.Row - y.Row
+				}
+				return x.Col - y.Col
+			})
 		}
 	}
 	block := gofastcore.Block{Kind: gofastcore.KindTable, Table: t}
@@ -577,6 +657,7 @@ func (sh *Sheet) Order() {
 	kept := sh.Cells[:0]
 	for i := range sh.Cells {
 		if n := len(kept); n > 0 && kept[n-1].Row == sh.Cells[i].Row && kept[n-1].Col == sh.Cells[i].Col {
+			sh.Twice++
 			continue
 		}
 		kept = append(kept, sh.Cells[i])

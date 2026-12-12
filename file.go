@@ -697,8 +697,7 @@ func (f *File) tree(ctx context.Context) (_ context.Context, done func()) {
 // parts find out nothing, and of those nothing is kept: what a File holds
 // on to does not grow with the parts read.
 func (f *File) record(index int, t *unit.Tally) {
-	empty := len(t.Unread) == 0 && len(t.Damaged) == 0 && t.External == 0 && t.Programs == 0 && !t.Macros && !t.Limited &&
-		len(t.Warnings) == 0 && len(t.Active) == 0
+	empty := t.Empty()
 	f.mu.Lock()
 	if empty {
 		delete(f.tallies, index)
@@ -900,13 +899,33 @@ func (f *File) selection() (selected []int, asked int, err error) {
 		}
 	}
 	if len(selected) == 0 {
-		return nil, 0, fmt.Errorf("gofastmsbin: the %s has %d %s, numbered from 1: %w", f.kind(), f.parts, f.noun, gofastcore.ErrNoPartsSelected)
+		return nil, 0, fmt.Errorf("gofastmsbin: the %s has %s, numbered from 1: %w", f.kind(), f.counted(false), gofastcore.ErrNoPartsSelected)
 	}
 	asked = len(selected)
 	if limit := f.opts.Limits.MaxParts; limit > 0 && asked > limit {
 		selected = selected[:limit]
 	}
 	return selected, asked, nil
+}
+
+// counted says how many parts the document has: its sheets, slides or
+// parts, one or many, and where stored says the stored part is counted
+// (a part that File.Part reads by its number, after the others; a range
+// of parts never selects it), that part with its number.
+func (f *File) counted(stored bool) string {
+	n, has := f.parts, f.stored >= 0 && f.stored < f.parts
+	if has {
+		n--
+	}
+	noun := f.noun
+	if n == 1 {
+		noun = strings.TrimSuffix(noun, "s")
+	}
+	s := strconv.Itoa(n) + " " + noun
+	if stored && has {
+		s += " and a stored part (" + strconv.Itoa(f.stored+1) + ")"
+	}
+	return s
 }
 
 // kind names the kind of document.
@@ -1254,7 +1273,7 @@ func (f *File) Part(ctx context.Context, number int) (gofastcore.Part, error) {
 	ctx, done := f.tree(ctx)
 	defer done()
 	if number < 1 || number > f.parts {
-		return gofastcore.Part{}, fmt.Errorf("gofastmsbin: part %d: the %s has %d %s, numbered from 1: %w", number, f.kind(), f.parts, f.noun, gofastcore.ErrNoPartsSelected)
+		return gofastcore.Part{}, fmt.Errorf("gofastmsbin: part %d: the %s has %s, numbered from 1: %w", number, f.kind(), f.counted(true), gofastcore.ErrNoPartsSelected)
 	}
 	if err := ctx.Err(); err != nil {
 		return gofastcore.Part{}, err

@@ -181,9 +181,10 @@ func TestDropDownLists(tt *testing.T) {
 }
 
 // A cell has only its own formula: one whose formula's result is the
-// empty string is not given, and its formula goes with it, not to the
-// cell read next. A cell whose format shows nothing is given, hidden,
-// with its formula, and the cell after it has none.
+// empty string shows nothing and keeps its formula (its entry, with
+// Options.Cells), which does not go to the cell read next. A cell whose
+// format shows nothing is given, hidden, with its formula, and the cell
+// after it has none.
 func TestFormulaOfItsOwnCell(tt *testing.T) {
 	data := book(nil, t.Sheet{Name: "Data", Records: [][]byte{
 		t.FormulaString(0, 0, xfGeneral, ""), t.Number(0, 1, xfGeneral, 5),
@@ -193,7 +194,7 @@ func TestFormulaOfItsOwnCell(tt *testing.T) {
 	doc := mustExtract(tt, data, &gofastcore.Options{Cells: true})
 	got := formulas(&doc.Parts[0])
 	// Each formula is "1", as msbintest writes it.
-	if len(got) != 2 || got["A2"] != "1" || got["A3"] != "1" {
-		tt.Errorf("formulas %v, want A2's and A3's", got)
+	if len(got) != 3 || got["A1"] != "1" || got["A2"] != "1" || got["A3"] != "1" {
+		tt.Errorf("formulas %v, want A1's, A2's and A3's", got)
 	}
 }

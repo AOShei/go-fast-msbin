@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -73,6 +74,48 @@ type field struct {
 	// (hasFF), named by a character 0x01 of its code.
 	ffdata uint32
 	hasFF  bool
+	high   rune // the first half of a surrogate pair of its code
+}
+
+// addCode adds a character to the field's code: every character, a pair
+// of surrogates as the one it stands for, as a paragraph's text keeps
+// them (reader.put); a half of a pair alone is U+FFFD. A code is cut at
+// maxFieldCode bytes.
+func (f *field) addCode(u rune, lost *warn.Lost) {
+	switch {
+	case u >= 0xD800 && u < 0xDC00:
+		f.flushHigh(lost)
+		f.high = u
+		return
+	case u >= 0xDC00 && u < 0xE000:
+		if f.high == 0 {
+			u = utf8.RuneError
+		} else {
+			u = utf16.DecodeRune(f.high, u)
+			f.high = 0
+		}
+	default:
+		f.flushHigh(lost)
+	}
+	f.put(u, lost)
+}
+
+// flushHigh gives the first half of a surrogate pair that no second half
+// followed as U+FFFD.
+func (f *field) flushHigh(lost *warn.Lost) {
+	if f.high != 0 {
+		f.high = 0
+		f.put(utf8.RuneError, lost)
+	}
+}
+
+func (f *field) put(u rune, lost *warn.Lost) {
+	if len(f.code) < maxFieldCode {
+		f.code = utf8.AppendRune(f.code, u)
+	} else if len(f.code) == maxFieldCode {
+		lost.Add(warn.CapFieldCode, 1)
+		f.code = append(f.code, ' ')
+	}
 }
 
 // Bounds on fields.
@@ -93,6 +136,36 @@ type deletion struct {
 	open bool
 	by   uint16
 	when uint32
+	high rune // the first half of a surrogate pair
+}
+
+// put adds a character to the text removed: a pair of surrogates as the
+// one character it stands for, and a half of a pair alone as U+FFFD, as
+// the text of a paragraph (reader.put).
+func (d *deletion) put(u rune) {
+	switch {
+	case u >= 0xD800 && u < 0xDC00:
+		d.flushHigh()
+		d.high = u
+		return
+	case u >= 0xDC00 && u < 0xE000:
+		if d.high == 0 {
+			u = utf8.RuneError
+		} else {
+			u = utf16.DecodeRune(d.high, u)
+			d.high = 0
+		}
+	default:
+		d.flushHigh()
+	}
+	d.text = utf8.AppendRune(d.text, u)
+}
+
+func (d *deletion) flushHigh() {
+	if d.high != 0 {
+		d.high = 0
+		d.text = utf8.AppendRune(d.text, utf8.RuneError)
+	}
 }
 
 // attr says what the characters that follow are.
@@ -109,6 +182,7 @@ func (d *deletion) attr(a attrs) {
 
 // close gives bt the text read and ends the span that is open.
 func (d *deletion) close() {
+	d.flushHigh()
 	if len(d.text) > 0 {
 		d.bt.Append(d.text, blocktext.Keep)
 		d.text = d.text[:0]
@@ -236,8 +310,40 @@ func (r *reader) body() []gofastcore.Block {
 			}
 			out = append(out, blocks...)
 		}
+		r.unanchoredHeaderBoxes()
 	}
 	return append(out, footers...)
+}
+
+// unanchoredHeaderBoxes counts the text boxes of the headers' story that
+// no shape of a header or footer given holds and that have text: what
+// story they are in is known, not which header or footer, or which
+// section's, and they are not given (unit.UnreadHeaderTextBoxes). Each
+// is read to know whether it has text, by a reader of its own that takes
+// nothing of the text's budget.
+func (r *reader) unanchoredHeaderBoxes() {
+	dr := r.d.drawing
+	n := 0
+	for i := 0; i+1 < len(dr.hdrBoxes) && i < maxShapes && r.ctx.Err() == nil; i++ {
+		lo, hi, ok := r.d.boxStory(i, true)
+		if r.hdrBoxDone[i] || !ok {
+			continue
+		}
+		// A root of its own: what it finds is not the document's.
+		c := &reader{d: r.d, ctx: r.ctx, papx: r.papx, chpx: r.chpx, num: &numbering.Counter{}}
+		for _, b := range c.story(lo, hi) {
+			if b.Text != "" || b.Table != nil {
+				n++
+				break
+			}
+		}
+	}
+	if n > 0 {
+		if r.unread == nil {
+			r.unread = map[string]int{}
+		}
+		r.unread[unit.UnreadHeaderTextBoxes] += n
+	}
 }
 
 // child returns a reader for a story inside the one r reads: a note's
@@ -886,13 +992,8 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 					// stream.
 					f.ffdata, f.hasFF = c.pic, true
 				}
-				if u >= 0x20 && !c.spec && u < 0xD800 {
-					if len(f.code) < maxFieldCode {
-						f.code = utf8.AppendRune(f.code, u)
-					} else if len(f.code) == maxFieldCode {
-						r.lost.Add(warn.CapFieldCode, 1)
-						f.code = append(f.code, ' ')
-					}
+				if u >= 0x20 && !c.spec {
+					f.addCode(u, &r.lost)
 				}
 				continue
 			}
@@ -908,6 +1009,13 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 			// symbol font; the others stand for what is read elsewhere (a
 			// note, a picture, an object) or for nothing that is text.
 			switch {
+			case u == chSymbol && c.sym && c.del:
+				// A symbol a tracked change removed: with the text removed.
+				d := r.deletion(c)
+				d.attr(a)
+				if ch, ok := r.symbolRune(c.symFont, rune(c.symChar)); ok {
+					d.put(ch)
+				}
 			case u == chSymbol && c.sym:
 				r.attr(a)
 				r.symbol(c.symFont, rune(c.symChar))
@@ -930,20 +1038,22 @@ func (r *reader) run(cp, end int64, p *piece, c *chp) {
 		}
 		if c.del {
 			// Text a tracked change removed: given beside the paragraph,
-			// not in it.
-			if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen {
-				r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen})
-				r.dels[len(r.dels)-1].bt.Flags = clean.Ligatures
-			}
-			d := &r.dels[len(r.dels)-1]
+			// not in it, its characters as the paragraph's are read.
+			d := r.deletion(c)
 			d.attr(a)
 			switch {
 			case u == chTab:
-				d.text = append(d.text, '\t')
+				d.put('\t')
 			case u == chLine:
-				d.text = append(d.text, '\n')
-			case u >= 0x20 && (u < 0xD800 || u >= 0xE000):
-				d.text = utf8.AppendRune(d.text, u)
+				d.put('\n')
+			case u == chNBHyphen:
+				d.put(0x2011)
+			case u == chOptional:
+				d.put(0x00AD)
+			case u >= 0x20 && font != symbol.None:
+				d.put(r.symbolCode(font, u))
+			case u >= 0x20:
+				d.put(u)
 			}
 			continue
 		}
@@ -1127,39 +1237,58 @@ type equation struct {
 
 // symbol appends a character of the symbol font with the given number.
 func (r *reader) symbol(fontNumber uint16, code rune) {
+	if ch, ok := r.symbolRune(fontNumber, code); ok {
+		r.put(ch)
+	}
+}
+
+// symbolRune returns the character a symbol (sprmCSymbol) stands for:
+// a code of the symbol font with the given number, or of a font that is
+// not one of the symbol fonts known here, whose character is as likely
+// a letter of it. ok is false where it is none.
+func (r *reader) symbolRune(fontNumber uint16, code rune) (rune, bool) {
 	font := symbol.None
 	if int(fontNumber) < len(r.d.symbols) {
 		font = r.d.symbols[fontNumber]
 	}
 	if font == symbol.None {
-		// A font that is not one of the symbol fonts known here: the
-		// character is as likely a letter of it.
 		if code >= 0xF000 && code <= 0xF0FF {
 			code -= 0xF000
 		}
-		if code >= 0x20 {
-			r.put(code)
-		}
-		return
+		return code, code >= 0x20
 	}
-	r.symbolIn(font, code)
+	return r.symbolCode(font, code), true
 }
 
 // symbolIn appends the character a code of a symbol font stands for.
 func (r *reader) symbolIn(font symbol.Font, code rune) {
+	r.put(r.symbolCode(font, code))
+}
+
+// symbolCode returns the character a code of a symbol font stands for,
+// U+FFFD, counted, where the font has none.
+func (r *reader) symbolCode(font symbol.Font, code rune) rune {
 	if code >= 0xF000 && code <= 0xF0FF {
 		code -= 0xF000
 	}
 	if code > 0xFF {
-		r.put(code) // not a code of the font: a character of its own
-		return
+		return code // not a code of the font: a character of its own
 	}
 	if ch, ok := font.Rune(byte(code)); ok {
-		r.put(ch)
-		return
+		return ch
 	}
 	r.unmapped++
-	r.put(0xFFFD)
+	return 0xFFFD
+}
+
+// deletion returns the text removed that characters with the properties
+// c are added to: the last, where the same change removed them.
+func (r *reader) deletion(c *chp) *deletion {
+	if n := len(r.dels); n == 0 || r.dels[n-1].by != c.delBy || r.dels[n-1].when != c.delWhen {
+		r.dels = append(r.dels, deletion{by: c.delBy, when: c.delWhen})
+		r.dels[len(r.dels)-1].bt.Flags = clean.Ligatures
+	}
+	return &r.dels[len(r.dels)-1]
 }
 
 // fieldRefers counts a field that has ended if it refers to a file

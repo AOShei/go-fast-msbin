@@ -665,6 +665,13 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 		tallies = append(tallies[:len(tallies):len(tallies)], &unit.Tally{Unread: map[string]int{unreadFormula: b.unreadNames}})
 	}
 	out = append(out, unit.Summarize(tallies, b.damaged)...)
+	twice := 0
+	for _, t := range tallies {
+		twice += t.Twice
+	}
+	if twice > 0 {
+		out = append(out, gofastcore.Warning{Code: gofastcore.WarnInputRepaired, Severity: gofastcore.SeverityWarning, Message: twiceMessage(twice)})
+	}
 	if b.undecoded > 0 {
 		out = append(out, gofastcore.Warning{Code: gofastcore.WarnTextUnmappedGlyphs, Severity: gofastcore.SeverityWarning,
 			Message: undecodedMessage(b.undecoded, cmp.Or(b.cpNamed, b.cp))})
@@ -674,6 +681,16 @@ func (b *Book) Summary(tallies []*unit.Tally) []gofastcore.Warning {
 			Message: strconv.Itoa(b.removed) + " in shared strings and sheet names"})
 	}
 	return out
+}
+
+// twiceMessage says how many records of cells were left out because
+// another record writes the same cell.
+func twiceMessage(n int) string {
+	head := "1 record of a cell is left out, as another record of its sheet writes the same cell"
+	if n != 1 {
+		head = strconv.Itoa(n) + " records of cells are left out, as other records of their sheets write the same cells"
+	}
+	return head + ": a cell is read from its first record that shows text, or its first record where none does"
 }
 
 // undecodedMessage says how many characters a code page did not give.

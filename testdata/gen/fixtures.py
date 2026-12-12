@@ -431,7 +431,7 @@ def a1(r, c):
     return f"{letters}{r + 1}"
 
 
-def expected_table(sh, rect, cells_opt, hidden_sheet):
+def expected_table(sh, rect, cells_opt, hidden_sheet, formulas=()):
     r0, c0, r1, c1 = rect
     grid = [["" for _ in range(c1 - c0 + 1)] for _ in range(r1 - r0 + 1)]
     details = []
@@ -443,6 +443,13 @@ def expected_table(sh, rect, cells_opt, hidden_sheet):
                 if cell.value is not None:
                     d["value"] = cell.value
                 details.append(d)
+    if cells_opt:
+        # A formula whose result is the empty string shows nothing, and
+        # keeps its formula and type: text.
+        for s, r, c, text in formulas:
+            if s == sh.name and r0 <= r <= r1 and c0 <= c <= c1:
+                details.append({"row": r - r0, "col": c - c0, "formula": text, "type": "text"})
+        details.sort(key=lambda d: (d["row"], d["col"]))
     table = {"rows": grid}
     merges = [{"row": m[0] - r0, "col": m[1] - c0, "row_span": m[2] - m[0] + 1, "col_span": m[3] - m[1] + 1}
               for m in sh.merges if r0 <= m[0] <= r1 and c0 <= m[1] <= c1]
@@ -487,7 +494,7 @@ def expected(book, filename, size, cells_opt):
         if sh.header and sh.header[1]:
             blocks.append({"kind": "header", "text": sh.header[1]})
         for rect in sh.tables:
-            blocks.append(expected_table(sh, rect, cells_opt, hidden))
+            blocks.append(expected_table(sh, rect, cells_opt, hidden, book.formulas))
         if sh.footer and sh.footer[1]:
             blocks.append({"kind": "footer", "text": sh.footer[1]})
         if hidden:

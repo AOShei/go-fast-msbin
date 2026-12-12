@@ -258,6 +258,7 @@ func (r *reader6) loc(cp, n int64) gofastcore.Location {
 func (r *reader6) merge(c *reader6) {
 	r.cut = r.cut || c.cut
 	r.undecoded += c.undecoded
+	r.unmapped += c.unmapped
 	for _, cp := range c.cps {
 		r.addCP(cp)
 	}

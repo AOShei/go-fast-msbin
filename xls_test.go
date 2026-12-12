@@ -1,7 +1,9 @@
 package gofastmsbin_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -592,5 +594,236 @@ func TestPivotTable(tt *testing.T) {
 	if pivot == nil || pivot.Loc.Range != "B3:C5" || pivot.Attrs[gofastcore.AttrName] != "PivotTable1" || pivot.Table.HeaderRows != 1 ||
 		pivot.Origin != gofastcore.OriginNative || !reflect.DeepEqual(pivot.Table.Rows, [][]string{{"3", "4"}, {"4", "5"}, {"5", "6"}}) {
 		tt.Errorf("%+v", pivot)
+	}
+}
+
+// The error for a range of parts that selects none counts the sheets,
+// not the stored part a range never selects, and says "1 sheet" for one;
+// File.Part, which reads the stored part by its number, names it.
+func TestPartsErrorCounts(tt *testing.T) {
+	props := t.PropertyStream(t.Section{Format: t.FmtUser, CodePage: 1252, Props: []t.Prop{{ID: 2, Name: "p", Value: int32(1)}}})
+	data := cfbtest.Compound(map[string][]byte{
+		"Workbook":                       t.Workbook(styles, t.Sheet{Name: "S", Records: [][]byte{t.Label(0, 0, xfGeneral, "a")}}),
+		"\x05DocumentSummaryInformation": props,
+	})
+	_, err := gofastmsbin.Extract(context.Background(), bytes.NewReader(data), int64(len(data)), &gofastcore.Options{Parts: gofastcore.PartRange{First: 2, Last: 2}})
+	if !errors.Is(err, gofastcore.ErrNoPartsSelected) || !strings.Contains(err.Error(), "the workbook has 1 sheet, numbered from 1") {
+		tt.Errorf("range: %v", err)
+	}
+	f, err := gofastmsbin.OpenBytes(data, nil)
+	if err != nil {
+		tt.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Part(context.Background(), 3); err == nil || !strings.Contains(err.Error(), "the workbook has 1 sheet and a stored part (2), numbered from 1") {
+		tt.Errorf("Part: %v", err)
+	}
+}
+
+// With Options.Cells, a cell that shows nothing keeps what it holds: a
+// number its format shows as nothing its type and value, a formula whose
+// result is the empty string (stored as such, or as a string that
+// follows) its formula and type. The text the cell shows stays empty,
+// and the tables are as without the option; such a cell outside every
+// table is a table of its own, of one empty cell, in reading order.
+func TestCellDetailsOfCellsThatShowNothing(tt *testing.T) {
+	data := book(nil, t.Sheet{Name: "S", Records: [][]byte{
+		t.Label(0, 0, xfGeneral, "a"), t.Label(0, 1, xfGeneral, "b"), t.Label(0, 2, xfGeneral, "c"),
+		t.Label(1, 0, xfGeneral, "d"), t.Number(1, 1, xfNothing, 0), t.Label(1, 2, xfGeneral, "f"),
+		t.FormulaEmpty(2, 0, xfGeneral), t.FormulaString(2, 1, xfGeneral, ""), t.Label(2, 2, xfGeneral, "i"),
+		t.FormulaEmpty(5, 0, xfGeneral),
+	}})
+	for _, cells := range []bool{false, true} {
+		doc := mustExtract(tt, data, &gofastcore.Options{Cells: cells})
+		var tables, got []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Table == nil {
+				continue
+			}
+			tables = append(tables, fmt.Sprintf("%s %s %q", b.Loc.Range, b.Origin, b.Table.Rows))
+			for _, d := range b.Table.Cells {
+				got = append(got, fmt.Sprintf("%s %d,%d formula=%q type=%s value=%q", b.Loc.Range, d.Row, d.Col, d.Formula, d.Type, d.Value))
+			}
+		}
+		want := []string{`A1:C3 inferred [["a" "b" "c"] ["d" "" "f"] ["" "" "i"]]`}
+		var details []string
+		if cells {
+			want = append(want, `A6:A6 inferred [[""]]`)
+			details = []string{`A1:C3 1,1 formula="" type=number value="0"`, `A1:C3 2,0 formula="1" type=text value=""`,
+				`A1:C3 2,1 formula="1" type=text value=""`, `A6:A6 0,0 formula="1" type=text value=""`}
+		}
+		if strings.Join(tables, "\n") != strings.Join(want, "\n") {
+			tt.Errorf("cells %v: tables\n%s\nwant\n%s", cells, strings.Join(tables, "\n"), strings.Join(want, "\n"))
+		}
+		if strings.Join(got, "\n") != strings.Join(details, "\n") {
+			tt.Errorf("cells %v: details\n%s\nwant\n%s", cells, strings.Join(got, "\n"), strings.Join(details, "\n"))
+		}
+		if _, ok := warning(doc.Warnings, gofastcore.WarnInputUnreadContent); ok {
+			tt.Errorf("cells %v: warnings %+v", cells, doc.Warnings)
+		}
+	}
+}
+
+// A cell that shows nothing given as a table of its own is declared
+// hidden in a hidden row, as any table's cells are, and takes from the
+// text budget: past it, the sheet is cut off and limit.exceeded says so.
+func TestLoneCellThatShowsNothing(tt *testing.T) {
+	data := book(nil, t.Sheet{Name: "S", Records: [][]byte{t.Row(3, true), t.FormulaEmpty(3, 1, xfGeneral)}})
+	doc := mustExtract(tt, data, &gofastcore.Options{Cells: true})
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Table != nil {
+			got = append(got, fmt.Sprintf("%s %s %q %+v %+v", b.Loc.Range, b.Display, b.Table.Rows, b.Table.Display, b.Table.Cells))
+		}
+	}
+	want := `B4:B4 hidden [[""]] [{Row:0 Col:0 RowSpan:1 ColSpan:1 Display:hidden}] [{Row:0 Col:0 Href: Formula:1 Type:text Value:}]`
+	if strings.Join(got, "\n") != want {
+		tt.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), want)
+	}
+	doc = mustExtract(tt, data, &gofastcore.Options{Cells: true, Limits: gofastcore.Limits{MaxTextBytes: 1}})
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Table != nil {
+			tt.Errorf("a table past the budget: %+v", b)
+		}
+	}
+	if _, ok := warning(doc.Parts[0].Warnings, gofastcore.WarnLimitExceeded); !ok {
+		tt.Errorf("no limit.exceeded: %+v / %+v", doc.Parts[0].Warnings, doc.Warnings)
+	}
+}
+
+// A cell that shows nothing and a cell with text at one place (two
+// records for one cell, in either order): the cell with text is given,
+// as without Options.Cells, and the place has one entry at most.
+func TestCellThatShowsNothingAndTextAtOnePlace(tt *testing.T) {
+	for _, recs := range [][][]byte{
+		{t.FormulaEmpty(0, 0, xfGeneral), t.Label(0, 0, xfGeneral, "a"), t.Label(0, 1, xfGeneral, "b")},
+		{t.Label(0, 0, xfGeneral, "a"), t.FormulaEmpty(0, 0, xfGeneral), t.Label(0, 1, xfGeneral, "b")},
+	} {
+		doc := mustExtract(tt, book(nil, t.Sheet{Name: "S", Records: recs}), &gofastcore.Options{Cells: true})
+		var got []string
+		for _, b := range doc.Parts[0].Blocks {
+			if b.Table != nil {
+				got = append(got, fmt.Sprintf("%s %q %d", b.Loc.Range, b.Table.Rows, len(b.Table.Cells)))
+			}
+		}
+		if want := `A1:B1 [["a" "b"]] 0`; strings.Join(got, "\n") != want {
+			tt.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// A cell that more than one record writes is read from its first record
+// that shows text, or its first record where none does, with that
+// record's entry (Options.Cells); the records left out are counted in
+// input.repaired, the same with or without Options.Cells.
+func TestCellWrittenTwice(tt *testing.T) {
+	cases := []struct {
+		name  string
+		recs  [][]byte
+		text  string // A1's text
+		entry string // A1's entry with Options.Cells, "" for none
+		left  int    // records left out
+	}{
+		{"two texts", [][]byte{t.Label(0, 0, xfGeneral, "a"), t.Label(0, 0, xfGeneral, "b")}, "a", "", 1},
+		{"text, number", [][]byte{t.Label(0, 0, xfGeneral, "a"), t.Number(0, 0, xfGeneral, 5)}, "a", "", 1},
+		{"number, text", [][]byte{t.Number(0, 0, xfTwo, 5), t.Label(0, 0, xfGeneral, "a")}, "5.00", "number 5", 1},
+		{"shows nothing, text", [][]byte{t.FormulaEmpty(0, 0, xfGeneral), t.Label(0, 0, xfGeneral, "a")}, "a", "", 1},
+		{"text, shows nothing", [][]byte{t.Label(0, 0, xfGeneral, "a"), t.FormulaEmpty(0, 0, xfGeneral)}, "a", "", 1},
+		{"nothing twice", [][]byte{t.Number(0, 0, xfNothing, 0), t.FormulaEmpty(0, 0, xfGeneral)}, "", "number 0", 1},
+		{"three", [][]byte{t.Label(0, 0, xfGeneral, "a"), t.Label(0, 0, xfGeneral, "b"), t.FormulaEmpty(0, 0, xfGeneral)}, "a", "", 2},
+		{"once each", [][]byte{t.Label(0, 0, xfGeneral, "a"), t.FormulaEmpty(1, 0, xfGeneral)}, "a", "", 0},
+	}
+	for _, c := range cases {
+		for _, cells := range []bool{false, true} {
+			recs := append(append([][]byte(nil), c.recs...), t.Label(0, 1, xfGeneral, "z"))
+			doc := mustExtract(tt, book(nil, t.Sheet{Name: "S", Records: recs}), &gofastcore.Options{Cells: cells})
+			text, entry := "", ""
+			for _, b := range doc.Parts[0].Blocks {
+				if b.Table == nil || !strings.HasPrefix(b.Loc.Range, "A1:") {
+					continue
+				}
+				text = b.Table.Rows[0][0]
+				for _, d := range b.Table.Cells {
+					if d.Row == 0 && d.Col == 0 {
+						entry = strings.TrimSpace(fmt.Sprintf("%s %s", d.Type, d.Value))
+						if d.Value == "" && d.Type == gofastcore.CellNumber {
+							entry = "number " + text
+						}
+					}
+				}
+			}
+			want := ""
+			if cells {
+				want = c.entry
+			}
+			if text != c.text || entry != want {
+				tt.Errorf("%s, cells %v: A1 %q, entry %q; want %q, %q", c.name, cells, text, entry, c.text, want)
+			}
+			w, ok := warning(doc.Warnings, gofastcore.WarnInputRepaired)
+			switch {
+			case c.left == 0 && ok:
+				tt.Errorf("%s, cells %v: %+v", c.name, cells, w)
+			case c.left > 0 && (!ok || !strings.HasPrefix(w.Message, fmt.Sprintf("%d record", c.left))):
+				tt.Errorf("%s, cells %v: warnings %+v", c.name, cells, doc.Warnings)
+			}
+		}
+	}
+}
+
+// Cells that show nothing outside every table make tables of their own
+// by the rule the other cells do, apart from those cells: side by side
+// or one under another, one table; past an empty row, another. The table
+// of cells with text keeps its shape.
+func TestCellsThatShowNothingMakeTables(tt *testing.T) {
+	data := book(nil, t.Sheet{Name: "S", Records: [][]byte{
+		t.Label(0, 0, xfGeneral, "a"), t.Label(0, 1, xfGeneral, "b"),
+		t.FormulaEmpty(1, 2, xfGeneral), // beside the table's rows, below them: not in it
+		t.FormulaEmpty(5, 0, xfGeneral), t.FormulaEmpty(5, 1, xfGeneral), t.FormulaEmpty(6, 0, xfGeneral),
+		t.FormulaEmpty(9, 3, xfGeneral),
+	}})
+	doc := mustExtract(tt, data, &gofastcore.Options{Cells: true})
+	var got []string
+	for _, b := range doc.Parts[0].Blocks {
+		if b.Table != nil {
+			got = append(got, fmt.Sprintf("%s %q %d", b.Loc.Range, b.Table.Rows, len(b.Table.Cells)))
+		}
+	}
+	want := []string{`A1:B1 [["a" "b"]] 0`, `C2:C2 [[""]] 1`, `A6:B7 [["" ""] ["" ""]] 3`, `D10:D10 [[""]] 1`}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		tt.Errorf("tables\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// streamedWarnings reads every part of a file through File.Parts and
+// returns File.Warnings: what a reader that streams the parts is told.
+func streamedWarnings(tt *testing.T, data []byte) []gofastcore.Warning {
+	tt.Helper()
+	f, err := gofastmsbin.OpenBytes(data, nil)
+	if err != nil {
+		tt.Fatal(err)
+	}
+	defer f.Close()
+	for _, err := range f.Parts(context.Background()) {
+		if err != nil {
+			tt.Fatal(err)
+		}
+	}
+	return f.Warnings()
+}
+
+// The records left out because another record writes the same cell are
+// counted over all the sheets, whether the parts are streamed or the
+// document read whole: a sheet that finds nothing else keeps its count.
+func TestCellWrittenTwiceStreamed(tt *testing.T) {
+	twice := func(name string) t.Sheet {
+		return t.Sheet{Name: name, Records: [][]byte{t.Label(0, 0, xfGeneral, "a"), t.Label(0, 0, xfGeneral, "b")}}
+	}
+	data := book(nil, twice("S"), twice("T"))
+	want := "2 records of cells are left out"
+	if w, ok := warning(mustExtract(tt, data, nil).Warnings, gofastcore.WarnInputRepaired); !ok || !strings.HasPrefix(w.Message, want) {
+		tt.Errorf("whole: %+v", w)
+	}
+	if w, ok := warning(streamedWarnings(tt, data), gofastcore.WarnInputRepaired); !ok || !strings.HasPrefix(w.Message, want) {
+		tt.Errorf("streamed: %+v", w)
 	}
 }

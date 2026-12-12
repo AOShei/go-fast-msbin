@@ -41,8 +41,9 @@ type sharedFormula struct {
 // detailRef names the detail of a cell whose formula follows it.
 type detailRef struct {
 	at    pos
-	base  pos // the first cell of the range that shares the formula
-	index int // of its detail, or -1 while the cell has none
+	base  pos  // the first cell of the range that shares the formula
+	index int  // of its detail, or -1 while the cell has none
+	blank bool // the detail is of a cell that shows nothing (sheet.blanks)
 }
 
 // What reading a formula back came to.
@@ -163,7 +164,10 @@ func (sh *sheet) settle(w *detailRef, f sharedFormula) {
 		return
 	}
 	switch {
-	case w.index >= 0 && w.index < len(sh.details) && sh.details[w.index].at == w.at:
+	case w.blank && w.index < len(sh.blanks) && sh.blanks[w.index].at == w.at:
+		sh.blanks[w.index].formula = text
+		sh.pending += int64(len(text))
+	case !w.blank && w.index >= 0 && w.index < len(sh.details) && sh.details[w.index].at == w.at:
 		sh.details[w.index].formula = text
 		sh.rowBytes += int64(len(text)) // as add counts the formula of a cell
 	case sh.strWait && sh.strAt == w.at:

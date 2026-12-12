@@ -700,11 +700,17 @@ type Word6Doc struct {
 	// ChpxPage, where set, stands in place of the page of the
 	// characters' properties: bytes that may be no such page.
 	ChpxPage []byte
-	// Wide writes the text in UTF-16, as one piece of a piece table, with
-	// the flags fComplex and fExtChar set: as some files of Word 95 hold
-	// it. The text is then read as UTF-8, and the Len of Runs and Paras
-	// count characters (UTF-16 code units).
+	// Wide writes the text in units of two bytes, with the flag fExtChar
+	// set, as files of Word 95 with extended characters hold it: each
+	// character of Text (and of the notes, headers and comments) is one
+	// unit, its number the unit's ("\ubbf5" is the unit 0xBBF5, the
+	// bytes BB F5 of a code page of two bytes to a character; "\u00e9"
+	// the byte E9), and the Len of Runs and Paras count units. The text
+	// is one piece of a piece table, with the flag fComplex set (saved
+	// fast), or with Full, from fcMin on with no piece table (saved in
+	// full).
 	Wide bool
+	Full bool
 	// Macros are WordBasic macros the command table declares (at fcCmds,
 	// 0x118), each with its code after the text. MacroExtras puts a menu
 	// entry and two toolbars (one built in and changed, one of the
@@ -804,7 +810,13 @@ func (d Word6Doc) Stream() []byte {
 	}
 	if d.Wide {
 		width = 2
-		units = func(s string) []uint16 { return utf16.Encode([]rune(s)) }
+		units = func(s string) []uint16 {
+			var u []uint16
+			for _, r := range s {
+				u = append(u, uint16(r))
+			}
+			return u
+		}
 	}
 	count := func(s string) int { return len(units(s)) }
 	enc := func(s string) []byte {
@@ -1087,7 +1099,9 @@ func (d Word6Doc) Stream() []byte {
 		le.PutUint32(b[0x64:], uint32(len(stsh)))
 		b = append(b, stsh...)
 	}
-	if d.Wide {
+	if d.Wide && d.Full {
+		le.PutUint16(b[10:], le.Uint16(b[10:])|0x1000) // fExtChar
+	} else if d.Wide {
 		// fComplex and fExtChar; the piece table: one piece, all the
 		// characters, at the text, its fc without the bit 0x40000000 that
 		// would say it is of bytes.

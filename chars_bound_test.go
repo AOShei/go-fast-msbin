@@ -105,6 +105,7 @@ func TestCharsPastLastPosition(tt *testing.T) {
 		le.PutUint32(word[158+8*33:], uint32(len(clx)))
 		streams["1Table"] = append(table, clx...)
 		check(tt, mustExtract(tt, cfbtest.Compound(streams), nil))
+		sameRepaired(tt, cfbtest.Compound(streams))
 	})
 
 	tt.Run("Word 6", func(tt *testing.T) {
@@ -124,5 +125,17 @@ func TestCharsPastLastPosition(tt *testing.T) {
 		le.PutUint32(word[0x164:], uint32(len(clx)))
 		word = append(word, clx...)
 		check(tt, mustExtract(tt, cfbtest.Compound(map[string][]byte{"WordDocument": word}), nil))
+		sameRepaired(tt, cfbtest.Compound(map[string][]byte{"WordDocument": word}))
 	})
+}
+
+// sameRepaired checks that a reader that streams the parts is told what
+// a reader of the whole document is in input.repaired.
+func sameRepaired(tt *testing.T, data []byte) {
+	tt.Helper()
+	whole, _ := warning(mustExtract(tt, data, nil).Warnings, gofastcore.WarnInputRepaired)
+	streamed, _ := warning(streamedWarnings(tt, data), gofastcore.WarnInputRepaired)
+	if whole != streamed {
+		tt.Errorf("whole: %+v; streamed: %+v", whole, streamed)
+	}
 }

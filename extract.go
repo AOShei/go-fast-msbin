@@ -47,7 +47,10 @@ const (
 //	                                 is damaged, and was read as far as it
 //	                                 could be; a Word document's character
 //	                                 locations run past the last position
-//	                                 a file can state, and end there
+//	                                 a file can state, and end there; a
+//	                                 workbook's cell is written by more
+//	                                 than one record, of which the first
+//	                                 that shows text is read
 //	input.stream_damaged             a stream other than the main one (the
 //	                                 properties, a VBA project, an
 //	                                 embedded object) could not be read to

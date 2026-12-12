@@ -8,7 +8,7 @@ Standard library and go-fast modules only.
 **Status: v0.13.0 (2026-12-10), on go-fast-core v0.6.4 (schema 0.4).** The three
 formats are read, encrypted files with their password.
 [`SECURITY.md`](SECURITY.md) says what a hostile file cannot do and lists the
-limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds.
+limits; [`CHANGELOG.md`](CHANGELOG.md) what each release holds. Changes not yet released are in [`changelog.d`](changelog.d), one file for each.
 
 | Format | Extensions | `Source.Format` | State |
 |---|---|---|---|
